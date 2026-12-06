@@ -1,4 +1,4 @@
-import { Kysely, PostgresDialect, sql, type Transaction } from 'kysely'
+import { CamelCasePlugin, Kysely, PostgresDialect, sql, type Transaction } from 'kysely'
 import pg from 'pg'
 import type { DB } from './types.js'
 
@@ -68,7 +68,12 @@ export function createDb({ connectionString, max = 10 }: CreateDbOptions): Datab
     max,
     types: { getTypeParser } as pg.CustomTypesConfig,
   })
-  const kysely = new Kysely<DB>({ dialect: new PostgresDialect({ pool }) })
+  const kysely = new Kysely<DB>({
+    dialect: new PostgresDialect({ pool }),
+    // Code uses camelCase (schoolId); the database keeps snake_case (school_id).
+    // Raw sql`` fragments are not converted, so write snake_case in them.
+    plugins: [new CamelCasePlugin()],
+  })
 
   // SET LOCAL lasts only until the transaction ends, so nothing leaks to the
   // next user of the pooled connection (safe with Neon's transaction pooler).

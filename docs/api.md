@@ -1,0 +1,153 @@
+# API reference (v1)
+
+Base address: `http://localhost:4000` locally, the Render URL in production.
+All paths below start with `/v1`. Bodies and responses are JSON in camelCase.
+
+## Conventions
+
+- **Sign-in:** send `Authorization: Bearer <accessToken>` on every request except
+  those marked *public*.
+- **Access:** the role permissions in `packages/shared/src/permissions.ts`.
+  *signed-in* means any staff member of the school.
+
+  | Role | Can use |
+  |---|---|
+  | admin | everything |
+  | teacher | dashboard, students (view), ca-scores, results, attendance, reports |
+  | accountant | dashboard, students (view), billing, reports |
+- **Money:** whole pesewas, in fields ending `Minor` (GHS 1,500.00 = `150000`).
+- **Dates:** `YYYY-MM-DD`. Timestamps are ISO 8601 with a time zone.
+- **Terms:** `termId` is optional wherever it appears. Leaving it out means the
+  school's current term.
+- **Deletes:** records are soft-deleted, so the deletion reaches other devices.
+  `DELETE` returns `204`.
+- **Errors:** `{ "error": { "code", "message", "details"? } }`. The codes and
+  their HTTP statuses are:
+
+  | Code | Status |
+  |---|---|
+  | `validation`, `bad_request` | 400 |
+  | `unauthorized` | 401 |
+  | `forbidden` | 403 |
+  | `not_found` | 404 |
+  | `conflict` | 409 |
+  | `rate_limited` | 429 |
+  | `internal` | 500 |
+
+  For validation errors, `details` lists `{ field, message }` for each problem.
+- **Other schools:** asking for another school's record returns `404`, the same
+  as a record that doesn't exist.
+
+## Sign-up and sign-in
+
+| Method | Path | Access | Notes |
+|---|---|---|---|
+| POST | `/signup` | public, rate-limited | `{ school: { name, code, phone?, email?, address? }, admin: { name, email, password } }` → session. Creates the school (30-day trial), the academic year with 3 terms (current term set from today's date) and the GES subjects. |
+| POST | `/auth/login` | public, rate-limited | `{ email, password, schoolCode? }` (admins) or `{ schoolCode, staffNo, password }` (staff) → session |
+| POST | `/auth/refresh` | public, rate-limited | `{ refreshToken }` → new session. Each refresh token works once. Reusing an old one signs that user out everywhere. |
+| POST | `/auth/logout` | public | `{ refreshToken }` → 204 |
+| GET | `/me` | signed-in | `{ user, school }` |
+| PUT | `/me/password` | signed-in | `{ currentPassword, newPassword }` → 204. Signs out all devices. |
+
+**Session:**
+```json
+{
+  "accessToken": "…",
+  "accessTokenExpiresIn": 900,
+  "refreshToken": "…",
+  "user": {
+    "id": "…",
+    "name": "…",
+    "email": "…",
+    "role": "school_admin",
+    "appRole": "admin",
+    "features": ["dashboard", "…"]
+  },
+  "school": { "id": "…", "code": "ACS", "name": "…", "status": "trial" }
+}
+```
+
+## School and calendar
+
+| Method | Path | Access | Notes |
+|---|---|---|---|
+| GET | `/school` | signed-in | profile, report-card settings, `currentTerm` |
+| PUT | `/school` | settings | `{ name, motto?, address?, phone?, email?, reportNextTermName?, reportNextTermFeeMinor }` |
+| GET | `/academic-years` | signed-in | years, each with its terms |
+| POST | `/academic-years` | settings | `{ name: "2027/2028", startsOn?, endsOn?, termCount = 3 }` |
+| PATCH | `/terms/:id` | settings | `{ name?, startsOn?, endsOn?, isCurrent: true? }` |
+
+## Classes, subjects, people
+
+| Method | Path | Access | Notes |
+|---|---|---|---|
+| GET | `/classes` | signed-in | with `studentCount`, `classTeachers`, `subjects` |
+| POST / PATCH / DELETE | `/classes`, `/classes/:id` | classes | `{ name, level, section? }`. Delete is refused while active students remain. |
+| PUT | `/classes/:id/subjects` | classes | `{ subjectIds: [...] }` replaces the class's list |
+| GET | `/subjects` | signed-in | |
+| POST / PATCH / DELETE | `/subjects`, `/subjects/:id` | subjects | `{ name, code }` |
+| GET | `/parents?q=` | parents | with `studentCount` |
+| GET | `/parents/:id` | parents | with `students` |
+| POST / PATCH / DELETE | `/parents`, `/parents/:id` | parents | `{ name, phone, email?, address?, photoUrl? }` |
+| GET | `/staff` | staff | with class and login details |
+| POST / PATCH / DELETE | `/staff`, `/staff/:id` | staff | `{ name, jobTitle, phone?, email?, subject?, classId?, staffNo? }`. The staff number is automatic (`STF-0001`) unless given. Delete also disables their login. |
+| GET | `/users` | users | login accounts |
+| POST | `/users` | users | `{ name, role, password, email?, staffId? }`. Give at least one of `email` or `staffId`. Link `staffId` so the person can sign in with their staff ID. |
+| PATCH | `/users/:id` | users | `{ name?, email?, role?, status? }`. The school always keeps at least one active admin. Changing the role or disabling the account signs that person out. |
+| DELETE | `/users/:id` | users | |
+| PUT | `/users/:id/password` | users | `{ newPassword }`. Signs that person out. |
+| GET | `/students?classId&parentId&status&q` | students | `status` is `active` by default; use `all` for every status |
+| GET | `/students/:id` | students | |
+| POST / PATCH / DELETE | `/students`, `/students/:id` | students:write | `{ name, gender, dateOfBirth, classId, parentId?, phone?, address?, photoUrl?, admittedOn?, studentNo? }`. The number is automatic (`<SCHOOLCODE>-<year>-0001`) unless given. PATCH also accepts `status`. |
+
+## Assessment
+
+Grading is the same as the desktop app:
+- **CA total** = sum of scores ÷ sum of maximums × 50
+- **Total** = CA + exam ÷ 2
+- **Grades:** A ≥ 80, B ≥ 70, C ≥ 60, D ≥ 50, E ≥ 40, otherwise F
+
+| Method | Path | Access | Notes |
+|---|---|---|---|
+| GET | `/ca-entries?classId&subjectId&studentId&termId` | ca-scores | |
+| POST | `/ca-entries` | ca-scores | `{ subjectId, assessmentType, maxScore, termId?, entries: [{ studentId, score }] }` (a whole class at once) |
+| PATCH / DELETE | `/ca-entries/:id` | ca-scores | `{ score, maxScore? }` |
+| GET | `/ca-scores?classId&subjectId&studentId&termId` | ca-scores | `caTotal` out of 50 per student and subject |
+| GET | `/results?classId&subjectId&studentId&termId` | results | |
+| PUT | `/results` | results | `{ subjectId, termId?, entries: [{ studentId, ca (0–50), exam (0–100) }] }`. Creates or updates each result. |
+| DELETE | `/results/:id` | results | |
+
+## Attendance
+
+| Method | Path | Access | Notes |
+|---|---|---|---|
+| GET | `/attendance?classId&date` | attendance | the class register for that day; `status` is null where not taken |
+| PUT | `/attendance` | attendance | `{ classId, date, termId?, records: [{ studentId, status }] }`. Status is `present`, `absent`, `late` or `excused`. Saving the same day again updates it. |
+| GET | `/attendance/summary?studentId&termId` | attendance | `{ totalDays, present, absent, late, excused }` |
+| GET | `/attendance/class-summary?classId&termId` | attendance | the same counts per student |
+
+## Fees
+
+| Method | Path | Access | Notes |
+|---|---|---|---|
+| GET | `/fee-items?termId` | billing | |
+| POST / PATCH / DELETE | `/fee-items`, `/fee-items/:id` | billing | `{ name, amountMinor, termId?, classId?, isActive? }`. Leave `classId` empty for a fee every class pays. |
+| GET | `/invoices?termId&classId&studentId&status` | billing | `status` is `paid`, `part_paid`, `unpaid` or `all`. Each invoice includes `totalMinor`, `paidMinor` and `balanceMinor`. |
+| GET | `/invoices/:id` | billing | with `lines` and `payments` |
+| POST | `/invoices` | billing | `{ studentId, termId?, dueOn?, notes?, lines: [{ description, amountMinor, feeItemId? }] }` |
+| POST | `/invoices/generate` | billing | `{ termId?, classId?, dueOn? }` bills every active student from the fee items. Students already billed for the term are skipped. Returns `{ created }`. |
+| POST | `/invoices/:id/void` | billing | `{ reason }`. Refused while the invoice has payments. |
+| GET | `/payments?studentId&invoiceId&termId` | billing | |
+| POST | `/payments` | billing | `{ studentId, amountMinor, method, invoiceId?, paidAt?, notes? }`. Gives a receipt number (`RCT-000001`). A payment of more than the invoice's balance is refused (409). |
+| POST | `/payments/:id/reverse` | billing | `{ reason }`. Mistakes are reversed, never edited. |
+| GET | `/fees/summary?termId&classId` | billing | `{ totalMinor, collectedMinor, outstandingMinor, invoiceCount }` |
+
+## Year-end, reports, dashboard
+
+| Method | Path | Access | Notes |
+|---|---|---|---|
+| POST | `/promotions` | promotion | `{ classId, nextClassId \| null, repeatStudentIds }`. Use `null` to graduate the class. Returns `{ promoted, graduated, repeated }`. |
+| GET | `/students/:id/report-card?termId` | reports | school header, term, results, `average`, `position` and `classSize`, billing, attendance. The position is within the class the results were recorded in, and tied students share a place (1, 2, 2, 4). |
+| GET | `/dashboard?termId` | dashboard | totals, gender, enrolment by class, fees, fees by class, top 5 students |
+| GET | `/notifications` | dashboard | worked out from the school's data: recent absences, unpaid fees, low averages, teachers without a class, empty classes, students without a parent |
+| GET | `/health` (no `/v1`) | public | `{ "status": "ok" }` |

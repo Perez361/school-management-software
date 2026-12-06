@@ -23,6 +23,8 @@ const args = [
   '--numeric-parser', 'number',
   '--date-parser', 'string',
   '--exclude-pattern', 'pgmigrations',
+  // Matches the CamelCasePlugin in src/index.ts.
+  '--camel-case',
   ...process.argv.slice(2),  // e.g. --verify in CI
 ]
 

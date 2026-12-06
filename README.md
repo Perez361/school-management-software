@@ -8,14 +8,15 @@ platform. The full plan is in [docs/PLAN-saas.md](docs/PLAN-saas.md).
 ```
 apps/
   desktop/        Next.js UI (static export) + src-tauri (Rust shell)
+  api/            Node + Fastify API (hosted on Render), used by the apps
 packages/
   shared/         code shared by every app: grading, permissions, subjects
   db/             Postgres (Neon) migrations, typed client, seed, isolation tests
 docs/             plans and decisions
 ```
 
-Planned in later phases: `apps/api`, `apps/worker`, `apps/mobile`,
-`packages/sync`, `packages/reports`.
+Planned in later phases: `apps/worker`, `apps/mobile`, `packages/sync`,
+`packages/reports`.
 
 ## Requirements
 
@@ -32,6 +33,7 @@ Run from the repository root.
 | `pnpm install` | install everything |
 | `pnpm dev` | Next.js dev server for the desktop UI |
 | `pnpm tauri:dev` | run the desktop app |
+| `pnpm api:dev` | run the API locally on http://localhost:4000 (restarts on changes) |
 | `pnpm tauri:build` | build the Windows installer |
 | `pnpm test` | run all tests |
 | `pnpm typecheck` | TypeScript checks |
@@ -61,3 +63,32 @@ Every school-owned table has row-level security. The app reaches the database
 only through `db.withSchool(schoolId, …)` or `db.withBypass(…)` from
 `@sms/db`, which run each transaction as the restricted `sms_app` role. Neon's
 owner role bypasses row-level security, so never query as it directly.
+
+## API
+
+`apps/api`: Fastify on Node, deployed to Render (see `render.yaml`). Every
+endpoint is listed in [docs/api.md](docs/api.md).
+
+- Sign in: `POST /v1/auth/login` with an email (admins) or school code + staff
+  ID (other staff). Send the returned access token as `Authorization: Bearer …`;
+  swap the refresh token at `POST /v1/auth/refresh` when the access token
+  expires (15 minutes).
+- Requests run inside `db.withSchool(…)`, so a school only ever sees its own
+  rows, and each route checks the caller's role against
+  `@sms/shared/permissions`.
+- Errors are always `{ "error": { "code", "message", "details"? } }`.
+- Tests (`pnpm --filter @sms/api test`) run against the Neon **dev** branch
+  with throwaway schools that are purged afterwards. Without a database (CI),
+  only the database-free tests run.
+
+### Deploying to Render
+
+1. Create the environment group `sms-production` with the production values
+   from `.env.example` (Neon **main** branch, new JWT secrets).
+2. Render → New → Blueprint → this repository. It reads `render.yaml`:
+   Frankfurt, Starter plan, health check `/health`, and `pnpm migrate up` as
+   the pre-deploy step.
+3. After the first deploy, set `API_PUBLIC_URL` in the group to the service's
+   address.
+
+Pushes to `master` that touch the API or shared packages deploy automatically.

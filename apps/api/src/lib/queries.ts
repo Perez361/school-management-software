@@ -1,0 +1,44 @@
+import type { DB, Tx } from '@sms/db'
+import { z } from 'zod'
+import { badRequest, notFound } from './errors.js'
+
+/** The given term (checked to exist in this school), or the school's current term. */
+export async function resolveTermId(tx: Tx, termId?: string | null): Promise<string> {
+  if (termId) {
+    const term = await tx.selectFrom('terms').select('id')
+      .where('id', '=', termId).where('deletedAt', 'is', null).executeTakeFirst()
+    if (!term) throw notFound('Term')
+    return term.id
+  }
+  const current = await tx.selectFrom('terms').select('id')
+    .where('isCurrent', '=', true).where('deletedAt', 'is', null).executeTakeFirst()
+  if (!current) throw badRequest('No current term is set. Choose one under Settings → Academic calendar.')
+  return current.id
+}
+
+type SoftDeletable = {
+  [K in keyof DB]: DB[K] extends { deletedAt: unknown; id: unknown } ? K : never
+}[keyof DB]
+
+/** Marks a row deleted (so the deletion syncs to other devices). 404 if missing. */
+export async function softDelete(tx: Tx, table: SoftDeletable, id: string, what: string): Promise<void> {
+  const row = await tx.updateTable(table as 'students')
+    .set({ deletedAt: new Date() })
+    .where('id', '=', id).where('deletedAt', 'is', null)
+    .returning('id').executeTakeFirst()
+  if (!row) throw notFound(what)
+}
+
+/** Throws 404 unless a live row with this id exists in the caller's school. */
+export async function mustExist(tx: Tx, table: SoftDeletable, id: string, what: string): Promise<void> {
+  const row = await tx.selectFrom(table as 'students').select('id')
+    .where('id', '=', id).where('deletedAt', 'is', null).executeTakeFirst()
+  if (!row) throw notFound(what)
+}
+
+// ── Common request schemas ─────────────────────────────────────────────────
+
+export const idParams = z.object({ id: z.uuid() })
+export const optionalText = (max = 500) =>
+  z.string().trim().max(max).transform((v) => (v === '' ? null : v)).nullish()
+export const isoDate = z.iso.date()

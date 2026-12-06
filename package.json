@@ -18,7 +18,8 @@
     "db:types": "pnpm --filter @sms/db codegen",
     "db:seed": "pnpm --filter @sms/db seed",
     "db:ping": "pnpm --filter @sms/db ping",
-    "db:inspect": "pnpm --filter @sms/db inspect"
+    "db:inspect": "pnpm --filter @sms/db inspect",
+    "api:dev": "pnpm --filter @sms/api dev"
   },
   "devDependencies": {
     "turbo": "^2.5.0"

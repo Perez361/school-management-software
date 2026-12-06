@@ -6,6 +6,6 @@ export default defineConfig({
     environment: 'node',
     // These tests talk to Neon over the network.
     testTimeout: 30_000,
-    hookTimeout: 60_000,
+    hookTimeout: 120_000,
   },
 })

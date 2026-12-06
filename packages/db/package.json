@@ -6,20 +6,21 @@
   "dependencies": {
     "@sms/shared": "workspace:*",
     "kysely": "^0.29.9",
-    "pg": "^8.23.1"
+    "node-pg-migrate": "^9.0.1",
+    "pg": "^8.23.1",
+    "tsx": "^4.23.15"
   },
   "devDependencies": {
     "@types/node": "^22.20.7",
     "@types/pg": "^8.23.1",
     "kysely-codegen": "^0.20.0",
-    "node-pg-migrate": "^9.0.1",
-    "tsx": "^4.23.15",
     "typescript": "^5.9.3",
     "vitest": "^4.1.12"
   },
   "exports": {
     ".": "./src/index.ts",
-    "./env": "./src/env.ts"
+    "./env": "./src/env.ts",
+    "./admin": "./src/admin.ts"
   },
   "scripts": {
     "migrate": "node-pg-migrate -m migrations -j sql --migration-filename-format utc --envPath ../../.env -d DATABASE_URL_UNPOOLED --check-order",

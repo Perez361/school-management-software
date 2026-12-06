@@ -46,18 +46,32 @@ const PERMISSIONS: Record<AppRole, Feature[]> = {
   ],
 }
 
+/**
+ * Role names used by the online platform (database `users.role`) mapped to the
+ * app roles above. `school_admin` is the platform's name for `admin`.
+ */
+const ROLE_ALIASES: Record<string, AppRole> = {
+  school_admin: 'admin',
+}
+
+/** Maps any known role name to an AppRole, or null for roles with no app access. */
+export function toAppRole(role: string | undefined | null): AppRole | null {
+  if (!role) return null
+  const lower = role.toLowerCase()
+  const mapped = ROLE_ALIASES[lower] ?? lower
+  return mapped in PERMISSIONS ? (mapped as AppRole) : null
+}
+
 /** Returns true if `role` is allowed to use `feature`. */
 export function can(role: string | undefined | null, feature: Feature): boolean {
-  if (!role) return false
-  const normalised = role.toLowerCase() as AppRole
-  return PERMISSIONS[normalised]?.includes(feature) ?? false
+  const appRole = toAppRole(role)
+  return appRole ? PERMISSIONS[appRole].includes(feature) : false
 }
 
 /** Nav items visible to a given role. */
 export function allowedRoutes(role: string | undefined | null): Set<string> {
-  if (!role) return new Set()
-  const normalised = role.toLowerCase() as AppRole
-  const features = PERMISSIONS[normalised] ?? []
+  const appRole = toAppRole(role)
+  const features = appRole ? PERMISSIONS[appRole] : []
   const routeMap: Partial<Record<Feature, string>> = {
     dashboard:   '/dashboard',
     students:    '/students',

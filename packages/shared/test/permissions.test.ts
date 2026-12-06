@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { can, allowedRoutes } from '../src/permissions'
+import { can, allowedRoutes, toAppRole } from '../src/permissions'
 import type { Feature } from '../src/permissions'
 
 describe('can()', () => {
@@ -144,5 +144,19 @@ describe('allowedRoutes()', () => {
     expect(allowedRoutes(null).size).toBe(0)
     expect(allowedRoutes(undefined).size).toBe(0)
     expect(allowedRoutes('unknown').size).toBe(0)
+  })
+})
+
+describe('platform role names', () => {
+  it('treats school_admin as admin', () => {
+    expect(toAppRole('school_admin')).toBe('admin')
+    expect(can('school_admin', 'users')).toBe(true)
+    expect(allowedRoutes('school_admin').has('/settings')).toBe(true)
+  })
+
+  it('gives parents and platform owners no school-app features', () => {
+    expect(toAppRole('parent')).toBeNull()
+    expect(toAppRole('platform_owner')).toBeNull()
+    expect(can('parent', 'dashboard')).toBe(false)
   })
 })

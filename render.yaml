@@ -1,0 +1,28 @@
+# Render Blueprint for the API (Phase 2). The worker is added in Phase 7.
+# Use it from Render → New → Blueprint, or copy these settings into a Web
+# Service by hand. Secrets are not here: they live in the `sms-production`
+# environment group (see .env.example for the list).
+services:
+  - type: web
+    name: sms-api
+    runtime: node
+    region: frankfurt          # same region as the Neon database; cannot be changed later
+    plan: starter              # paid: free instances sleep, which breaks payment webhooks
+    buildCommand: corepack enable && pnpm install --frozen-lockfile
+    # Brings the database up to date before the new version goes live; a
+    # failing migration cancels the deploy and the old version keeps running.
+    preDeployCommand: pnpm migrate up
+    startCommand: pnpm --filter @sms/api start
+    healthCheckPath: /health
+    # Only redeploy when the API or the code it uses changes.
+    buildFilter:
+      paths:
+        - apps/api/**
+        - packages/**
+        - package.json
+        - pnpm-lock.yaml
+        - pnpm-workspace.yaml
+        - .node-version
+        - render.yaml
+    envVars:
+      - fromGroup: sms-production

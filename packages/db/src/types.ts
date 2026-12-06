@@ -26,383 +26,390 @@ export type Numeric = ColumnType<number, number | string, number | string>;
 export type Timestamp = ColumnType<Date, Date | string, Date | string>;
 
 export interface AcademicYears {
-  change_seq: Generated<number>;
-  created_at: Generated<Timestamp>;
-  deleted_at: Timestamp | null;
-  ends_on: string | null;
+  changeSeq: Generated<number>;
+  createdAt: Generated<Timestamp>;
+  deletedAt: Timestamp | null;
+  endsOn: string | null;
   id: Generated<string>;
   name: string;
-  school_id: string;
-  starts_on: string | null;
-  updated_at: Generated<Timestamp>;
+  schoolId: string;
+  startsOn: string | null;
+  updatedAt: Generated<Timestamp>;
   version: Generated<number>;
 }
 
 export interface Attendance {
-  change_seq: Generated<number>;
-  class_id: string;
-  created_at: Generated<Timestamp>;
+  changeSeq: Generated<number>;
+  classId: string;
+  createdAt: Generated<Timestamp>;
   date: string;
-  deleted_at: Timestamp | null;
+  deletedAt: Timestamp | null;
   id: Generated<string>;
-  school_id: string;
+  schoolId: string;
   status: Generated<string>;
-  student_id: string;
-  term_id: string;
-  updated_at: Generated<Timestamp>;
+  studentId: string;
+  termId: string;
+  updatedAt: Generated<Timestamp>;
   version: Generated<number>;
 }
 
 export interface AuditLog {
   action: string;
-  created_at: Generated<Timestamp>;
+  createdAt: Generated<Timestamp>;
   data: Generated<Json>;
-  device_id: string | null;
+  deviceId: string | null;
   entity: string;
-  entity_id: string | null;
+  entityId: string | null;
   id: Generated<string>;
-  school_id: string | null;
-  user_id: string | null;
+  schoolId: string | null;
+  userId: string | null;
 }
 
 export interface CaScoreEntries {
-  assessment_type: string;
-  change_seq: Generated<number>;
-  created_at: Generated<Timestamp>;
-  deleted_at: Timestamp | null;
+  assessmentType: string;
+  changeSeq: Generated<number>;
+  createdAt: Generated<Timestamp>;
+  deletedAt: Timestamp | null;
   id: Generated<string>;
-  max_score: Numeric;
-  school_id: string;
+  maxScore: Numeric;
+  schoolId: string;
   score: Numeric;
-  student_id: string;
-  subject_id: string;
-  term_id: string;
-  updated_at: Generated<Timestamp>;
+  studentId: string;
+  subjectId: string;
+  termId: string;
+  updatedAt: Generated<Timestamp>;
   version: Generated<number>;
 }
 
 export interface Classes {
-  change_seq: Generated<number>;
-  created_at: Generated<Timestamp>;
-  deleted_at: Timestamp | null;
+  changeSeq: Generated<number>;
+  createdAt: Generated<Timestamp>;
+  deletedAt: Timestamp | null;
   id: Generated<string>;
   level: string;
   name: string;
-  school_id: string;
+  schoolId: string;
   section: string | null;
-  updated_at: Generated<Timestamp>;
+  updatedAt: Generated<Timestamp>;
   version: Generated<number>;
 }
 
 export interface ClassSubjects {
-  change_seq: Generated<number>;
-  class_id: string;
-  created_at: Generated<Timestamp>;
-  deleted_at: Timestamp | null;
+  changeSeq: Generated<number>;
+  classId: string;
+  createdAt: Generated<Timestamp>;
+  deletedAt: Timestamp | null;
   id: Generated<string>;
-  school_id: string;
-  subject_id: string;
-  updated_at: Generated<Timestamp>;
+  schoolId: string;
+  subjectId: string;
+  updatedAt: Generated<Timestamp>;
   version: Generated<number>;
 }
 
 export interface Devices {
-  activated_by: string | null;
-  app_version: string | null;
-  change_seq: Generated<number>;
-  created_at: Generated<Timestamp>;
-  deleted_at: Timestamp | null;
+  activatedBy: string | null;
+  appVersion: string | null;
+  changeSeq: Generated<number>;
+  createdAt: Generated<Timestamp>;
+  deletedAt: Timestamp | null;
   id: Generated<string>;
-  last_seen_at: Timestamp | null;
+  lastSeenAt: Timestamp | null;
   name: string;
   platform: Generated<string>;
-  revoked_at: Timestamp | null;
-  school_id: string;
-  updated_at: Generated<Timestamp>;
+  revokedAt: Timestamp | null;
+  schoolId: string;
+  updatedAt: Generated<Timestamp>;
   version: Generated<number>;
 }
 
 export interface FeeItems {
-  amount_minor: number;
-  change_seq: Generated<number>;
-  class_id: string | null;
-  created_at: Generated<Timestamp>;
-  deleted_at: Timestamp | null;
+  amountMinor: number;
+  changeSeq: Generated<number>;
+  classId: string | null;
+  createdAt: Generated<Timestamp>;
+  deletedAt: Timestamp | null;
   id: Generated<string>;
-  is_active: Generated<boolean>;
+  isActive: Generated<boolean>;
   name: string;
-  school_id: string;
-  term_id: string;
-  updated_at: Generated<Timestamp>;
+  schoolId: string;
+  termId: string;
+  updatedAt: Generated<Timestamp>;
   version: Generated<number>;
 }
 
 export interface InvoiceBalances {
-  balance_minor: Numeric | null;
-  invoice_id: string | null;
-  paid_minor: Numeric | null;
-  school_id: string | null;
-  student_id: string | null;
-  term_id: string | null;
-  total_minor: Numeric | null;
+  balanceMinor: Numeric | null;
+  invoiceId: string | null;
+  paidMinor: Numeric | null;
+  schoolId: string | null;
+  studentId: string | null;
+  termId: string | null;
+  totalMinor: Numeric | null;
 }
 
 export interface InvoiceLines {
-  amount_minor: number;
-  change_seq: Generated<number>;
-  created_at: Generated<Timestamp>;
-  deleted_at: Timestamp | null;
+  amountMinor: number;
+  changeSeq: Generated<number>;
+  createdAt: Generated<Timestamp>;
+  deletedAt: Timestamp | null;
   description: string;
-  fee_item_id: string | null;
+  feeItemId: string | null;
   id: Generated<string>;
-  invoice_id: string;
-  school_id: string;
-  updated_at: Generated<Timestamp>;
+  invoiceId: string;
+  schoolId: string;
+  updatedAt: Generated<Timestamp>;
   version: Generated<number>;
 }
 
 export interface Parents {
   address: string | null;
-  change_seq: Generated<number>;
-  created_at: Generated<Timestamp>;
-  deleted_at: Timestamp | null;
+  changeSeq: Generated<number>;
+  createdAt: Generated<Timestamp>;
+  deletedAt: Timestamp | null;
   email: string | null;
   id: Generated<string>;
   name: string;
   phone: string;
-  photo_url: string | null;
-  school_id: string;
-  updated_at: Generated<Timestamp>;
-  user_id: string | null;
+  photoUrl: string | null;
+  schoolId: string;
+  updatedAt: Generated<Timestamp>;
+  userId: string | null;
   version: Generated<number>;
 }
 
 export interface Payments {
-  amount_minor: number;
-  change_seq: Generated<number>;
-  created_at: Generated<Timestamp>;
+  amountMinor: number;
+  changeSeq: Generated<number>;
+  createdAt: Generated<Timestamp>;
   currency: Generated<string>;
-  deleted_at: Timestamp | null;
+  deletedAt: Timestamp | null;
   id: Generated<string>;
-  invoice_id: string | null;
-  is_provisional: Generated<boolean>;
+  invoiceId: string | null;
+  isProvisional: Generated<boolean>;
   method: string;
   notes: string | null;
-  paid_at: Generated<Timestamp>;
-  paystack_reference: string | null;
-  receipt_no: string | null;
-  recorded_by_user_id: string | null;
-  school_id: string;
+  paidAt: Generated<Timestamp>;
+  paystackReference: string | null;
+  receiptNo: string | null;
+  recordedByUserId: string | null;
+  schoolId: string;
   status: Generated<string>;
-  student_id: string;
-  updated_at: Generated<Timestamp>;
+  studentId: string;
+  updatedAt: Generated<Timestamp>;
   version: Generated<number>;
 }
 
 export interface Plans {
-  billing_interval: string;
+  billingInterval: string;
   code: string;
-  created_at: Generated<Timestamp>;
+  createdAt: Generated<Timestamp>;
   currency: Generated<string>;
-  device_limit: number;
+  deviceLimit: number;
   id: Generated<string>;
-  is_active: Generated<boolean>;
+  isActive: Generated<boolean>;
   name: string;
-  paystack_plan_code: string | null;
-  price_minor: number;
-  seat_limit: number;
-  student_limit: number | null;
-  updated_at: Generated<Timestamp>;
+  paystackPlanCode: string | null;
+  priceMinor: number;
+  seatLimit: number;
+  studentLimit: number | null;
+  updatedAt: Generated<Timestamp>;
 }
 
 export interface RefreshTokens {
-  created_at: Generated<Timestamp>;
-  device_id: string | null;
-  expires_at: Timestamp;
+  createdAt: Generated<Timestamp>;
+  deviceId: string | null;
+  expiresAt: Timestamp;
   id: Generated<string>;
-  replaced_by: string | null;
-  revoked_at: Timestamp | null;
-  token_hash: string;
-  user_id: string;
+  replacedBy: string | null;
+  revokedAt: Timestamp | null;
+  tokenHash: string;
+  userId: string;
 }
 
 export interface Results {
   ca: Numeric;
-  change_seq: Generated<number>;
-  class_id: string;
-  created_at: Generated<Timestamp>;
-  deleted_at: Timestamp | null;
+  changeSeq: Generated<number>;
+  classId: string;
+  createdAt: Generated<Timestamp>;
+  deletedAt: Timestamp | null;
   exam: Numeric;
   grade: string;
   id: Generated<string>;
   remark: string | null;
-  school_id: string;
-  student_id: string;
-  subject_id: string;
-  term_id: string;
+  schoolId: string;
+  studentId: string;
+  subjectId: string;
+  termId: string;
   total: Numeric;
-  updated_at: Generated<Timestamp>;
+  updatedAt: Generated<Timestamp>;
   version: Generated<number>;
+}
+
+export interface SchoolCounters {
+  name: string;
+  schoolId: string;
+  value: Generated<number>;
 }
 
 export interface Schools {
   address: string | null;
-  change_seq: Generated<number>;
+  changeSeq: Generated<number>;
   code: string;
-  created_at: Generated<Timestamp>;
+  createdAt: Generated<Timestamp>;
   currency: Generated<string>;
-  deleted_at: Timestamp | null;
+  deletedAt: Timestamp | null;
   email: string | null;
   id: Generated<string>;
-  logo_url: string | null;
+  logoUrl: string | null;
   motto: string | null;
   name: string;
   phone: string | null;
-  report_next_term_fee_minor: Generated<number>;
-  report_next_term_name: string | null;
+  reportNextTermFeeMinor: Generated<number>;
+  reportNextTermName: string | null;
   status: Generated<string>;
   timezone: Generated<string>;
-  trial_ends_at: Timestamp | null;
-  updated_at: Generated<Timestamp>;
+  trialEndsAt: Timestamp | null;
+  updatedAt: Generated<Timestamp>;
   version: Generated<number>;
 }
 
 export interface Staff {
-  change_seq: Generated<number>;
-  class_id: string | null;
-  created_at: Generated<Timestamp>;
-  deleted_at: Timestamp | null;
+  changeSeq: Generated<number>;
+  classId: string | null;
+  createdAt: Generated<Timestamp>;
+  deletedAt: Timestamp | null;
   email: string | null;
   id: Generated<string>;
-  job_title: string;
+  jobTitle: string;
   name: string;
   phone: string | null;
-  school_id: string;
-  staff_no: string;
+  schoolId: string;
+  staffNo: string;
   subject: string | null;
-  updated_at: Generated<Timestamp>;
-  user_id: string | null;
+  updatedAt: Generated<Timestamp>;
+  userId: string | null;
   version: Generated<number>;
 }
 
 export interface StudentInvoices {
-  change_seq: Generated<number>;
-  created_at: Generated<Timestamp>;
-  deleted_at: Timestamp | null;
-  due_on: string | null;
+  changeSeq: Generated<number>;
+  createdAt: Generated<Timestamp>;
+  deletedAt: Timestamp | null;
+  dueOn: string | null;
   id: Generated<string>;
-  invoice_no: string;
-  issued_at: Timestamp | null;
+  invoiceNo: string;
+  issuedAt: Timestamp | null;
   notes: string | null;
-  school_id: string;
+  schoolId: string;
   status: Generated<string>;
-  student_id: string;
-  term_id: string;
-  updated_at: Generated<Timestamp>;
+  studentId: string;
+  termId: string;
+  updatedAt: Generated<Timestamp>;
   version: Generated<number>;
 }
 
 export interface Students {
   address: string | null;
-  admitted_on: Generated<string>;
-  change_seq: Generated<number>;
-  class_id: string;
-  created_at: Generated<Timestamp>;
-  date_of_birth: string;
-  deleted_at: Timestamp | null;
+  admittedOn: Generated<string>;
+  changeSeq: Generated<number>;
+  classId: string;
+  createdAt: Generated<Timestamp>;
+  dateOfBirth: string;
+  deletedAt: Timestamp | null;
   gender: string;
   id: Generated<string>;
   name: string;
-  parent_id: string | null;
+  parentId: string | null;
   phone: string | null;
-  photo_url: string | null;
-  school_id: string;
+  photoUrl: string | null;
+  schoolId: string;
   status: Generated<string>;
-  student_no: string;
-  updated_at: Generated<Timestamp>;
+  studentNo: string;
+  updatedAt: Generated<Timestamp>;
   version: Generated<number>;
 }
 
 export interface Subjects {
-  change_seq: Generated<number>;
+  changeSeq: Generated<number>;
   code: string;
-  created_at: Generated<Timestamp>;
-  deleted_at: Timestamp | null;
+  createdAt: Generated<Timestamp>;
+  deletedAt: Timestamp | null;
   id: Generated<string>;
   name: string;
-  school_id: string;
-  updated_at: Generated<Timestamp>;
+  schoolId: string;
+  updatedAt: Generated<Timestamp>;
   version: Generated<number>;
 }
 
 export interface Subscriptions {
-  change_seq: Generated<number>;
-  created_at: Generated<Timestamp>;
-  current_period_end: Timestamp | null;
-  deleted_at: Timestamp | null;
+  changeSeq: Generated<number>;
+  createdAt: Generated<Timestamp>;
+  currentPeriodEnd: Timestamp | null;
+  deletedAt: Timestamp | null;
   id: Generated<string>;
-  paystack_customer_code: string | null;
-  paystack_email_token: string | null;
-  paystack_subscription_code: string | null;
-  plan_id: string;
-  school_id: string;
+  paystackCustomerCode: string | null;
+  paystackEmailToken: string | null;
+  paystackSubscriptionCode: string | null;
+  planId: string;
+  schoolId: string;
   status: string;
-  updated_at: Generated<Timestamp>;
+  updatedAt: Generated<Timestamp>;
   version: Generated<number>;
 }
 
 export interface Terms {
-  academic_year_id: string;
-  change_seq: Generated<number>;
-  created_at: Generated<Timestamp>;
-  deleted_at: Timestamp | null;
-  ends_on: string | null;
+  academicYearId: string;
+  changeSeq: Generated<number>;
+  createdAt: Generated<Timestamp>;
+  deletedAt: Timestamp | null;
+  endsOn: string | null;
   id: Generated<string>;
-  is_current: Generated<boolean>;
+  isCurrent: Generated<boolean>;
   name: string;
-  school_id: string;
+  schoolId: string;
   sequence: number;
-  starts_on: string | null;
-  updated_at: Generated<Timestamp>;
+  startsOn: string | null;
+  updatedAt: Generated<Timestamp>;
   version: Generated<number>;
 }
 
 export interface Users {
-  change_seq: Generated<number>;
-  created_at: Generated<Timestamp>;
-  deleted_at: Timestamp | null;
+  changeSeq: Generated<number>;
+  createdAt: Generated<Timestamp>;
+  deletedAt: Timestamp | null;
   email: string | null;
   id: Generated<string>;
-  last_login_at: Timestamp | null;
+  lastLoginAt: Timestamp | null;
   name: string;
-  password_hash: string | null;
+  passwordHash: string | null;
   phone: string | null;
   role: string;
-  school_id: string | null;
+  schoolId: string | null;
   status: Generated<string>;
-  updated_at: Generated<Timestamp>;
+  updatedAt: Generated<Timestamp>;
   version: Generated<number>;
 }
 
 export interface DB {
-  academic_years: AcademicYears;
+  academicYears: AcademicYears;
   attendance: Attendance;
-  audit_log: AuditLog;
-  ca_score_entries: CaScoreEntries;
-  class_subjects: ClassSubjects;
+  auditLog: AuditLog;
+  caScoreEntries: CaScoreEntries;
   classes: Classes;
+  classSubjects: ClassSubjects;
   devices: Devices;
-  fee_items: FeeItems;
-  invoice_balances: InvoiceBalances;
-  invoice_lines: InvoiceLines;
+  feeItems: FeeItems;
+  invoiceBalances: InvoiceBalances;
+  invoiceLines: InvoiceLines;
   parents: Parents;
   payments: Payments;
   plans: Plans;
-  refresh_tokens: RefreshTokens;
+  refreshTokens: RefreshTokens;
   results: Results;
+  schoolCounters: SchoolCounters;
   schools: Schools;
   staff: Staff;
-  student_invoices: StudentInvoices;
+  studentInvoices: StudentInvoices;
   students: Students;
   subjects: Subjects;
   subscriptions: Subscriptions;

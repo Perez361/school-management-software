@@ -48,7 +48,7 @@ online-first with offline support, bulk reports in the background.
 |---|---|---|---|---|
 | 0 | Monorepo and tooling ✅ done | Technical | 1 wk | none |
 | 1 | Online database ✅ done | Technical | 1–2 wk | ✅ D1, D2 decided |
-| 2 | API server | Technical | 3–4 wk | ✅ D3, D4 decided |
+| 2 | API server ✅ built, not deployed | Technical | 3–4 wk | ✅ D3, D4 decided |
 | 3 | Desktop app goes online | Technical | 2–3 wk | D5 |
 | 4 | Offline mode | Technical | 2–3 wk | D6, D7 |
 | 5 | Subscriptions and seats | Business + technical | 1–2 wk | D8, D9, D10, D11 |
@@ -164,6 +164,19 @@ seed runs.
 - Hosting: Render, Frankfurt region (same region as Neon). API as a web service, worker as a background worker.
 
 **Done when:** two test schools can be fully operated through the API, and the isolation tests pass.
+
+**Status (2026-12-06): built and tested locally; not yet deployed.** `apps/api` covers every
+desktop feature (endpoint list in [docs/api.md](api.md)). 36 API tests pass against the Neon
+`dev` branch, including cross-school isolation and role permissions. Deployment settings are in
+`render.yaml`.
+- **Added to the database:** per-school counters for student, staff, receipt and invoice numbers,
+  and an owner-only `app.purge_school` for removing a school completely.
+- **Notifications fixed:** the old desktop notifications queried column names that don't exist, so
+  they never worked; the API computes them correctly.
+- **Payments:** schools now record payments against invoices, and anything above the balance owed
+  is refused. Phase 3 needs to adjust the desktop billing screens to match.
+- **Not done in this phase:** Sentry error tracking (needs no decision; add it when deploying), and device
+  activation (Phase 3).
 
 **Your decisions**
 - ✅ **D3. Hosting provider for the API and worker.** **Decided 2026-12-06: Render, Frankfurt region.**
