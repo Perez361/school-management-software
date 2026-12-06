@@ -1,49 +1,26 @@
 {
-  "name": "sms",
-  "version": "0.1.0",
+  "name": "sms-platform",
   "private": true,
-  "scripts": {
-    "dev": "next dev",
-    "build": "next build",
-    "build:next": "next build",
-    "start": "next start",
-    "lint": "eslint",
-    "tauri": "tauri",
-    "tauri:dev": "tauri dev",
-    "tauri:build": "tauri build",
-    "test": "vitest run",
-    "test:watch": "vitest"
+  "packageManager": "pnpm@10.33.0",
+  "engines": {
+    "node": ">=22"
   },
-  "dependencies": {
-    "@tauri-apps/api": "^2.10.1",
-    "chart.js": "^4.5.1",
-    "clsx": "^2.1.1",
-    "jspdf": "^4.2.1",
-    "jspdf-autotable": "^5.0.7",
-    "lucide-react": "^1.7.0",
-    "next": "16.2.1",
-    "react": "19.2.4",
-    "react-chartjs-2": "^5.3.1",
-    "react-dom": "19.2.4",
-    "react-hook-form": "^7.72.0"
+  "scripts": {
+    "dev": "turbo run dev",
+    "build": "turbo run build",
+    "test": "turbo run test",
+    "lint": "turbo run lint",
+    "typecheck": "turbo run typecheck",
+    "desktop": "pnpm --filter @sms/desktop",
+    "tauri:dev": "pnpm --filter @sms/desktop tauri:dev",
+    "tauri:build": "pnpm --filter @sms/desktop tauri:build",
+    "migrate": "pnpm --filter @sms/db migrate",
+    "db:types": "pnpm --filter @sms/db codegen",
+    "db:seed": "pnpm --filter @sms/db seed",
+    "db:ping": "pnpm --filter @sms/db ping",
+    "db:inspect": "pnpm --filter @sms/db inspect"
   },
   "devDependencies": {
-    "@tailwindcss/postcss": "^4",
-    "@tauri-apps/cli": "^2.10.1",
-    "@testing-library/jest-dom": "^6.9.1",
-    "@testing-library/react": "^16.3.2",
-    "@testing-library/user-event": "^14.6.1",
-    "@types/node": "^20",
-    "@types/react": "^19",
-    "@types/react-dom": "^19",
-    "@vitejs/plugin-react": "^6.0.1",
-    "autoprefixer": "^10.4.27",
-    "eslint": "^9",
-    "eslint-config-next": "16.2.1",
-    "jsdom": "^25.0.1",
-    "postcss": "^8.5.8",
-    "tailwindcss": "^4.2.2",
-    "typescript": "^5",
-    "vitest": "^4.1.5"
+    "turbo": "^2.5.0"
   }
 }

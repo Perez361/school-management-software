@@ -1,0 +1,33 @@
+{
+  "name": "@sms/db",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@sms/shared": "workspace:*",
+    "kysely": "^0.29.9",
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "@types/pg": "^8.23.1",
+    "kysely-codegen": "^0.20.0",
+    "node-pg-migrate": "^9.0.1",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.12"
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./env": "./src/env.ts"
+  },
+  "scripts": {
+    "migrate": "node-pg-migrate -m migrations -j sql --migration-filename-format utc --envPath ../../.env -d DATABASE_URL_UNPOOLED --check-order",
+    "codegen": "tsx scripts/codegen.ts",
+    "seed": "tsx scripts/seed.ts",
+    "ping": "tsx scripts/ping.ts",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "inspect": "tsx scripts/inspect.ts"
+  }
+}

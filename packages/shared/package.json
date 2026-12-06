@@ -1,0 +1,19 @@
+{
+  "name": "@sms/shared",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./grades": "./src/grades.ts",
+    "./permissions": "./src/permissions.ts",
+    "./subjects": "./src/subjects.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "typescript": "^5",
+    "vitest": "^4.1.5"
+  }
+}

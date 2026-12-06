@@ -1,0 +1,451 @@
+# Plan: From single-school desktop app to multi-school platform
+
+Status: draft for review. Nothing in this plan has been started.
+Date: 2026-12-06
+
+How to read this: the work is split into phases, in the order they should happen. Each phase
+lists the **technical changes**, what you get at the end (**done when**), and the **decisions you
+need to make** before or during that phase. A decision marked ⛔ blocks the phase from starting.
+Every decision has a recommendation you can simply accept.
+
+---
+
+## The target, in one picture
+
+```
+ ┌──────────────────────┐        ┌──────────────────────┐
+ │ Desktop app (Tauri)  │        │ Parents mobile app   │
+ │ admin/teacher/acct   │        │ (Expo / React Native)│
+ │ local SQLite cache   │        │ view + pay fees      │
+ └──────────┬───────────┘        └──────────┬───────────┘
+            │ HTTPS (sync + API)            │ HTTPS
+            ▼                               ▼
+ ┌──────────────────────────────────────────────────────┐
+ │ API server: Node + TypeScript + Fastify               │
+ │ login · schools · seats · sync · fees · webhooks      │
+ └──────┬───────────────────┬───────────────────┬───────┘
+        ▼                   ▼                   ▼
+ ┌─────────────┐   ┌────────────────┐   ┌───────────────┐
+ │ Neon        │◄──│ Worker         │   │ Paystack      │
+ │ Postgres    │   │ (bulk reports) │   │ subscriptions │
+ └─────────────┘   └───────┬────────┘   │ + subaccounts │
+                           ▼            └───────────────┘
+                   ┌────────────────┐
+                   │ File storage   │
+                   │ (PDFs, logos)  │
+                   └────────────────┘
+```
+
+Already decided: Tauri desktop app, Node + TypeScript + Fastify backend, Neon Postgres,
+migrations with `pnpm migrate up`, Paystack, Expo mobile app for parents, pnpm workspaces,
+online-first with offline support, bulk reports in the background.
+
+---
+
+## Phase overview
+
+| # | Phase | Type | Time (1 dev) | Your blocking decisions |
+|---|---|---|---|---|
+| 0 | Monorepo and tooling ✅ done | Technical | 1 wk | none |
+| 1 | Online database ✅ done | Technical | 1–2 wk | ✅ D1, D2 decided |
+| 2 | API server | Technical | 3–4 wk | ✅ D3, D4 decided |
+| 3 | Desktop app goes online | Technical | 2–3 wk | D5 |
+| 4 | Offline mode | Technical | 2–3 wk | D6, D7 |
+| 5 | Subscriptions and seats | Business + technical | 1–2 wk | D8, D9, D10, D11 |
+| 6 | School fee collection | Business + technical | 2–3 wk | D12, D13, D14 |
+| 7 | Bulk reports | Technical | 1–2 wk | ✅ D15 decided |
+| 8 | Parents mobile app | Product | 3–4 wk | D16, D17 |
+| 9 | Release and first school live | Launch | 2 wk | D18, D19, D20 |
+| 10 | Owner console | Business tooling | 1–2 wk | D21 |
+
+Total: about 5–7 months for one developer. Phases 7, 8 and 10 can run in parallel with help.
+
+---
+
+## Phase 0 — Monorepo and tooling
+
+**Goal:** same app, new structure. Nothing changes for users.
+
+**Technical changes**
+- Switch npm → pnpm (`pnpm import` converts `package-lock.json`, then delete it).
+- Create the workspace layout:
+  ```
+  apps/desktop     current Next.js UI + src-tauri (moved here)
+  apps/api         (empty for now)
+  apps/worker      (empty for now)
+  apps/mobile      (empty for now)
+  packages/shared  types, zod schemas, grading (lib/grades.ts), permissions (lib/permissions.ts)
+  packages/db      migrations, database client, generated types
+  packages/sync    offline sync protocol (shared by desktop and API)
+  packages/reports report templates
+  ```
+- Add Turborepo with root scripts: `pnpm dev`, `pnpm build`, `pnpm test`, `pnpm lint`.
+- Update `tauri.conf.json` (`beforeDevCommand`/`beforeBuildCommand` use pnpm, new paths).
+- Turn off `typescript.ignoreBuildErrors` in `next.config.ts` and fix the type errors it was hiding.
+- CI on GitHub Actions: lint, test, build on every push.
+
+**Done when:** the current app builds, runs and passes its tests from the new layout.
+
+**Your decisions:** none.
+
+---
+
+## Phase 1 — Online database
+
+**Goal:** the full multi-school database exists on Neon and can be built from zero with one command.
+
+**Technical changes**
+- Neon project with branches: `main` (production), `staging`, `dev`.
+- `packages/db` with **node-pg-migrate**. From the repo root:
+  - `pnpm migrate create <name>` — new migration file
+  - `pnpm migrate up` — apply pending migrations
+  - `pnpm migrate down` — undo the last one
+  Migrations use Neon's **direct** connection string (`DATABASE_URL_UNPOOLED`); the app uses the pooled one.
+- **Kysely** query builder, with TypeScript types generated from the database (`pnpm db:types`).
+- Schema rules for every table:
+  - `id uuid` (not 1, 2, 3 — offline PCs must create records without clashing)
+  - `school_id uuid` on every school table
+  - `created_at`, `updated_at`, `deleted_at` (soft delete so deletions sync)
+  - `version` and `change_seq` (used by sync to detect conflicts and find changes)
+  - money as whole pesewas (`amount_minor bigint`), never decimals
+- Tables ported from today: classes, parents, staff, students, subjects, class_subjects, results,
+  ca_score_entries, attendance, users. (`CAScore` is not a table any more: the CA total is
+  calculated from `ca_score_entries`, as the old app already did. School settings moved onto
+  `schools`; current term/year onto `academic_years` and `terms`.)
+- New tables now: schools, academic_years, terms, plans, subscriptions, devices, refresh_tokens,
+  fee_items, student_invoices, invoice_lines, payments, audit_log, plus the `invoice_balances` view.
+- New tables added later, by a migration in the phase that uses them (so they are designed with
+  the code): sync_operations (Phase 4), school_payout_accounts and paystack_events (Phases 5–6),
+  report_jobs (Phase 7), notifications (Phase 8).
+- Row-Level Security on every school table, so a query can never return another school's rows
+  even if the code forgets to filter.
+  **Found while building:** Neon's owner role (`neondb_owner`) bypasses row-level security. So
+  every transaction runs as a restricted role, `sms_app`, and `@sms/db` only offers
+  `db.withSchool(…)` and `db.withBypass(…)`. There is no way to query outside them.
+- References between school tables use `(school_id, id)` pairs, so even code with security
+  bypassed can't link one school's student to another school's class.
+- Seed script that creates two demo schools; automated isolation tests against the dev branch.
+
+**Status (2026-12-06): done on the `dev` branch.** 5 migrations applied, types generated, seed
+and 10 isolation tests pass. Production (`main`) gets the same migrations when the API is first
+deployed in Phase 2.
+
+**Done when:** `pnpm migrate up` on an empty Neon branch builds the whole schema; types generate;
+seed runs.
+
+**Your decisions**
+- ✅ **D1. Keep or drop Supabase?** **Decided 2026-12-06: drop Supabase.**
+  Options: (a) drop it, Neon + your own API replace it; (b) keep Supabase instead of Neon.
+  *Recommendation:* (a) drop it. You chose Neon; running both adds cost and confusion.
+  The `supabase/` folder was deleted in Phase 0. The Supabase sync in `sync.rs` and the
+  Supabase fields on the settings and setup screens are removed in Phase 3.
+- ✅ **D2. Neon region.** **Decided 2026-12-06: Frankfurt (`aws-eu-central-1`).**
+  Neon has no Africa region; the nearest are in Europe (about 100–150 ms from Ghana, fine for this app).
+  *Recommendation:* Frankfurt (`aws-eu-central-1`). The API server must be hosted in the same region.
+
+---
+
+## Phase 2 — API server
+
+**Goal:** every screen in the desktop app has a matching, secure API endpoint, for many schools.
+
+**Technical changes**
+- `apps/api` with **Fastify**, request/response validation with zod schemas from `packages/shared`.
+- Login: access token (15 min) + refresh token (30 days, rotated).
+- Tenancy plugin: each request is locked to the logged-in user's school, at the code level and with
+  Row-Level Security in the database.
+- Roles: `platform_owner` (you), `school_admin`, `teacher`, `accountant`, `parent`.
+  `lib/permissions.ts` moves to `packages/shared` and is enforced by the API.
+- Endpoints for all current features: students, parents, staff, classes, subjects, CA scores,
+  results, exam records, attendance, promotion, settings, users, dashboard figures.
+- Audit log for grades, money and user changes.
+- Rate limiting on login; structured logs; error tracking (e.g. Sentry).
+- Tests: every endpoint run as school A must never see or change school B's data.
+- Hosting: Render, Frankfurt region (same region as Neon). API as a web service, worker as a background worker.
+
+**Done when:** two test schools can be fully operated through the API, and the isolation tests pass.
+
+**Your decisions**
+- ✅ **D3. Hosting provider for the API and worker.** **Decided 2026-12-06: Render, Frankfurt region.**
+  Options: Railway (simplest), Render (simple, predictable pricing), Fly.io (more control).
+  *Recommendation:* Railway or Render to start; both deploy from GitHub with no server management.
+- ✅ **D4. How staff sign in.** **Decided 2026-12-06: both. Admins use email + password; teachers and other staff use school code + staff ID + password (e.g. `ACS` + `T001`).**
+  Options: (a) email + password; (b) staff ID + password; (c) both.
+  *Recommendation:* (c). Admins use email; teachers often only have a staff ID.
+  Note: login now needs a school code or email domain to know which school the staff ID belongs to,
+  e.g. school code `ACS` + staff ID `T001`.
+
+---
+
+## Phase 3 — Desktop app goes online
+
+**Goal:** the desktop app works against the online server instead of its own Rust backend.
+
+**Technical changes**
+- Desktop app signs in to the API; tokens stored in the Windows credential store (OS keychain).
+- **Device activation:** first launch on a PC asks a school admin to sign in, which registers the PC
+  to that school.
+- Local SQLite becomes a **cache** of the school's data, filled by downloading changes from the
+  server (`/sync/pull`). Screens read from the cache, so they stay fast.
+- Writes go to the server (online only in this phase; offline comes in Phase 4).
+- School name and logo come from the server, not from the app build. Product renamed to a generic
+  name; `identifier` in `tauri.conf.json` changed to the platform's.
+- Rust trimmed down to: window, local SQLite, secure token storage, auto-updater, printing.
+- Removed: the WiFi/LAN server (`http_server.rs`), JWT/bcrypt in Rust, most of `commands.rs`,
+  Supabase sync in `sync.rs`.
+
+**Done when:** the full app works online against the API for a test school, on two PCs at once,
+each seeing the other's changes.
+
+**Your decisions**
+- ⛔ **D5. Product name and app identifier.**
+  The app is currently named "Ambassadors Christian School" with identifier `com.acs.sms`.
+  It needs a platform brand (e.g. "<YourBrand> School Manager", `com.<yourbrand>.app`).
+  Changing the identifier later breaks auto-updates for installed copies, so decide once.
+
+---
+
+## Phase 4 — Offline mode
+
+**Goal:** when the internet drops, people keep working; when it returns, everything catches up.
+
+**Technical changes**
+- Every change made in the app is saved locally and added to an **outbox** (a queue of actions like
+  "attendance marked", "score entered", "cash payment recorded").
+- When online, the outbox is sent to `/sync/push`. The server runs each action through the same
+  checks as normal API calls, and ignores any action it has already applied (safe to resend).
+- Conflict rules, per kind of data:
+
+  | Data | When two people changed it |
+  |---|---|
+  | Attendance | the later change wins |
+  | Scores (CA, exams) | flagged for the admin to choose |
+  | Student / parent / staff details | different fields merge; same field → flagged |
+  | Cash payments | always kept, never overwritten; possible duplicates flagged |
+  | Deletes vs. edits | flagged |
+
+- A **Conflicts** screen for the school admin to resolve flagged items.
+- Status in the app: Online · Offline (N changes waiting) · Syncing · Needs review.
+- Warning when changes have been waiting too long (risk of loss if the PC dies).
+- Subscription check offline: the app works up to the grace period since the last successful check.
+- Server accepts the previous app version's actions for at least one release, so PCs that were
+  offline during an update don't lose work.
+
+**Done when:** pull the network cable on two PCs, work on both, reconnect, and everything syncs
+correctly, with conflicts showing on the Conflicts screen. Automated sync tests pass.
+
+**Your decisions**
+- ⛔ **D6. What works offline?** Proposed:
+  - ✅ offline: view all school data, mark attendance, enter CA and exam scores, add/edit students
+    and parents, record **cash** payments (receipt marked "provisional" until synced), print a single
+    report card or receipt
+  - ❌ online only: Paystack payments, creating staff logins, settings, year-end promotion, bulk
+    reports, publishing results to parents
+  *Recommendation:* accept this list. Each extra offline feature adds conflict cases to handle.
+- **D7. Grace period offline.** How long can a PC work without reaching the server before the app
+  goes read-only? *Recommendation:* 7 days.
+
+---
+
+## Phase 5 — Subscriptions and seats (schools pay you)
+
+**Goal:** schools sign up, pay you through Paystack, and are limited by their plan.
+
+**Technical changes**
+- `plans` and `subscriptions` tables connected to Paystack Plans and Subscriptions.
+- **Subscribe / upgrade** in the desktop app opens Paystack's checkout page.
+- Paystack webhooks update the school's status: `charge.success`, `subscription.create`,
+  `invoice.payment_failed`, `subscription.not_renew`, `subscription.disable`.
+  Every webhook's signature is checked (`x-paystack-signature`, HMAC-SHA512), and each event is
+  processed only once.
+- **Seat limit:** creating or re-activating a staff login is refused when the school is at its limit.
+- **Device limit:** activating a new PC is refused when the school is at its limit; admins can
+  remove old PCs.
+- Trial plan for new schools; read-only mode after a lapse; lock-out after the grace period.
+- Paystack test keys on dev/staging, live keys only on production.
+
+**Done when:** a test school can start a trial, subscribe, hit its seat limit, upgrade, miss a
+payment, become read-only, pay, and be restored, all in Paystack test mode.
+
+**Your decisions**
+- ⛔ **D8. How you charge schools.**
+  Options: (a) set plans (e.g. Basic / Standard / Premium with seat and student limits);
+  (b) per seat per month; (c) per student per term.
+  *Recommendation:* (a) set plans. Paystack subscriptions charge a fixed amount per interval, so
+  per-seat pricing means changing the subscription every time seats change.
+- ⛔ **D9. What a seat is.**
+  *Recommendation:* one active staff login (admin, teacher, accountant). Parents are free and unlimited.
+- ⛔ **D10. Plans, prices, limits, billing interval.**
+  For each plan: price (GHS), monthly / termly / yearly, number of seats, number of PCs, max students.
+  You fill this in; the system reads it from the `plans` table, so prices can change later
+  without a new app release.
+- **D11. Trial and lapse rules.**
+  Trial length (*recommendation:* 30 days, no card), days read-only after a missed payment before
+  lock-out (*recommendation:* 14 days). Data is never deleted on lock-out.
+
+---
+
+## Phase 6 — School fee collection (parents pay schools)
+
+**Goal:** schools bill students and collect fees through Paystack; money goes straight to the school.
+
+**Technical changes**
+- Fee setup per school: fee items (tuition, PTA, feeding…), per term, per class or whole school.
+- Student invoices per term, with balances; cash payments still recordable at the school.
+- **Paystack subaccount** per school: the admin enters the school's bank or mobile-money payout
+  details; the API creates the subaccount with your commission.
+- Payment flow: parent → Pay → Paystack checkout (card or mobile money) → webhook → server confirms
+  with Paystack's **verify** call → payment marked paid → receipt issued → parent and school notified.
+  A payment is never marked paid just because the app says so.
+- Daily **reconciliation** job compares Paystack's records with yours and flags differences.
+- Refunds through Paystack's refund API, admin only, recorded in the audit log.
+- The current `Payment` table data is converted into the new invoice/payment model.
+
+**Done when:** a test parent pays a test invoice in Paystack test mode; the school's balance,
+receipt, and reconciliation report are all correct.
+
+**Your decisions**
+- ⛔ **D12. Where school money goes.**
+  Options: (a) Paystack subaccount per school, money settles straight to the school;
+  (b) all money comes to your account and you pay schools out.
+  *Recommendation:* (a). With (b) you are holding other people's money, which brings licensing,
+  liability and bookkeeping burdens. Confirm with Paystack Ghana that subaccounts fit your setup.
+- ⛔ **D13. Your commission on school fees.**
+  Options: percentage per payment, flat amount per payment, none (subscription only), or different
+  per plan.
+- ⛔ **D14. Who pays Paystack's transaction fee.**
+  Options: the parent (added on top), the school (deducted), or you (from your commission).
+
+---
+
+## Phase 7 — Bulk reports
+
+**Goal:** report cards and statements for whole classes or schools, generated in the background.
+
+**Technical changes**
+- `apps/worker`: a separate process that runs background jobs using **pg-boss** (job queue stored in
+  Postgres; no extra service).
+- Desktop requests a report → job created → worker builds the PDFs per class → uploads to file
+  storage → app shows "ready" with a download link.
+- Report templates move to `packages/reports` (server-side PDF generation).
+- Fair sharing: each school limited to a few jobs at once, so one big school doesn't block others.
+  More worker processes added as schools grow.
+- When a school **publishes** term results, the worker generates every student's report card for
+  the parents app.
+- Single report cards can still be printed offline on the desktop with the existing jsPDF code.
+- Neon note: the worker checks for jobs every 30–60 s, which keeps the database from sleeping
+  (affects Neon cost).
+
+**Done when:** a full school's term report cards are generated in the background and downloadable.
+
+**Your decisions**
+- ✅ **D15. File storage provider** (PDFs, logos, student photos). **Decided 2026-12-06: Cloudflare R2.**
+  Options: Cloudflare R2 (no download fees), AWS S3, Backblaze B2.
+  *Recommendation:* Cloudflare R2.
+
+---
+
+## Phase 8 — Parents mobile app
+
+**Goal:** parents see their children's information and pay fees from their phones.
+
+**Technical changes**
+- `apps/mobile` with Expo (Android and iOS from one codebase), sharing types and rules with the
+  rest through `packages/shared`.
+- Sign in with phone number + SMS code.
+- Per child: attendance, published results and report cards, fee invoices and balance.
+- Pay fees with Paystack (card / mobile money), receipt history.
+- Push notifications: fee reminders, results published, announcements.
+- Offline: shows the last loaded data; no changes offline.
+
+**Done when:** pilot parents can sign in, see results, pay fees, and receive notifications.
+
+**Your decisions**
+- ⛔ **D16. SMS provider** for sign-in codes and reminders.
+  Needs reliable delivery in Ghana and a sender ID approved for your brand.
+  You choose based on price and delivery; the plan only needs an API.
+- **D17. Platforms and app store accounts.**
+  Android only first, or Android + iOS? *Recommendation:* Android first (most parents);
+  iOS when demand appears. Google Play developer account needed; Apple developer account for iOS.
+
+---
+
+## Phase 9 — Release and first school live
+
+**Goal:** the existing school moves onto the platform; installers are signed and update themselves.
+
+**Technical changes**
+- One-time import tool: reads the current `school.db`, converts IDs and money, creates the school
+  and users on the platform. Run on a Neon test branch first and compare counts and totals.
+- Windows code signing (so Windows doesn't show "unknown publisher" warnings).
+- Auto-updater (`tauri-plugin-updater`) with releases hosted on file storage or GitHub Releases.
+- Staging → production promotion; backups (Neon point-in-time restore + nightly export).
+- Monitoring and alerts for the API, worker and webhooks.
+
+**Done when:** the first school runs on the platform in production for two weeks without data issues.
+
+**Your decisions**
+- ⛔ **D18. Data protection registration.**
+  The platform stores children's personal data. Ghana's Data Protection Act, 2012 likely requires
+  registration with the Data Protection Commission. Get legal advice before taking paying schools.
+- ⛔ **D19. Code-signing certificate.**
+  Needs a registered business or individual identity; costs money yearly. Without it, Windows warns
+  on every install.
+- **D20. Pilot school and pilot terms.** Which school(s) go first, and at what price (free pilot term?).
+
+---
+
+## Phase 10 — Owner console
+
+**Goal:** you run the business without touching the database.
+
+**Technical changes**
+- Screens for `platform_owner`: schools list and status, plans and prices, subscriptions, revenue,
+  commissions earned, failed payments, devices, support tools (reset a school admin's password,
+  extend a trial, suspend a school).
+
+**Your decisions**
+- **D21. Where the owner console lives.**
+  Options: (a) inside the desktop app, visible only to your account; (b) a small separate web page.
+  *Recommendation:* (a) to start; no extra app to build or host.
+
+---
+
+## All decisions in one list
+
+| # | Decision | Needed by | Recommendation |
+|---|---|---|---|
+| D1 | Keep or drop Supabase | Phase 1 | ✅ Decided: drop |
+| D2 | Neon region | Phase 1 | ✅ Decided: Frankfurt |
+| D3 | API hosting provider | Phase 2 | ✅ Decided: Render (Frankfurt) |
+| D4 | Staff sign-in method | Phase 2 | ✅ Decided: email, or school code + staff ID |
+| D5 | Product name + app identifier | Phase 3 | Your brand, decided once |
+| D6 | What works offline | Phase 4 | Accept proposed list |
+| D7 | Offline grace period | Phase 4 | 7 days |
+| D8 | How you charge schools | Phase 5 | Set plans |
+| D9 | What a seat is | Phase 5 | One active staff login |
+| D10 | Plans, prices, limits | Phase 5 | You fill in |
+| D11 | Trial and lapse rules | Phase 5 | 30-day trial, 14 days read-only |
+| D12 | Where school money goes | Phase 6 | Paystack subaccounts |
+| D13 | Your commission on fees | Phase 6 | You decide |
+| D14 | Who pays Paystack's fee | Phase 6 | You decide |
+| D15 | File storage | Phase 7 | ✅ Decided: Cloudflare R2 |
+| D16 | SMS provider | Phase 8 | You choose |
+| D17 | Mobile platforms | Phase 8 | Android first |
+| D18 | Data protection registration | Phase 9 | Get legal advice |
+| D19 | Code-signing certificate | Phase 9 | Buy before launch |
+| D20 | Pilot school and terms | Phase 9 | You decide |
+| D21 | Owner console location | Phase 10 | Inside the desktop app |
+
+One technical choice to confirm before Phase 0 ends: **sync logic in TypeScript** (shared with the
+server, Rust kept small) rather than in Rust (every rule written twice). Recommendation: TypeScript.
+
+---
+
+## Biggest risks
+
+1. **Offline sync** is the hardest part. Keep the offline list short (D6) and test it heavily.
+2. **One school seeing another's data.** Row-Level Security plus isolation tests in Phase 2.
+3. **Payment errors.** Webhook signature checks, confirm every payment with Paystack, daily reconciliation.
+4. **Scope creep.** Finish phases in order; the parents app waits until the core is stable.
+5. **School connectivity.** Offline mode, small sync payloads, automatic retries.
