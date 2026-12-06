@@ -35,7 +35,7 @@ console.log('\n🔍 Checking Next.js static export...')
 
 if (!fs.existsSync(OUT_DIR)) {
   console.error('❌  /out directory not found.')
-  console.error('    Run "npm run build" first, then "npx tauri build".')
+  console.error('    Run "pnpm build" first, then "pnpm tauri build".')
   process.exit(1)
 }
 

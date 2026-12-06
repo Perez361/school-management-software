@@ -1,4 +1,4 @@
-// src/lib/grades.ts
+// @sms/shared/grades: grading scale, remarks and class ranking
 
 export function getGrade(total: number): string {
   if (total >= 80) return 'A'

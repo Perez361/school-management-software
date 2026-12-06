@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Rust build output and generated Tauri files
+    "src-tauri/**",
   ]),
 ]);
 

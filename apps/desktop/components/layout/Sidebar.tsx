@@ -9,7 +9,7 @@ import {
   ChevronRight, Menu, X, ClipboardList, ShieldCheck, PenLine, CalendarCheck, Bell,
 } from 'lucide-react'
 import SyncStatusBar from './SyncStatusBar'
-import { allowedRoutes } from '@/lib/permissions'
+import { allowedRoutes } from '@sms/shared/permissions'
 import { useNotifications } from '@/lib/notifications-context'
 
 const ALL_NAV_GROUPS = [

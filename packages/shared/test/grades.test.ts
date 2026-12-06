@@ -5,7 +5,7 @@ import {
   calculateTotal,
   rankStudents,
   getPositionSuffix,
-} from '../lib/grades'
+} from '../src/grades'
 
 describe('getGrade', () => {
   it('returns A for 80 and above', () => {

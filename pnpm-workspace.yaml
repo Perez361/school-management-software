@@ -1,0 +1,8 @@
+packages:
+  - apps/*
+  - packages/*
+
+# Not needed: core-js only prints a banner; sharp is unused (images.unoptimized is on).
+ignoredBuiltDependencies:
+  - core-js
+  - sharp

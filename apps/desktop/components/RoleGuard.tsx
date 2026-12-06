@@ -2,7 +2,7 @@
 import { useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import { useAuth } from '@/lib/auth-context'
-import { Feature } from '@/lib/permissions'
+import { Feature } from '@sms/shared/permissions'
 
 /**
  * Wraps a page section and redirects to /dashboard if the user

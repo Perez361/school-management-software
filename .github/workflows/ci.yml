@@ -1,0 +1,63 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Type check
+        run: pnpm typecheck
+
+      - name: Test
+        run: pnpm test
+
+      - name: Build desktop UI (static export for Tauri)
+        run: pnpm --filter @sms/desktop build:tauri
+
+      # Lint reports 75 errors that existed before the monorepo move
+      # (mostly `any` types and setState-in-effect). Reported, not blocking,
+      # until they are fixed; then remove continue-on-error.
+      - name: Lint
+        run: pnpm lint
+        continue-on-error: true
+
+  rust:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: apps/desktop/src-tauri
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri
+
+      # Tauri checks at compile time that frontendDist (../out) exists.
+      # The real UI is built in the checks job; an empty folder is enough here.
+      - name: Stub frontend output
+        run: mkdir ../out
+
+      - name: Cargo check
+        run: cargo check --locked

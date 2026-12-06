@@ -9,7 +9,7 @@
 
 import { createContext, useContext, useEffect, useState, ReactNode } from 'react'
 import { api, User, clearAuthToken } from '@/lib/api'
-import { can as canFeature, Feature } from '@/lib/permissions'
+import { can as canFeature, Feature } from '@sms/shared/permissions'
 
 const DEMO_ENABLED = process.env.NEXT_PUBLIC_DEMO_MODE === 'true'
 

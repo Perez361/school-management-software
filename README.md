@@ -1,36 +1,42 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# School Management System
 
-## Getting Started
+Desktop school management software (Tauri + Next.js), moving to a multi-school
+platform. The full plan is in [docs/PLAN-saas.md](docs/PLAN-saas.md).
 
-First, run the development server:
+## Layout
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+```
+apps/
+  desktop/        Next.js UI (static export) + src-tauri (Rust shell)
+packages/
+  shared/         code shared by every app: grading, permissions
+docs/             plans and decisions
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Planned in later phases: `apps/api`, `apps/worker`, `apps/mobile`, `packages/db`,
+`packages/sync`, `packages/reports`.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Requirements
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+- Node.js 22 or newer
+- pnpm 10 (`corepack enable` picks the version from `package.json`)
+- Rust (stable) for the desktop app
 
-## Learn More
+## Commands
 
-To learn more about Next.js, take a look at the following resources:
+Run from the repository root.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+| Command | What it does |
+|---|---|
+| `pnpm install` | install everything |
+| `pnpm dev` | Next.js dev server for the desktop UI |
+| `pnpm tauri:dev` | run the desktop app |
+| `pnpm tauri:build` | build the Windows installer |
+| `pnpm test` | run all tests |
+| `pnpm typecheck` | TypeScript checks |
+| `pnpm lint` | ESLint |
+| `pnpm build` | build all apps |
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+`pnpm build` on the desktop app follows `.env.production`, which turns on demo
+mode for the Vercel demo (no static export). The Tauri build uses
+`pnpm --filter @sms/desktop build:tauri`, which turns demo mode off.

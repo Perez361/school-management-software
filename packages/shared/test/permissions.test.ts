@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { can, allowedRoutes } from '../lib/permissions'
-import type { Feature } from '../lib/permissions'
+import { can, allowedRoutes } from '../src/permissions'
+import type { Feature } from '../src/permissions'
 
 describe('can()', () => {
   describe('admin', () => {
