@@ -30,7 +30,7 @@ export default function EditParent() {
   const router = useRouter()
   const searchParams = useSearchParams()
   const id = searchParams.get('id') ?? ''
-  const parentId = parseInt(id)
+  const parentId = id
 
   const { register, handleSubmit, reset, formState: { errors } } = useForm<ParentForm>()
   const [loading, setLoading]     = useState(false)
@@ -43,7 +43,7 @@ export default function EditParent() {
     api.getParents().then(parents => {
       const found = parents.find(p => p.id === parentId)
       if (found) {
-        setPhoto(found.photo ?? null)
+        setPhoto(found.photoUrl ?? null)
         reset({
           name: found.name,
           phone: found.phone,
@@ -70,7 +70,7 @@ export default function EditParent() {
         phone: data.phone,
         email: data.email || undefined,
         address: data.address || undefined,
-        photo: photo ?? undefined,
+        photoUrl: photo,
       })
       router.push('/parents')
     } catch (e: any) {

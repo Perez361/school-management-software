@@ -5,37 +5,38 @@ import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/lib/auth-context";
 
-const roles = [
-  { id: "teacher",   label: "Teacher",       icon: "📚" },
-  { id: "hod",       label: "Head of Dept",  icon: "🎓" },
-  { id: "counselor", label: "Counselor",     icon: "💬" },
-  { id: "support",   label: "Support Staff", icon: "🛠️" },
-];
+// The school code is remembered on this computer so staff only type it once.
+const SCHOOL_CODE_KEY = "sms_last_school_code";
 
 export default function StaffLoginPage() {
   const router = useRouter();
-  const { login } = useAuth();
+  const { loginWithStaffId } = useAuth();
+  const [schoolCode, setSchoolCode] = useState("");
+  const [codeFocused, setCodeFocused] = useState(false);
   const [mounted, setMounted] = useState(false);
   const [staffId, setStaffId] = useState("");
   const [password, setPassword] = useState("");
-  const [role, setRole] = useState("teacher");
   const [showPass, setShowPass] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [idFocused, setIdFocused] = useState(false);
   const [passFocused, setPassFocused] = useState(false);
 
-  useEffect(() => setMounted(true), []);
+  useEffect(() => {
+    setMounted(true);
+    setSchoolCode(localStorage.getItem(SCHOOL_CODE_KEY) ?? "");
+  }, []);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!staffId || !password) { setError("Please fill in all fields."); return; }
+    if (!schoolCode || !staffId || !password) { setError("Please fill in all fields."); return; }
     setLoading(true); setError("");
     try {
-      const user = await login(staffId, password);
-      if (user.role === "admin") throw new Error("Please use the Admin Login portal.");
+      const code = schoolCode.trim().toUpperCase();
+      await loginWithStaffId(code, staffId.trim(), password);
+      localStorage.setItem(SCHOOL_CODE_KEY, code);
       router.push("/dashboard");
-    } catch (e: any) { setError(e.message || "Invalid credentials"); }
+    } catch (e: unknown) { setError(e instanceof Error ? e.message : "Could not sign in"); }
     finally { setLoading(false); }
   }
 
@@ -151,26 +152,6 @@ export default function StaffLoginPage() {
                 </p>
               </div>
 
-              {/* Role selector */}
-              <div style={{ marginBottom: 20 }}>
-                <label style={{ display: "block", fontSize: 13, fontWeight: 600, color: "#374151", marginBottom: 8 }}>I am a…</label>
-                <div className="role-grid">
-                  {roles.map(r => (
-                    <button key={r.id} type="button" onClick={() => setRole(r.id)} style={{
-                      padding: "9px 10px", borderRadius: 8, cursor: "pointer", textAlign: "left",
-                      background: role === r.id ? "rgba(139,26,26,0.06)" : "var(--gold-pale)",
-                      border: role === r.id ? "2px solid #8B1A1A" : "2px solid transparent",
-                      transition: "all 0.15s ease", display: "flex", alignItems: "center", gap: 7, outline: "none",
-                    }}>
-                      <span style={{ fontSize: 15 }}>{r.icon}</span>
-                      <span style={{ fontSize: 12, fontWeight: role === r.id ? 600 : 400, color: role === r.id ? "var(--navy)" : "#64748b", lineHeight: 1.2 }}>
-                        {r.label}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-
               <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: 14 }}>
                 {error && (
                   <div style={{ padding: "12px 16px", borderRadius: 8, background: "#fef2f2", border: "1px solid #fecaca", color: "#dc2626", fontSize: 13, display: "flex", alignItems: "center", gap: 8 }}>
@@ -179,9 +160,28 @@ export default function StaffLoginPage() {
                   </div>
                 )}
 
+                {/* School code */}
+                <div>
+                  <label style={{ display: "block", fontSize: 13, fontWeight: 600, color: "#374151", marginBottom: 7 }}>School Code</label>
+                  <div style={{ position: "relative" }}>
+                    <div style={{ position: "absolute", left: 14, top: "50%", transform: "translateY(-50%)", pointerEvents: "none" }}>
+                      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke={codeFocused ? "#8B1A1A" : "#9ca3af"} strokeWidth="1.8" strokeLinecap="round">
+                        <path d="M3 21h18M5 21V7l7-4 7 4v14M9 21v-6h6v6" />
+                      </svg>
+                    </div>
+                    <input
+                      type="text" value={schoolCode} placeholder="e.g. ACS"
+                      onChange={e => setSchoolCode(e.target.value.toUpperCase())}
+                      onFocus={() => setCodeFocused(true)} onBlur={() => setCodeFocused(false)}
+                      style={inputStyle(codeFocused)}
+                      autoComplete="organization"
+                    />
+                  </div>
+                </div>
+
                 {/* Staff ID */}
                 <div>
-                  <label style={{ display: "block", fontSize: 13, fontWeight: 600, color: "#374151", marginBottom: 7 }}>Staff ID / Email</label>
+                  <label style={{ display: "block", fontSize: 13, fontWeight: 600, color: "#374151", marginBottom: 7 }}>Staff ID</label>
                   <div style={{ position: "relative" }}>
                     <div style={{ position: "absolute", left: 14, top: "50%", transform: "translateY(-50%)", pointerEvents: "none" }}>
                       <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke={idFocused ? "#8B1A1A" : "#9ca3af"} strokeWidth="1.8" strokeLinecap="round">
@@ -189,7 +189,7 @@ export default function StaffLoginPage() {
                       </svg>
                     </div>
                     <input
-                      type="text" value={staffId} placeholder="STF-001 or email"
+                      type="text" value={staffId} placeholder="e.g. STF-0001"
                       onChange={e => setStaffId(e.target.value)}
                       onFocus={() => setIdFocused(true)} onBlur={() => setIdFocused(false)}
                       style={inputStyle(idFocused)}
@@ -202,7 +202,7 @@ export default function StaffLoginPage() {
                 <div>
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 7 }}>
                     <label style={{ fontSize: 13, fontWeight: 600, color: "#374151" }}>Password</label>
-                    <button type="button" style={{ background: "none", border: "none", cursor: "pointer", color: "#8B1A1A", fontSize: 12, fontWeight: 600, padding: 0 }}>Reset password</button>
+                    <span style={{ color: "#9ca3af", fontSize: 12 }}>Forgot it? Ask your school admin.</span>
                   </div>
                   <div style={{ position: "relative" }}>
                     <div style={{ position: "absolute", left: 14, top: "50%", transform: "translateY(-50%)", pointerEvents: "none" }}>
@@ -249,7 +249,7 @@ export default function StaffLoginPage() {
                         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
                           <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" /><polyline points="10,17 15,12 10,7" /><line x1="15" y1="12" x2="3" y2="12" />
                         </svg>
-                        Sign in as {roles.find(r => r.id === role)?.label}
+                        Sign in
                       </>
                   }
                 </button>
@@ -258,7 +258,7 @@ export default function StaffLoginPage() {
 
             <p style={{ textAlign: "center", color: "#94a3b8", fontSize: 12, marginTop: 16, lineHeight: 1.6 }}>
               New staff member?{" "}
-              <span style={{ color: "#8B1A1A", fontWeight: 600, cursor: "pointer" }}>Contact HR to get your credentials</span>
+              <span style={{ color: "#8B1A1A", fontWeight: 600 }}>Ask your school admin to create your login</span>
             </p>
           </div>
         </div>
@@ -273,7 +273,7 @@ export default function StaffLoginPage() {
           {/* Brief mobile version */}
           <div className="staff-info-brief" style={{ display: "none", position: "relative", zIndex: 2, textAlign: "center" }}>
             <p style={{ color: "rgba(201,168,76,0.6)", fontSize: 11, letterSpacing: 3, textTransform: "uppercase", margin: "0 0 4px", fontWeight: 600 }}>Staff Portal</p>
-            <h2 style={{ color: "#e2c97e", fontSize: "clamp(16px,4vw,20px)", fontWeight: 700, margin: 0 }}>Ambassadors Christian School</h2>
+            <h2 style={{ color: "#e2c97e", fontSize: "clamp(16px,4vw,20px)", fontWeight: 700, margin: 0 }}>School Management System</h2>
           </div>
 
           {/* Full desktop version */}

@@ -131,3 +131,37 @@ describe.skipIf(!hasDatabase)('sign-in rate limit', () => {
     expect(statuses).toEqual([401, 401, 401, 429])
   })
 })
+
+describe.skipIf(!hasDatabase)('computers (devices)', () => {
+  let ctx: TestContext
+  let school: TestSchool
+  beforeAll(async () => {
+    ctx = await setUp()
+    school = await signUpSchool(ctx, 'Device School')
+  })
+  afterAll(async () => ctx?.close())
+
+  it('registers a computer at sign-in, and stops it once removed', async () => {
+    const device = { id: crypto.randomUUID(), name: 'Office PC', appVersion: '0.2.0' }
+    const signIn = () => ctx.app.inject({ method: 'POST', url: '/v1/auth/login', payload: { email: school.adminEmail, password: school.adminPassword, device } })
+    const session = (await signIn()).json()
+    const admin = as(ctx, school.token)
+    const devices = (await admin.get('/devices')).body
+    expect(devices).toEqual([expect.objectContaining({ id: device.id, name: 'Office PC', appVersion: '0.2.0', revokedAt: null })])
+
+    expect((await admin.post(`/devices/${device.id}/revoke`)).status).toBe(204)
+    const refreshed = await ctx.app.inject({ method: 'POST', url: '/v1/auth/refresh', payload: { refreshToken: session.refreshToken } })
+    expect(refreshed.statusCode).toBe(401)
+    expect((await signIn()).statusCode).toBe(403)
+  })
+
+  it('does not let one school claim another school’s computer id', async () => {
+    const other = await signUpSchool(ctx, 'Other School')
+    const device = { id: crypto.randomUUID(), name: 'Shared id' }
+    await ctx.app.inject({ method: 'POST', url: '/v1/auth/login', payload: { email: school.adminEmail, password: school.adminPassword, device } })
+    const res = await ctx.app.inject({ method: 'POST', url: '/v1/auth/login', payload: { email: other.adminEmail, password: other.adminPassword, device } })
+    expect(res.statusCode).toBe(200)
+    expect((await as(ctx, other.token).get('/devices')).body).toEqual([])
+    expect((await as(ctx, school.token).get('/devices')).body.map((d: { id: string }) => d.id)).toContain(device.id)
+  })
+})

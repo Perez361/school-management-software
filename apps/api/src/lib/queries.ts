@@ -42,3 +42,13 @@ export const idParams = z.object({ id: z.uuid() })
 export const optionalText = (max = 500) =>
   z.string().trim().max(max).transform((v) => (v === '' ? null : v)).nullish()
 export const isoDate = z.iso.date()
+
+/** A photo: an embedded image (data:image/…;base64) or an https address. */
+export const imageUrl = z.string().max(1_000_000, 'The photo is too large (max ~750 KB)')
+  .refine((v) => /^data:image\/(png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(v) || /^https:\/\/\S+$/.test(v), 'Must be an image')
+
+/** An email that may be left blank (empty text means none). */
+export const optionalEmail = z.preprocess(
+  (v) => (typeof v === 'string' && v.trim() === '' ? null : v),
+  z.email().nullish(),
+)

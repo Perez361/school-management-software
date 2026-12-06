@@ -1,573 +1,450 @@
 /**
- * lib/api.ts
- *
- * Universal API adapter.
- *
- * - Inside a Tauri window   → uses invoke() (IPC, zero network hops)
- * - Inside a plain browser  → uses fetch() + JWT (school WiFi clients)
- *
- * All page components import from this file; nothing else changes.
+ * lib/api.ts: every call the desktop app makes to the platform API.
+ * Shapes match the server (see docs/api.md). IDs are UUID strings, money is in
+ * pesewas (fields ending `Minor`), dates are 'YYYY-MM-DD'. Leaving out
+ * `termId` means the school's current term.
  */
+import { query, request } from './http'
 
-// ─── Types (re-exported so all pages keep their existing imports) ─────────────
+export { ApiError } from './http'
+
+const get = <T>(path: string) => request<T>('GET', path)
+const post = <T>(path: string, body: unknown = {}) => request<T>('POST', path, body)
+const put = <T>(path: string, body: unknown) => request<T>('PUT', path, body)
+const patch = <T>(path: string, body: unknown) => request<T>('PATCH', path, body)
+const del = (path: string) => request<void>('DELETE', path)
+
+// ── Types ────────────────────────────────────────────────────────────────────
+
+export type StudentStatus = 'active' | 'graduated' | 'transferred' | 'withdrawn'
+export type AttendanceStatus = 'present' | 'absent' | 'late' | 'excused'
+export type StaffRole = 'school_admin' | 'teacher' | 'accountant'
+export type PaymentMethod = 'cash' | 'mobile_money' | 'bank_transfer' | 'cheque' | 'other'
+
+export interface TermSummary {
+  id: string
+  name: string
+  sequence: number
+  startsOn: string | null
+  endsOn: string | null
+  academicYearId: string
+  academicYearName: string
+}
+
+export interface School {
+  id: string
+  code: string
+  name: string
+  motto: string | null
+  address: string | null
+  phone: string | null
+  email: string | null
+  logoUrl: string | null
+  timezone: string
+  currency: string
+  status: string
+  trialEndsAt: string | null
+  reportNextTermName: string | null
+  reportNextTermFeeMinor: number
+  currentTerm: TermSummary | null
+}
+
+export interface Term {
+  id: string
+  academicYearId: string
+  name: string
+  sequence: number
+  startsOn: string | null
+  endsOn: string | null
+  isCurrent: boolean
+}
+
+export interface AcademicYear {
+  id: string
+  name: string
+  startsOn: string | null
+  endsOn: string | null
+  terms: Term[]
+}
+
+export interface Subject { id: string; name: string; code: string }
 
 export interface Class {
-  id: number
+  id: string
   name: string
   level: string
-  section?: string | null
-  student_count?: number | null
-  _count?: { students: number }
-  staff?: { name: string }[]
-  subjects?: { subject: { name: string } }[]
+  section: string | null
+  studentCount: number
+  classTeachers: { id: string; name: string }[]
+  subjects: Subject[]
 }
 
 export interface Parent {
-  id: number
+  id: string
   name: string
   phone: string
-  email?: string | null
-  address?: string | null
-  photo?: string | null
+  email: string | null
+  address: string | null
+  photoUrl: string | null
   studentCount?: number
-  students?: Student[]
+}
+
+export interface ParentDetail extends Parent {
+  students: { id: string; studentNo: string; name: string; status: StudentStatus; classId: string; className: string }[]
 }
 
 export interface Staff {
-  id: number
-  staffId: string
+  id: string
+  staffNo: string
   name: string
-  role: string
-  phone?: string | null
-  email?: string | null
-  subject?: string | null
-  classId?: number | null
-  class?: { id: number; name: string } | null
+  jobTitle: string
+  phone: string | null
+  email: string | null
+  subject: string | null
+  classId: string | null
+  className?: string | null
+  userId: string | null
+  loginRole?: StaffRole | null
+  loginStatus?: 'active' | 'disabled' | null
 }
 
 export interface Student {
-  id: number
-  studentId: string
+  id: string
+  studentNo: string
   name: string
-  gender: string
-  dob: string
-  phone?: string | null
-  address?: string | null
-  photo?: string | null
-  classId: number
-  parentId?: number | null
+  gender: 'male' | 'female'
+  dateOfBirth: string
+  phone: string | null
+  address: string | null
+  photoUrl: string | null
+  status: StudentStatus
+  admittedOn: string
   createdAt: string
-  status: string   // 'active' | 'graduated' | 'transferred'
-  class?: { id: number; name: string } | null
-  parent?: { id: number; name: string; phone: string; email?: string | null } | null
+  classId: string
+  className: string
+  parentId: string | null
+  parentName: string | null
+  parentPhone: string | null
+  parentEmail: string | null
 }
 
-export interface Subject {
-  id: number
+export interface AppUser {
+  id: string
   name: string
-  code: string
+  email: string | null
+  role: StaffRole
+  appRole: 'admin' | 'teacher' | 'accountant' | null
+  status: 'active' | 'disabled'
+  lastLoginAt: string | null
+  createdAt: string
+  staffId: string | null
+  staffNo: string | null
 }
 
-export interface ResultRow {
-  id: number
-  studentId: number
-  subjectId: number
-  term: string
-  year: string
+export interface Device {
+  id: string
+  name: string
+  platform: string
+  appVersion: string | null
+  lastSeenAt: string | null
+  revokedAt: string | null
+  createdAt: string
+  activatedByName: string | null
+}
+
+export interface CAEntry {
+  id: string
+  studentId: string
+  studentName: string
+  studentNo: string
+  classId: string
+  subjectId: string
+  subjectName: string
+  termId: string
+  assessmentType: string
+  score: number
+  maxScore: number
+  createdAt: string
+}
+
+export interface CAScore {
+  studentId: string
+  studentName: string
+  studentNo: string
+  classId: string
+  subjectId: string
+  termId: string
+  /** Out of 50. */
+  caTotal: number
+  entryCount: number
+}
+
+export interface Result {
+  id: string
+  studentId: string
+  studentName: string
+  studentNo: string
+  subjectId: string
+  subjectName: string
+  subjectCode: string
+  classId: string
+  className: string
+  termId: string
+  termName: string
+  termSequence: number
+  academicYearName: string
   ca: number
   exam: number
   total: number
   grade: string
-  remark?: string | null
-  student?: { id: number; name: string; studentId: string; class?: { id: number; name: string } | null } | null
-  subject?: { id: number; name: string; code: string } | null
+  remark: string | null
 }
 
-export interface Payment {
-  id: number
-  studentId: number
-  term: string
-  year: string
-  feeType: string
-  amount: number
-  paid: number
-  balance: number
-  datePaid?: string | null
-  createdAt: string
-  student?: { id: number; name: string; studentId: string; class: { id: number; name: string } } | null
+export interface AttendanceRow {
+  studentId: string
+  studentName: string
+  studentNo: string
+  id: string | null
+  status: AttendanceStatus | null
 }
 
-export interface SchoolSettings {
-  id: number
-  schoolName: string
-  motto?: string | null
-  address?: string | null
-  phone?: string | null
-  email?: string | null
-  currentTerm: string
-  currentYear: string
-  nextTermName?: string | null
-  nextTermFee?: number | null
-}
-
-export interface User {
-  id: number
-  username: string
-  email: string
-  role: string
-  name: string
-}
-
-export interface PaymentSummary {
-  total: number
-  collected: number
-  outstanding: number
-}
-
-export interface CAScore {
-  id: number
-  studentId: number
-  subjectId: number
-  term: string
-  year: string
-  computedCA?: number | null
-  student?: { id: number; name: string; studentId: string; class?: { id: number; name: string } | null } | null
-}
-
-export interface CAScoreEntry {
-  id: number
-  studentId: number
-  subjectId: number
-  term: string
-  year: string
-  assessmentType: string
-  score: number
-  maxScore: number
-  student?: { id: number; name: string; studentId: string; class?: { id: number; name: string } | null } | null
-}
-
-export interface AttendanceSummary {
+export interface AttendanceCounts {
   totalDays: number
   present: number
   absent: number
   late: number
+  excused: number
 }
 
-export interface AttendanceEntry {
-  id: number
-  studentId: number
+export interface ClassAttendanceRow extends AttendanceCounts {
+  studentId: string
+  studentName: string
+  studentNo: string
+}
+
+export interface FeeItem {
+  id: string
   name: string
-  status: string
-  date: string
+  amountMinor: number
+  termId: string
+  classId: string | null
+  className?: string | null
+  isActive: boolean
 }
 
-export interface ReportCardData {
-  student: { name: string; studentId: string; class: string; gender: string; photo?: string | null }
-  term: string
-  year: string
-  position: number
-  totalStudents: number
-  results: { subject: string; ca: number; exam: number; total: number }[]
-  billing?: { feeType: string; amount: number; paid: number; balance: number } | null
-  attendance: AttendanceSummary
+export interface Invoice {
+  id: string
+  invoiceNo: string
+  status: 'draft' | 'issued' | 'void'
+  issuedAt: string | null
+  dueOn: string | null
+  notes: string | null
+  termId: string
+  termName: string
+  studentId: string
+  studentName: string
+  studentNo: string
+  classId: string
+  className: string
+  totalMinor: number
+  paidMinor: number
+  balanceMinor: number
 }
 
-export interface DashboardStats {
-  totalStudents: number
-  totalParents: number
-  totalStaff: number
-  totalClasses: number
-  totalCollected: number
-  totalOutstanding: number
+export interface Payment {
+  id: string
+  receiptNo: string | null
+  studentId: string
+  studentName?: string
+  studentNo?: string
+  invoiceId: string | null
+  invoiceNo?: string | null
+  amountMinor: number
+  currency?: string
+  method: PaymentMethod | 'card'
+  status: 'pending' | 'success' | 'failed' | 'reversed'
+  isProvisional?: boolean
+  paidAt: string
+  notes: string | null
 }
 
-export interface TopStudent {
-  studentId: number
-  name: string
-  class: string
-  avg: number
+export interface InvoiceDetail extends Invoice {
+  lines: { id: string; feeItemId: string | null; description: string; amountMinor: number }[]
+  payments: Payment[]
 }
 
-export interface GenderStats { male: number; female: number }
-export interface ClassFeeStats { class: string; collected: number; outstanding: number }
-export interface ClassEnrolmentStats { class: string; count: number }
+export interface FeeSummary {
+  termId: string
+  totalMinor: number
+  collectedMinor: number
+  outstandingMinor: number
+  invoiceCount: number
+}
 
-export interface AppUser {
-  id: number
-  username: string
-  email: string
-  role: string
-  name: string
+export interface ReportCard {
+  school: {
+    name: string; motto: string | null; address: string | null; phone: string | null; email: string | null
+    logoUrl: string | null; reportNextTermName: string | null; reportNextTermFeeMinor: number
+  }
+  term: { id: string; name: string; sequence: number; startsOn: string | null; endsOn: string | null; academicYear: string }
+  student: {
+    id: string; studentNo: string; name: string; gender: string; dateOfBirth: string; photoUrl: string | null
+    status: StudentStatus; classId: string; className: string
+  }
+  results: { subjectId: string; subject: string; subjectCode: string; ca: number; exam: number; total: number; grade: string; remark: string | null }[]
+  average: number | null
+  position: number | null
+  classSize: number
+  billing: { totalMinor: number; paidMinor: number; balanceMinor: number }
+  attendance: AttendanceCounts
+}
+
+export interface Dashboard {
+  termId: string
+  totals: { students: number; parents: number; staff: number; classes: number }
+  gender: { male: number; female: number }
+  enrolmentByClass: { classId: string; className: string; students: number }[]
+  fees: { collectedMinor: number; outstandingMinor: number }
+  feesByClass: { classId: string; className: string; collectedMinor: number; outstandingMinor: number }[]
+  topStudents: { studentId: string; studentName: string; className: string; average: number }[]
 }
 
 export interface AppNotification {
   id: string
   kind: 'absent' | 'fee_owed' | 'poor_performance' | 'unassigned_staff' | 'empty_class' | 'no_parent'
+  severity: 'info' | 'warning' | 'error'
   title: string
   body: string
-  severity: 'info' | 'warning' | 'error'
-  studentId: number
-  studentName: string
+  refId: string
+  refName: string
 }
 
-export interface SyncStatus {
-  enabled: boolean
-  pending: number
-  last_pulled_at: string
-  device_id: string
+// ── Inputs ───────────────────────────────────────────────────────────────────
+
+export interface StudentInput {
+  name: string
+  gender: 'male' | 'female'
+  dateOfBirth: string
+  classId: string
+  parentId?: string | null
+  phone?: string | null
+  address?: string | null
+  photoUrl?: string | null
+  admittedOn?: string
+  studentNo?: string
 }
 
-// ─── Token management (browser mode only) ────────────────────────────────────
-
-const TOKEN_KEY = 'sms_token'
-
-// Initialised once at module load; safe on server (SSR returns '').
-let _token: string =
-  typeof window !== 'undefined' ? (localStorage.getItem(TOKEN_KEY) ?? '') : ''
-
-/** Called by auth-context after a successful browser login. */
-export function setAuthToken(token: string): void {
-  _token = token
-  if (typeof window !== 'undefined') localStorage.setItem(TOKEN_KEY, token)
+export interface ParentInput { name: string; phone: string; email?: string | null; address?: string | null; photoUrl?: string | null }
+export interface StaffInput { name: string; jobTitle: string; phone?: string | null; email?: string | null; subject?: string | null; classId?: string | null; staffNo?: string }
+export interface SchoolInput {
+  name: string; motto?: string | null; address?: string | null; phone?: string | null; email?: string | null
+  reportNextTermName?: string | null; reportNextTermFeeMinor: number
 }
 
-/** Called by auth-context on logout. */
-export function clearAuthToken(): void {
-  _token = ''
-  if (typeof window !== 'undefined') localStorage.removeItem(TOKEN_KEY)
-}
-
-// ─── Transport ───────────────────────────────────────────────────────────────
-
-const isTauri: boolean =
-  typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
-
-const IS_DEMO = typeof process !== 'undefined' && process.env.NEXT_PUBLIC_DEMO_MODE === 'true'
-
-/**
- * Core dispatcher.
- * params is the exact object that `invoke(command, params)` would receive,
- * so the call sites in every page are identical for both modes.
- */
-async function call<T>(
-  command: string,
-  params: Record<string, unknown> = {},
-): Promise<T> {
-  // Tauri IPC takes priority — even if DEMO_MODE env var is set in the build
-  if (isTauri) {
-    const { invoke } = await import('@tauri-apps/api/core')
-    return invoke<T>(command, params)
-  }
-
-  if (IS_DEMO) {
-    const { demoCall } = await import('@/lib/demo-data')
-    return demoCall(command, params) as T
-  }
-
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' }
-  if (_token) headers['Authorization'] = `Bearer ${_token}`
-
-  const res = await fetch(`/api/${command}`, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify(params),
-  })
-
-  if (res.status === 401) {
-    // Token expired or invalid — clear session and redirect to login
-    clearAuthToken()
-    if (typeof window !== 'undefined') {
-      localStorage.removeItem('sms_user')
-      localStorage.removeItem('sms_demo')
-      window.location.href = '/'
-    }
-    throw new Error('Session expired. Please log in again.')
-  }
-
-  if (!res.ok) {
-    const msg = await res.text().catch(() => `HTTP ${res.status}`)
-    throw new Error(msg || `Request failed: ${res.status}`)
-  }
-
-  return res.json() as Promise<T>
-}
-
-// ─── Login (special — browser returns { user, token }) ───────────────────────
-
-async function loginCall(email: string, password: string): Promise<User> {
-  if (IS_DEMO) {
-    // Demo login: any credentials accepted, return a fixed admin user
-    return { id: 1, name: 'Demo Admin', email, role: 'admin', username: 'demo' }
-  }
-
-  if (isTauri) {
-    const { invoke } = await import('@tauri-apps/api/core')
-    return invoke<User>('login', { input: { email, password } })
-  }
-
-  const res = await fetch('/api/login', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ input: { email, password } }),
-  })
-
-  if (!res.ok) {
-    const msg = await res.text().catch(() => 'Invalid credentials')
-    throw new Error(msg || 'Invalid credentials')
-  }
-
-  const data = (await res.json()) as { user: User; token: string }
-  setAuthToken(data.token)
-  return data.user
-}
-
-// ─── API surface (identical to former lib/tauri.ts) ──────────────────────────
+// ── Endpoints ────────────────────────────────────────────────────────────────
 
 export const api = {
-  // Auth
-  login: loginCall,
+  // School and calendar
+  getSchool: () => get<School>('/school'),
+  updateSchool: (input: SchoolInput) => put<School>('/school', input),
+  getAcademicYears: () => get<AcademicYear[]>('/academic-years'),
+  createAcademicYear: (input: { name: string; startsOn?: string | null; endsOn?: string | null; termCount?: number }) =>
+    post<AcademicYear>('/academic-years', input),
+  updateTerm: (id: string, input: { name?: string; startsOn?: string | null; endsOn?: string | null; isCurrent?: true }) =>
+    patch<Term>(`/terms/${id}`, input),
 
-  checkSetup: (): Promise<boolean> =>
-    call('check_setup'),
+  // Classes and subjects
+  getClasses: () => get<Class[]>('/classes'),
+  createClass: (input: { name: string; level: string; section?: string | null }) => post<Class>('/classes', input),
+  updateClass: (id: string, input: { name?: string; level?: string; section?: string | null }) => patch<Class>(`/classes/${id}`, input),
+  deleteClass: (id: string) => del(`/classes/${id}`),
+  setClassSubjects: (id: string, subjectIds: string[]) => put<Subject[]>(`/classes/${id}/subjects`, { subjectIds }),
+  getSubjects: () => get<Subject[]>('/subjects'),
+  createSubject: (input: { name: string; code: string }) => post<Subject>('/subjects', input),
+  updateSubject: (id: string, input: { name?: string; code?: string }) => patch<Subject>(`/subjects/${id}`, input),
+  deleteSubject: (id: string) => del(`/subjects/${id}`),
 
-  setupAdmin: (input: { username: string; email: string; password: string; name: string }): Promise<User> =>
-    call('setup_admin', { input: { ...input, role: 'admin' } }),
+  // People
+  getParents: (q?: string) => get<Parent[]>(`/parents${query({ q })}`),
+  getParent: (id: string) => get<ParentDetail>(`/parents/${id}`),
+  createParent: (input: ParentInput) => post<Parent>('/parents', input),
+  updateParent: (id: string, input: Partial<ParentInput>) => patch<Parent>(`/parents/${id}`, input),
+  deleteParent: (id: string) => del(`/parents/${id}`),
 
-  // Classes
-  getClasses: (): Promise<Class[]> =>
-    call('get_classes'),
+  getStaff: () => get<Staff[]>('/staff'),
+  createStaff: (input: StaffInput) => post<Staff>('/staff', input),
+  updateStaff: (id: string, input: Partial<StaffInput>) => patch<Staff>(`/staff/${id}`, input),
+  deleteStaff: (id: string) => del(`/staff/${id}`),
 
-  createClass: (input: { name: string; level: string; section?: string }): Promise<Class> =>
-    call('create_class', { input }),
+  getStudents: (params: { classId?: string; parentId?: string; status?: StudentStatus | 'all'; q?: string } = {}) =>
+    get<Student[]>(`/students${query(params)}`),
+  getStudent: (id: string) => get<Student>(`/students/${id}`),
+  createStudent: (input: StudentInput) => post<Student>('/students', input),
+  updateStudent: (id: string, input: Partial<StudentInput> & { status?: StudentStatus }) => patch<Student>(`/students/${id}`, input),
+  deleteStudent: (id: string) => del(`/students/${id}`),
 
-  deleteClass: (id: number): Promise<void> =>
-    call('delete_class', { id }),
+  // Login accounts and computers
+  getUsers: () => get<AppUser[]>('/users'),
+  createUser: (input: { name: string; role: StaffRole; password: string; email?: string | null; staffId?: string | null }) =>
+    post<AppUser>('/users', input),
+  updateUser: (id: string, input: { name?: string; email?: string | null; role?: StaffRole; status?: 'active' | 'disabled' }) =>
+    patch<AppUser>(`/users/${id}`, input),
+  deleteUser: (id: string) => del(`/users/${id}`),
+  resetUserPassword: (id: string, newPassword: string) => put<void>(`/users/${id}/password`, { newPassword }),
+  changeMyPassword: (currentPassword: string, newPassword: string) => put<void>('/me/password', { currentPassword, newPassword }),
+  getDevices: () => get<Device[]>('/devices'),
+  revokeDevice: (id: string) => post<void>(`/devices/${id}/revoke`),
 
-  // Parents
-  getParents: (): Promise<Parent[]> =>
-    call('get_parents'),
-
-  createParent: (input: { name: string; phone: string; email?: string; address?: string; photo?: string }): Promise<Parent> =>
-    call('create_parent', { input }),
-
-  updateParent: (id: number, input: { name: string; phone: string; email?: string; address?: string; photo?: string }): Promise<Parent> =>
-    call('update_parent', { id, input }),
-
-  deleteParent: (id: number): Promise<void> =>
-    call('delete_parent', { id }),
-
-  // Staff
-  getStaff: (): Promise<Staff[]> =>
-    call('get_staff'),
-
-  createStaff: (input: {
-    name: string; role: string; phone?: string; email?: string;
-    subject?: string; classId?: number
-  }): Promise<Staff> =>
-    call('create_staff', { input }),
-
-  updateStaff: (id: number, input: {
-    name?: string; role?: string; phone?: string; email?: string;
-    subject?: string; classId?: number
-  }): Promise<Staff> =>
-    call('update_staff', { id, input }),
-
-  deleteStaff: (id: number): Promise<void> =>
-    call('delete_staff', { id }),
-
-  // Students
-  getStudents: (params?: { classId?: number; q?: string }): Promise<Student[]> =>
-    call('get_students', { classId: params?.classId ?? null, q: params?.q ?? null }),
-
-  getStudent: (id: number): Promise<Student> =>
-    call('get_student', { id }),
-
-  createStudent: (input: {
-    name: string; gender: string; dob: string; classId: number;
-    parentId?: number; phone?: string; address?: string; photo?: string
-  }): Promise<Student> =>
-    call('create_student', { input }),
-
-  updateStudent: (id: number, input: {
-    name?: string; gender?: string; dob?: string; classId?: number;
-    parentId?: number | null; phone?: string; address?: string; photo?: string
-  }): Promise<Student> =>
-    call('update_student', { id, input }),
-
-  deleteStudent: (id: number): Promise<void> =>
-    call('delete_student', { id }),
-
-  // Subjects
-  getSubjects: (): Promise<Subject[]> =>
-    call('get_subjects'),
-
-  createSubject: (input: { name: string; code: string }): Promise<Subject> =>
-    call('create_subject', { input }),
-
-  updateSubject: (id: number, input: { name: string; code: string }): Promise<Subject> =>
-    call('update_subject', { id, input }),
-
-  deleteSubject: (id: number): Promise<void> =>
-    call('delete_subject', { id }),
-
-  // Results
-  getResults: (params?: {
-    classId?: number; term?: string; year?: string; studentId?: number
-  }): Promise<ResultRow[]> =>
-    call('get_results', {
-      classId: params?.classId ?? null,
-      term: params?.term ?? null,
-      year: params?.year ?? null,
-      studentId: params?.studentId ?? null,
-    }),
-
-  upsertResult: (input: {
-    studentId: number; subjectId: number; term: string; year: string; ca: number; exam: number
-  }): Promise<ResultRow> =>
-    call('upsert_result', { input }),
-
-  // Cumulative Assessments
-  getCAScores: (params?: {
-    classId?: number; subjectId?: number; term?: string; year?: string
-  }): Promise<CAScore[]> =>
-    call('get_ca_scores', {
-      classId:   params?.classId   ?? null,
-      subjectId: params?.subjectId ?? null,
-      term:      params?.term      ?? null,
-      year:      params?.year      ?? null,
-    }),
-
-  getCAEntries: (params?: {
-    classId?: number; subjectId?: number; term?: string; year?: string
-  }): Promise<CAScoreEntry[]> =>
-    call('get_ca_entries', {
-      classId:   params?.classId   ?? null,
-      subjectId: params?.subjectId ?? null,
-      term:      params?.term      ?? null,
-      year:      params?.year      ?? null,
-    }),
-
-  addCAEntry: (input: {
-    studentId: number; subjectId: number; term: string; year: string;
-    assessmentType: string; score: number; maxScore: number;
-  }): Promise<CAScoreEntry> =>
-    call('add_ca_entry', { input }),
-
-  batchAddCAEntries: (input: {
-    subjectId: number; term: string; year: string;
-    assessmentType: string; maxScore: number;
-    entries: { studentId: number; score: number }[];
-  }): Promise<CAScoreEntry[]> =>
-    call('batch_add_ca_entries', { input }),
-
-  deleteCAEntry: (id: number): Promise<void> =>
-    call('delete_ca_entry', { id }),
-
-  // Payments
-  getPayments: (params?: { classId?: number; term?: string; status?: string }): Promise<Payment[]> =>
-    call('get_payments', {
-      classId: params?.classId ?? null,
-      term: params?.term ?? null,
-      status: params?.status ?? null,
-    }),
-
-  createPayment: (input: {
-    studentId: number; term: string; feeType: string; amount: number; paid: number
-  }): Promise<Payment> =>
-    call('create_payment', { input }),
-
-  getPaymentSummary: (params?: { classId?: number; term?: string }): Promise<PaymentSummary> =>
-    call('get_payment_summary', {
-      classId: params?.classId ?? null,
-      term: params?.term ?? null,
-    }),
-
-  // Settings
-  getSettings: (): Promise<SchoolSettings | null> =>
-    call('get_settings'),
-
-  upsertSettings: (input: {
-    schoolName: string; motto?: string; address?: string; phone?: string;
-    email?: string; currentTerm: string; currentYear: string;
-    nextTermName?: string | null; nextTermFee?: number | null
-  }): Promise<SchoolSettings> =>
-    call('upsert_settings', { input }),
-
-  // Promotion
-  promoteClass: (input: {
-    classId: number
-    nextClassId: number | null   // null = graduate (JHS 3)
-    repeatStudentIds: number[]
-  }): Promise<{ promoted: number; repeated: number; graduated: number }> =>
-    call('promote_class', { input }),
-
-  // Reports
-  getReportCard: (studentId: number, term: string, year: string): Promise<ReportCardData> =>
-    call('get_report_card', { studentId, term, year }),
-
-  // Dashboard
-  getDashboardStats: (): Promise<DashboardStats> =>
-    call('get_dashboard_stats'),
-
-  getTopStudents: (): Promise<TopStudent[]> =>
-    call('get_top_students'),
-
-  getGenderStats: (): Promise<GenderStats> =>
-    call('get_gender_stats'),
-
-  getFeeByClass: (term?: string): Promise<ClassFeeStats[]> =>
-    call('get_fee_by_class', { term: term ?? null }),
-
-  getEnrolmentByClass: (): Promise<ClassEnrolmentStats[]> =>
-    call('get_enrolment_by_class'),
-
-  // User management
-  getUsers: (): Promise<AppUser[]> =>
-    call('get_users'),
-
-  createUser: (input: { username: string; email: string; password: string; role: string; name: string }): Promise<AppUser> =>
-    call('create_user', { input }),
-
-  updateUser: (id: number, input: { username?: string; email?: string; role?: string; name?: string }): Promise<AppUser> =>
-    call('update_user', { id, input }),
-
-  deleteUser: (id: number): Promise<void> =>
-    call('delete_user', { id }),
-
-  changeUserPassword: (userId: number, newPassword: string): Promise<void> =>
-    call('change_user_password', { input: { user_id: userId, new_password: newPassword } }),
+  // Assessment
+  getCAEntries: (params: { classId?: string; subjectId?: string; studentId?: string; termId?: string }) =>
+    get<CAEntry[]>(`/ca-entries${query(params)}`),
+  addCAEntries: (input: { subjectId: string; termId?: string; assessmentType: string; maxScore: number; entries: { studentId: string; score: number }[] }) =>
+    post<CAEntry[]>('/ca-entries', input),
+  updateCAEntry: (id: string, input: { score: number; maxScore?: number }) => patch<CAEntry>(`/ca-entries/${id}`, input),
+  deleteCAEntry: (id: string) => del(`/ca-entries/${id}`),
+  getCAScores: (params: { classId?: string; subjectId?: string; studentId?: string; termId?: string }) =>
+    get<CAScore[]>(`/ca-scores${query(params)}`),
+  getResults: (params: { classId?: string; subjectId?: string; studentId?: string; termId?: string; allTerms?: boolean }) =>
+    get<Result[]>(`/results${query(params)}`),
+  saveResults: (input: { subjectId: string; termId?: string; entries: { studentId: string; ca: number; exam: number }[] }) =>
+    put<Result[]>('/results', input),
+  deleteResult: (id: string) => del(`/results/${id}`),
 
   // Attendance
-  recordAttendance: (input: {
-    classId: number; date: string; term: string; year: string;
-    records: { studentId: number; status: string }[]
-  }): Promise<void> =>
-    call('record_attendance', { input }),
+  getAttendance: (classId: string, date: string) => get<AttendanceRow[]>(`/attendance${query({ classId, date })}`),
+  saveAttendance: (input: { classId: string; date: string; termId?: string; records: { studentId: string; status: AttendanceStatus }[] }) =>
+    put<{ saved: number }>('/attendance', input),
+  getAttendanceSummary: (studentId: string, termId?: string) =>
+    get<AttendanceCounts>(`/attendance/summary${query({ studentId, termId })}`),
+  getClassAttendanceSummary: (classId: string, termId?: string) =>
+    get<ClassAttendanceRow[]>(`/attendance/class-summary${query({ classId, termId })}`),
 
-  getAttendance: (params: { classId: number; date: string }): Promise<AttendanceEntry[]> =>
-    call('get_attendance', { classId: params.classId, date: params.date }),
+  // Fees
+  getFeeItems: (termId?: string) => get<FeeItem[]>(`/fee-items${query({ termId })}`),
+  createFeeItem: (input: { name: string; amountMinor: number; termId?: string; classId?: string | null }) =>
+    post<FeeItem>('/fee-items', input),
+  updateFeeItem: (id: string, input: { name?: string; amountMinor?: number; classId?: string | null; isActive?: boolean }) =>
+    patch<FeeItem>(`/fee-items/${id}`, input),
+  deleteFeeItem: (id: string) => del(`/fee-items/${id}`),
+  getInvoices: (params: { termId?: string; classId?: string; studentId?: string; status?: 'paid' | 'part_paid' | 'unpaid' | 'all'; allTerms?: boolean } = {}) =>
+    get<Invoice[]>(`/invoices${query(params)}`),
+  getInvoice: (id: string) => get<InvoiceDetail>(`/invoices/${id}`),
+  createInvoice: (input: { studentId: string; termId?: string; dueOn?: string | null; notes?: string | null; lines: { description: string; amountMinor: number; feeItemId?: string | null }[] }) =>
+    post<Invoice>('/invoices', input),
+  generateInvoices: (input: { termId?: string; classId?: string; dueOn?: string | null }) =>
+    post<{ created: number }>('/invoices/generate', input),
+  voidInvoice: (id: string, reason: string) => post<Invoice>(`/invoices/${id}/void`, { reason }),
+  getPayments: (params: { studentId?: string; invoiceId?: string; termId?: string } = {}) =>
+    get<Payment[]>(`/payments${query(params)}`),
+  recordPayment: (input: { studentId: string; invoiceId?: string | null; amountMinor: number; method: PaymentMethod; paidAt?: string; notes?: string | null }) =>
+    post<Payment>('/payments', input),
+  reversePayment: (id: string, reason: string) => post<Payment>(`/payments/${id}/reverse`, { reason }),
+  getFeeSummary: (params: { termId?: string; classId?: string } = {}) => get<FeeSummary>(`/fees/summary${query(params)}`),
 
-  getAttendanceSummary: (params: {
-    studentId: number; term: string; year: string
-  }): Promise<AttendanceSummary> =>
-    call('get_attendance_summary', { studentId: params.studentId, term: params.term, year: params.year }),
-
-  getClassAttendanceSummary: (params: {
-    classId: number; term: string; year: string
-  }): Promise<{ studentId: number; studentName: string; studentCode: string; totalDays: number; present: number; absent: number; late: number; excused: number }[]> =>
-    call('get_class_attendance_summary', { classId: params.classId, term: params.term, year: params.year }),
-
-  // Notifications
-  getNotifications: (): Promise<AppNotification[]> =>
-    call('get_notifications'),
-
-  // Sync
-  getSyncStatus: (): Promise<SyncStatus> =>
-    call('get_sync_status'),
-
-  triggerSync: (): Promise<void> =>
-    call('trigger_sync'),
-
-  saveSyncConfig: (url: string, anonKey: string, enabled: boolean): Promise<void> =>
-    call('save_sync_config', { url, anonKey, enabled }),
+  // Year-end, reports, dashboard
+  promoteClass: (input: { classId: string; nextClassId: string | null; repeatStudentIds: string[] }) =>
+    post<{ promoted: number; graduated: number; repeated: number }>('/promotions', input),
+  getReportCard: (studentId: string, termId?: string) => get<ReportCard>(`/students/${studentId}/report-card${query({ termId })}`),
+  getDashboard: (termId?: string) => get<Dashboard>(`/dashboard${query({ termId })}`),
+  getNotifications: () => get<AppNotification[]>('/notifications'),
 }

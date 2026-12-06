@@ -21,14 +21,14 @@ export default function ParentsPage() {
   const [loading, setLoading]     = useState(true)
   const [query, setQuery]         = useState('')
   const [page, setPage]           = useState(1)
-  const [deleting, setDeleting]   = useState<number | null>(null)
-  const [confirmId, setConfirmId] = useState<number | null>(null)
+  const [deleting, setDeleting]   = useState<string | null>(null)
+  const [confirmId, setConfirmId] = useState<string | null>(null)
 
   useEffect(() => {
     api.getParents().then(setParents).catch(() => {}).finally(() => setLoading(false))
   }, [version])
 
-  async function handleDelete(id: number) {
+  async function handleDelete(id: string) {
     setDeleting(id)
     try {
       await api.deleteParent(id)

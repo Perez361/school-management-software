@@ -140,23 +140,30 @@ export const assessmentRoutes: FastifyPluginAsyncZod = async (app) => {
 
   // ── Results ──────────────────────────────────────────────────────────────
 
-  app.get('/results', { config: { access: 'results' }, schema: { querystring: assessmentFilter } }, async (request) =>
+  // allTerms=true (with a studentId) returns a student's whole history.
+  app.get('/results', {
+    config: { access: 'results' },
+    schema: { querystring: assessmentFilter.extend({ allTerms: z.stringbool().optional() }) },
+  }, async (request) =>
     request.withSchool(async (tx) => {
-      const { classId, subjectId, studentId } = request.query
-      const termId = await resolveTermId(tx, request.query.termId)
+      const { classId, subjectId, studentId, allTerms } = request.query
+      if (allTerms && !studentId) throw badRequest('allTerms needs a studentId')
       let query = tx.selectFrom('results as r')
         .innerJoin('students as s', 's.id', 'r.studentId')
         .innerJoin('subjects as sub', 'sub.id', 'r.subjectId')
         .innerJoin('classes as c', 'c.id', 'r.classId')
+        .innerJoin('terms as t', 't.id', 'r.termId')
+        .innerJoin('academicYears as y', 'y.id', 't.academicYearId')
         .select(['r.id', 'r.studentId', 's.name as studentName', 's.studentNo',
           'r.subjectId', 'sub.name as subjectName', 'sub.code as subjectCode',
-          'r.classId', 'c.name as className', 'r.termId', 'r.ca', 'r.exam', 'r.total', 'r.grade', 'r.remark', 'r.updatedAt'])
+          'r.classId', 'c.name as className', 'r.termId', 't.name as termName', 't.sequence as termSequence',
+          'y.name as academicYearName', 'r.ca', 'r.exam', 'r.total', 'r.grade', 'r.remark', 'r.updatedAt'])
         .where('r.deletedAt', 'is', null).where('s.deletedAt', 'is', null)
-        .where('r.termId', '=', termId)
+      if (!allTerms) query = query.where('r.termId', '=', await resolveTermId(tx, request.query.termId))
       if (classId) query = query.where('r.classId', '=', classId)
       if (subjectId) query = query.where('r.subjectId', '=', subjectId)
       if (studentId) query = query.where('r.studentId', '=', studentId)
-      return query.orderBy('s.name').orderBy('sub.name').execute()
+      return query.orderBy('y.name', 'desc').orderBy('t.sequence', 'desc').orderBy('s.name').orderBy('sub.name').execute()
     }))
 
   // Save results for one subject, for one or many students (creates or updates).

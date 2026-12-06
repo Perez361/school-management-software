@@ -2,11 +2,16 @@
 import { useState, useEffect, useCallback } from 'react'
 import { useRouter } from 'next/navigation'
 import { useAuth } from '@/lib/auth-context'
-import { api, AppUser, Staff } from '@/lib/api'
+import { api, AppUser, Staff, StaffRole } from '@/lib/api'
 import { toTitleCase } from '@/lib/utils'
 import { Plus, Pencil, Trash2, KeyRound, ShieldCheck, X, Eye, EyeOff, UserSquare2 } from 'lucide-react'
 
 const ROLES = ['admin', 'teacher', 'accountant'] as const
+type UiRole = (typeof ROLES)[number]
+
+// The platform calls the admin role "school_admin".
+const toApiRole = (r: UiRole): StaffRole => (r === 'admin' ? 'school_admin' : r)
+const toUiRole = (r: string): UiRole => (r === 'school_admin' ? 'admin' : (r as UiRole))
 
 const ROLE_COLORS: Record<string, { bg: string; color: string }> = {
   admin:      { bg: 'rgba(139,26,26,0.1)',   color: '#8b1a1a' },
@@ -51,9 +56,8 @@ function UserModal({
 }) {
   const isEdit = !!user
   const [name, setName]         = useState(user?.name ?? '')
-  const [username, setUsername] = useState(user?.username ?? '')
   const [email, setEmail]       = useState(user?.email ?? '')
-  const [role, setRole]         = useState<string>(user?.role ?? 'teacher')
+  const [role, setRole]         = useState<UiRole>(user ? toUiRole(user.role) : 'teacher')
   const [password, setPassword] = useState('')
   const [showPw, setShowPw]     = useState(false)
   const [saving, setSaving]     = useState(false)
@@ -67,29 +71,27 @@ function UserModal({
     if (!isEdit) api.getStaff().then(setStaff).catch(() => {})
   }, [isEdit])
 
-  const existingEmails = new Set(existingUsers.map(u => u.email.toLowerCase()))
-
   function handleStaffPick(staffId: string) {
     setSelectedStaffId(staffId)
     if (!staffId) return
-    const s = staff.find(st => String(st.id) === staffId)
+    const s = staff.find(st => st.id === staffId)
     if (!s) return
     setName(s.name)
     if (s.email) setEmail(s.email)
-    setRole(mapStaffRole(s.role))
-    // Suggest username from first name, lowercased
-    const suggested = s.name.split(' ')[0].toLowerCase().replace(/[^a-z0-9]/g, '')
-    setUsername(suggested)
+    setRole(mapStaffRole(s.jobTitle))
   }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
+    // Admins sign in with email; everyone else with school code + staff ID.
+    if (!isEdit && role !== 'admin' && !selectedStaffId) { setError('Choose the staff record this login is for. They will sign in with its staff ID.'); return }
+    if (role === 'admin' && !email.trim()) { setError('Admins sign in with their email, so an email is required.'); return }
     setSaving(true); setError('')
     try {
       if (isEdit) {
-        await api.updateUser(user!.id, { name, username, email, role })
+        await api.updateUser(user!.id, { name, email: email.trim() || null, role: toApiRole(role) })
       } else {
-        await api.createUser({ name, username, email, password, role })
+        await api.createUser({ name, email: email.trim() || null, password, role: toApiRole(role), staffId: selectedStaffId || null })
       }
       onSaved()
       onClose()
@@ -97,7 +99,7 @@ function UserModal({
     finally { setSaving(false) }
   }
 
-  const pickedStaff = staff.find(s => String(s.id) === selectedStaffId)
+  const pickedStaff = staff.find(s => s.id === selectedStaffId)
 
   return (
     <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: 16 }}>
@@ -115,7 +117,7 @@ function UserModal({
         {!isEdit && staff.length > 0 && (
           <div style={{ marginBottom: 20, padding: '14px 16px', background: 'var(--cream)', border: '1.5px solid var(--border)', borderRadius: 12 }}>
             <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontFamily: 'system-ui', fontSize: 11, fontWeight: 700, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 8 }}>
-              <UserSquare2 size={13} /> Load from staff record
+              <UserSquare2 size={13} /> Staff record {role === 'admin' ? '(optional)' : '*'}
             </label>
             <select
               value={selectedStaffId}
@@ -123,14 +125,11 @@ function UserModal({
               style={{ ...inputStyle, cursor: 'pointer' }}
             >
               <option value="">— Select a staff member —</option>
-              {staff.map(s => {
-                const hasAccount = s.email ? existingEmails.has(s.email.toLowerCase()) : false
-                return (
-                  <option key={s.id} value={s.id}>
-                    {s.name} · {s.role}{hasAccount ? ' (has account)' : ''}
-                  </option>
-                )
-              })}
+              {staff.map(s => (
+                <option key={s.id} value={s.id} disabled={!!s.userId}>
+                  {s.name} · {s.staffNo} · {s.jobTitle}{s.userId ? ' (has a login)' : ''}
+                </option>
+              ))}
             </select>
             {pickedStaff && (
               <div style={{ marginTop: 8, display: 'flex', alignItems: 'center', gap: 8, padding: '7px 10px', background: 'rgba(22,101,52,0.06)', border: '1px solid rgba(22,101,52,0.15)', borderRadius: 8 }}>
@@ -139,7 +138,7 @@ function UserModal({
                 </div>
                 <div>
                   <div style={{ fontFamily: 'system-ui', fontSize: 12, fontWeight: 600, color: 'var(--navy)' }}>{pickedStaff.name}</div>
-                  <div style={{ fontFamily: 'system-ui', fontSize: 11, color: 'var(--text-muted)' }}>{pickedStaff.role}{pickedStaff.email ? ` · ${pickedStaff.email}` : ''}</div>
+                  <div style={{ fontFamily: 'system-ui', fontSize: 11, color: 'var(--text-muted)' }}>{pickedStaff.staffNo} · {pickedStaff.jobTitle}</div>
                 </div>
                 <div style={{ marginLeft: 'auto', fontFamily: 'system-ui', fontSize: 10, color: '#15803d', fontWeight: 600 }}>Fields filled ✓</div>
               </div>
@@ -153,17 +152,15 @@ function UserModal({
           <div><label style={labelStyle}>Full Name *</label>
             <input value={name} onChange={e => setName(e.target.value)} required style={inputStyle} placeholder="e.g. Kwame Mensah" />
           </div>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-            <div><label style={labelStyle}>Username *</label>
-              <input value={username} onChange={e => setUsername(e.target.value)} required style={inputStyle} placeholder="e.g. kwame" />
-            </div>
-            <div><label style={labelStyle}>Email *</label>
-              <input value={email} onChange={e => setEmail(e.target.value)} required type="email" style={inputStyle} placeholder="e.g. kwame@school.edu" />
+          <div><label style={labelStyle}>Email {role === 'admin' ? '*' : '(optional)'}</label>
+            <input value={email} onChange={e => setEmail(e.target.value)} type="email" style={inputStyle} placeholder="e.g. kwame@school.edu" />
+            <div style={{ marginTop: 5, fontFamily: 'system-ui', fontSize: 11, color: 'var(--text-muted)' }}>
+              {role === 'admin' ? 'Admins sign in with this email.' : 'Teachers and accountants sign in with the school code and their staff ID.'}
             </div>
           </div>
           <div>
             <label style={labelStyle}>Role *</label>
-            <select value={role} onChange={e => setRole(e.target.value)} style={{ ...inputStyle, cursor: 'pointer' } as React.CSSProperties}>
+            <select value={role} onChange={e => setRole(e.target.value as UiRole)} style={{ ...inputStyle, cursor: 'pointer' } as React.CSSProperties}>
               {ROLES.map(r => <option key={r} value={r}>{r.charAt(0).toUpperCase() + r.slice(1)}</option>)}
             </select>
             <div style={{ marginTop: 5, fontFamily: 'system-ui', fontSize: 11, color: 'var(--text-muted)' }}>{ROLE_DESC[role]}</div>
@@ -175,7 +172,7 @@ function UserModal({
                 <input
                   value={password} onChange={e => setPassword(e.target.value)}
                   required type={showPw ? 'text' : 'password'}
-                  style={{ ...inputStyle, paddingRight: 40 }} placeholder="Min. 6 characters"
+                  style={{ ...inputStyle, paddingRight: 40 }} placeholder="Min. 8 characters" minLength={8}
                 />
                 <button type="button" onClick={() => setShowPw(v => !v)}
                   style={{ position: 'absolute', right: 10, top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', padding: 2 }}>
@@ -213,7 +210,7 @@ function PasswordModal({ user, onClose }: { user: AppUser; onClose: () => void }
     if (password !== confirm) { setError('Passwords do not match.'); return }
     setSaving(true); setError('')
     try {
-      await api.changeUserPassword(user.id, password)
+      await api.resetUserPassword(user.id, password)
       setDone(true)
       setTimeout(onClose, 1500)
     } catch (e: any) { setError(e.message || String(e)) }
@@ -336,7 +333,7 @@ export default function UsersPage() {
         ) : (
           <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 14, overflow: 'hidden' }}>
             {users.map((u, i) => {
-              const rc = ROLE_COLORS[u.role] ?? { bg: 'rgba(100,100,100,0.1)', color: '#555' }
+              const rc = ROLE_COLORS[toUiRole(u.role)] ?? { bg: 'rgba(100,100,100,0.1)', color: '#555' }
               const isMe = u.id === me?.id
               return (
                 <div key={u.id} style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '14px 20px', borderBottom: i < users.length - 1 ? '1px solid var(--border-soft)' : undefined, flexWrap: 'wrap' }}>
@@ -349,9 +346,9 @@ export default function UsersPage() {
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                       <span style={{ fontFamily: 'system-ui', fontSize: 14, fontWeight: 600, color: 'var(--text-primary)' }}>{toTitleCase(u.name)}</span>
                       {isMe && <span style={{ fontFamily: 'system-ui', fontSize: 10, background: 'rgba(201,168,76,0.15)', color: 'var(--gold)', padding: '2px 7px', borderRadius: 10, fontWeight: 600 }}>You</span>}
-                      <span style={{ fontFamily: 'system-ui', fontSize: 11, fontWeight: 600, color: rc.color, background: rc.bg, padding: '2px 9px', borderRadius: 20, textTransform: 'capitalize' }}>{u.role}</span>
+                      <span style={{ fontFamily: 'system-ui', fontSize: 11, fontWeight: 600, color: rc.color, background: rc.bg, padding: '2px 9px', borderRadius: 20, textTransform: 'capitalize' }}>{toUiRole(u.role)}</span>{u.status === 'disabled' && <span style={{ marginLeft: 6, fontFamily: 'system-ui', fontSize: 11, fontWeight: 600, color: '#b91c1c' }}>Disabled</span>}
                     </div>
-                    <div style={{ fontFamily: 'system-ui', fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>{u.email} · @{u.username}</div>
+                    <div style={{ fontFamily: 'system-ui', fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>{[u.email, u.staffNo ? `Staff ID ${u.staffNo}` : null].filter(Boolean).join(' · ') || '—'}</div>
                   </div>
                   {/* Actions */}
                   <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
@@ -394,7 +391,7 @@ export default function UsersPage() {
           <div style={{ background: 'var(--surface)', borderRadius: 16, padding: 28, width: '100%', maxWidth: 380, border: '1px solid var(--border)' }}>
             <h3 style={{ fontFamily: 'Georgia, serif', fontSize: 17, fontWeight: 700, color: 'var(--navy)', marginBottom: 10 }}>Delete User?</h3>
             <p style={{ fontFamily: 'system-ui', fontSize: 13, color: 'var(--text-secondary)', marginBottom: 20 }}>
-              Remove <strong>{toTitleCase(delUser.name)}</strong> ({delUser.role})? This cannot be undone.
+              Remove <strong>{toTitleCase(delUser.name)}</strong> ({toUiRole(delUser.role)})? They will be signed out and can no longer sign in.
             </p>
             <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
               <button onClick={() => setDelUser(null)} style={{ padding: '9px 18px', background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 10, fontFamily: 'system-ui', fontSize: 13, fontWeight: 600, cursor: 'pointer', color: 'var(--text-secondary)' }}>Cancel</button>

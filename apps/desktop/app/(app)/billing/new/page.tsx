@@ -1,52 +1,97 @@
 'use client'
-import { useRouter } from 'next/navigation'
-import { useForm } from 'react-hook-form'
+// Record a payment at the school. Picks the student's invoice for the term and
+// records the payment against it. If the student hasn't been billed for the
+// term yet, the charge is created here as a new invoice (the old quick flow).
+import { useRouter, useSearchParams } from 'next/navigation'
 import { useState, useEffect } from 'react'
 import Link from 'next/link'
 import { ArrowLeft, Save, Receipt } from 'lucide-react'
-import { api, Class, Student } from '@/lib/api'
-
-interface PaymentForm {
-  studentId: string; term: string; feeType: string; amount: string; paid: string
-}
+import { api, Class, Invoice, PaymentMethod, Student } from '@/lib/api'
+import { TermSelect, useSelectedTerm } from '@/lib/terms'
+import { formatAmount, toMinor } from '@/lib/format'
 
 const inp: React.CSSProperties = { width: '100%', padding: '9px 13px', background: 'var(--surface-2)', border: '1.5px solid var(--border)', borderRadius: 8, fontFamily: 'system-ui', fontSize: 13, color: 'var(--text-primary)', outline: 'none', boxSizing: 'border-box' }
 const lbl = (t: string, req = false) => <label style={{ display: 'block', fontFamily: 'system-ui', fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 6 }}>{t}{req && <span style={{ color: '#b91c1c', marginLeft: 2 }}>*</span>}</label>
+const card: React.CSSProperties = { background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 14, overflow: 'hidden', marginBottom: 16 }
+const cardHead: React.CSSProperties = { padding: '14px 22px', borderBottom: '1px solid var(--border-soft)', background: 'var(--gold-pale)', fontFamily: 'Georgia, serif', fontSize: 13, fontWeight: 700, color: 'var(--navy)' }
+const grid: React.CSSProperties = { padding: '22px', display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(160px,1fr))', gap: 14 }
+
+const FEE_TYPES = ['Tuition', 'PTA Levy', 'Uniform', 'Books & Supplies', 'Exam Fees', 'Feeding', 'Other']
+const METHODS: { value: PaymentMethod; label: string }[] = [
+  { value: 'cash', label: 'Cash' },
+  { value: 'mobile_money', label: 'Mobile money' },
+  { value: 'bank_transfer', label: 'Bank transfer' },
+  { value: 'cheque', label: 'Cheque' },
+  { value: 'other', label: 'Other' },
+]
 
 export default function NewPaymentPage() {
   const router = useRouter()
-  const { register, handleSubmit, watch } = useForm<PaymentForm>({
-    defaultValues: { term: 'Term 1', feeType: 'Tuition', amount: '1500', paid: '0' }
-  })
+  const searchParams = useSearchParams()
   const [classes, setClasses] = useState<Class[]>([])
   const [students, setStudents] = useState<Student[]>([])
   const [classId, setClassId] = useState('')
+  const [studentId, setStudentId] = useState(searchParams.get('studentId') ?? '')
+  const [termId, setTermId] = useSelectedTerm()
+  const [invoices, setInvoices] = useState<Invoice[]>([])
+  const [invoiceId, setInvoiceId] = useState(searchParams.get('invoiceId') ?? '')
+  const [newCharge, setNewCharge] = useState(false)
+  const [feeType, setFeeType] = useState('Tuition')
+  const [chargeAmount, setChargeAmount] = useState('')
+  const [paid, setPaid] = useState('')
+  const [method, setMethod] = useState<PaymentMethod>('cash')
+  const [notes, setNotes] = useState('')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
 
-  const amount = parseFloat(watch('amount') || '0')
-  const paid = parseFloat(watch('paid') || '0')
-  const balance = isNaN(amount - paid) ? 0 : Math.max(0, amount - paid)
-  const isFullyPaid = balance === 0 && paid > 0
-
-  useEffect(() => { api.getClasses().then(setClasses) }, [])
+  useEffect(() => { api.getClasses().then(setClasses).catch(() => {}) }, [])
   useEffect(() => {
-    if (!classId) return
-    api.getStudents({ classId: parseInt(classId) }).then(setStudents)
+    api.getStudents(classId ? { classId } : {}).then(setStudents).catch(() => {})
   }, [classId])
 
-  async function onSubmit(data: PaymentForm) {
-    setLoading(true); setError('')
+  // The student's invoices for the term, newest balance first.
+  useEffect(() => {
+    if (!studentId || !termId) { setInvoices([]); return }
+    api.getInvoices({ studentId, termId }).then((rows) => {
+      setInvoices(rows)
+      const owing = rows.find((r) => r.balanceMinor > 0)
+      setInvoiceId((current) => (rows.some((r) => r.id === current) ? current : owing?.id ?? ''))
+      setNewCharge(rows.length === 0)
+    }).catch(() => {})
+  }, [studentId, termId])
+
+  const invoice = invoices.find((i) => i.id === invoiceId)
+  const paidMinor = paid.trim() === '' ? 0 : toMinor(paid)
+  const chargeMinor = toMinor(chargeAmount)
+  const owedMinor = newCharge ? (chargeMinor ?? 0) : (invoice?.balanceMinor ?? 0)
+  const balanceAfter = Math.max(0, owedMinor - (paidMinor ?? 0))
+  const isFullyPaid = owedMinor > 0 && balanceAfter === 0
+
+  async function onSubmit(e: React.FormEvent) {
+    e.preventDefault()
+    setError('')
+    if (!studentId) { setError('Choose a student.'); return }
+    if (paidMinor === null) { setError('Enter the amount paid, e.g. 500.00'); return }
+    if (newCharge && (chargeMinor === null || chargeMinor === 0)) { setError('Enter the amount being charged, e.g. 1500.00'); return }
+    if (!newCharge && !invoice) { setError('Choose the invoice this payment is for, or add a new charge.'); return }
+    if (paidMinor > owedMinor) { setError(`That is more than the GHS ${formatAmount(owedMinor)} owed.`); return }
+    setLoading(true)
     try {
-      await api.createPayment({
-        studentId: parseInt(data.studentId),
-        term: data.term,
-        feeType: data.feeType,
-        amount: parseFloat(data.amount),
-        paid: parseFloat(data.paid),
-      })
-      router.push('/billing')
-    } catch (e: any) { setError(e.message || e) } finally { setLoading(false) }
+      let targetInvoiceId = invoice?.id
+      if (newCharge) {
+        const created = await api.createInvoice({
+          studentId, termId: termId || undefined,
+          lines: [{ description: feeType, amountMinor: chargeMinor! }],
+        })
+        targetInvoiceId = created.id
+      }
+      if (paidMinor > 0) {
+        await api.recordPayment({ studentId, invoiceId: targetInvoiceId, amountMinor: paidMinor, method, notes: notes.trim() || null })
+      }
+      router.push(`/billing/invoice?id=${targetInvoiceId}`)
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally { setLoading(false) }
   }
 
   return (
@@ -64,76 +109,111 @@ export default function NewPaymentPage() {
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, background: 'rgba(22,163,74,0.07)', border: '1px solid rgba(22,163,74,0.15)', borderRadius: 9, padding: '8px 14px', flexShrink: 0 }}>
           <Receipt size={14} color="#15803d" />
-          <span style={{ fontFamily: 'system-ui', fontSize: 12, color: '#15803d', fontWeight: 600 }}>Fee transaction</span>
+          <span style={{ fontFamily: 'system-ui', fontSize: 12, color: '#15803d', fontWeight: 600 }}>A receipt is issued on saving</span>
         </div>
       </div>
 
       <div style={{ padding: 'clamp(12px,3vw,28px) clamp(16px,4vw,32px)', maxWidth: 680 }}>
-        <form onSubmit={handleSubmit(onSubmit)}>
+        <form onSubmit={onSubmit}>
           {error && <div style={{ marginBottom: 16, padding: '12px 16px', borderRadius: 10, background: '#fef2f2', border: '1px solid #fecaca', fontFamily: 'system-ui', fontSize: 13, color: '#b91c1c' }}>{error}</div>}
 
-          <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 14, overflow: 'hidden', marginBottom: 16 }}>
-            <div style={{ padding: '14px 22px', borderBottom: '1px solid var(--border-soft)', background: 'var(--gold-pale)', fontFamily: 'Georgia, serif', fontSize: 13, fontWeight: 700, color: 'var(--navy)' }}>Select Student</div>
-            <div style={{ padding: '22px', display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(160px,1fr))', gap: 14 }}>
+          <div style={card}>
+            <div style={cardHead}>Select Student</div>
+            <div style={grid}>
               <div>
                 {lbl('Filter by Class')}
-                <select style={{ ...inp, cursor: 'pointer' } as React.CSSProperties} value={classId} onChange={e => setClassId(e.target.value)}>
+                <select style={{ ...inp, cursor: 'pointer' }} value={classId} onChange={e => setClassId(e.target.value)}>
                   <option value="">All classes</option>
                   {classes.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
                 </select>
               </div>
               <div>
                 {lbl('Student', true)}
-                <select {...register('studentId', { required: true })} style={{ ...inp, cursor: 'pointer' } as React.CSSProperties}>
+                <select style={{ ...inp, cursor: 'pointer' }} value={studentId} onChange={e => setStudentId(e.target.value)}>
                   <option value="">Select student</option>
-                  {students.map(s => <option key={s.id} value={s.id}>{s.name} ({s.studentId})</option>)}
-                </select>
-              </div>
-            </div>
-          </div>
-
-          <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 14, overflow: 'hidden', marginBottom: 16 }}>
-            <div style={{ padding: '14px 22px', borderBottom: '1px solid var(--border-soft)', background: 'var(--gold-pale)', fontFamily: 'Georgia, serif', fontSize: 13, fontWeight: 700, color: 'var(--navy)' }}>Fee Details</div>
-            <div style={{ padding: '22px', display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(160px,1fr))', gap: 14 }}>
-              <div>
-                {lbl('Fee Type', true)}
-                <select {...register('feeType', { required: true })} style={{ ...inp, cursor: 'pointer' } as React.CSSProperties}>
-                  <option value="Tuition">Tuition</option>
-                  <option value="PTA">PTA Levy</option>
-                  <option value="Uniform">Uniform</option>
-                  <option value="Books">Books & Supplies</option>
-                  <option value="Exam">Exam Fees</option>
-                  <option value="Other">Other</option>
+                  {students.map(s => <option key={s.id} value={s.id}>{s.name} ({s.studentNo})</option>)}
                 </select>
               </div>
               <div>
                 {lbl('Term', true)}
-                <select {...register('term', { required: true })} style={{ ...inp, cursor: 'pointer' } as React.CSSProperties}>
-                  <option>Term 1</option><option>Term 2</option><option>Term 3</option>
+                <TermSelect value={termId} onChange={setTermId} style={{ ...inp, cursor: 'pointer' }} />
+              </div>
+            </div>
+          </div>
+
+          {studentId && (
+            <div style={card}>
+              <div style={{ ...cardHead, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span>What is being paid</span>
+                {invoices.length > 0 && (
+                  <button type="button" onClick={() => setNewCharge(v => !v)} style={{ background: 'none', border: 'none', color: 'var(--navy)', fontFamily: 'system-ui', fontSize: 12, fontWeight: 600, cursor: 'pointer', textDecoration: 'underline' }}>
+                    {newCharge ? 'Pay an existing invoice' : '+ Add a new charge'}
+                  </button>
+                )}
+              </div>
+              {newCharge ? (
+                <div style={grid}>
+                  <div>
+                    {lbl('Fee Type', true)}
+                    <select value={feeType} onChange={e => setFeeType(e.target.value)} style={{ ...inp, cursor: 'pointer' }}>
+                      {FEE_TYPES.map(f => <option key={f}>{f}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    {lbl('Amount Charged (GHS)', true)}
+                    <input value={chargeAmount} onChange={e => setChargeAmount(e.target.value)} inputMode="decimal" placeholder="e.g. 1500.00" style={inp} />
+                  </div>
+                </div>
+              ) : (
+                <div style={{ padding: '16px 22px', display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  {invoices.map(i => (
+                    <label key={i.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, padding: '10px 12px', borderRadius: 9, border: `1.5px solid ${i.id === invoiceId ? 'var(--navy)' : 'var(--border)'}`, cursor: i.balanceMinor > 0 ? 'pointer' : 'default', opacity: i.balanceMinor > 0 ? 1 : 0.6, fontFamily: 'system-ui', fontSize: 13 }}>
+                      <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <input type="radio" name="invoice" checked={i.id === invoiceId} disabled={i.balanceMinor <= 0} onChange={() => setInvoiceId(i.id)} />
+                        <span style={{ fontWeight: 600, color: 'var(--navy)' }}>{i.invoiceNo}</span>
+                        <span style={{ color: 'var(--text-muted)' }}>billed GHS {formatAmount(i.totalMinor)}</span>
+                      </span>
+                      <span style={{ fontWeight: 700, color: i.balanceMinor > 0 ? '#b91c1c' : '#15803d' }}>
+                        {i.balanceMinor > 0 ? `owes GHS ${formatAmount(i.balanceMinor)}` : 'paid'}
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          <div style={card}>
+            <div style={cardHead}>Payment</div>
+            <div style={grid}>
+              <div>
+                {lbl('Amount Paid Now (GHS)')}
+                <input value={paid} onChange={e => setPaid(e.target.value)} inputMode="decimal" placeholder="e.g. 500.00" style={inp} />
+              </div>
+              <div>
+                {lbl('Method', true)}
+                <select value={method} onChange={e => setMethod(e.target.value as PaymentMethod)} style={{ ...inp, cursor: 'pointer' }}>
+                  {METHODS.map(m => <option key={m.value} value={m.value}>{m.label}</option>)}
                 </select>
               </div>
-              <div>
-                {lbl('Total Amount (GHS)', true)}
-                <input type="number" step="0.01" {...register('amount', { required: true })} style={inp} />
-              </div>
-              <div>
-                {lbl('Amount Paid (GHS)', true)}
-                <input type="number" step="0.01" {...register('paid', { required: true })} style={inp} />
+              <div style={{ gridColumn: '1 / -1' }}>
+                {lbl('Note')}
+                <input value={notes} onChange={e => setNotes(e.target.value)} placeholder="Optional, e.g. paid by mother" style={inp} />
               </div>
             </div>
           </div>
 
           <div style={{ borderRadius: 12, padding: '16px 20px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 20, background: isFullyPaid ? 'rgba(22,163,74,0.07)' : 'rgba(217,119,6,0.07)', border: `1px solid ${isFullyPaid ? 'rgba(22,163,74,0.2)' : 'rgba(217,119,6,0.2)'}` }}>
             <div>
-              <div style={{ fontFamily: 'system-ui', fontSize: 11, fontWeight: 700, color: isFullyPaid ? '#15803d' : '#b45309', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 2 }}>Outstanding Balance</div>
-              <div style={{ fontFamily: 'system-ui', fontSize: 11, color: isFullyPaid ? '#15803d' : '#b45309' }}>{isFullyPaid ? 'Fully paid — no balance remaining' : `GHS ${paid.toFixed(2)} of GHS ${amount.toFixed(2)} paid`}</div>
+              <div style={{ fontFamily: 'system-ui', fontSize: 11, fontWeight: 700, color: isFullyPaid ? '#15803d' : '#b45309', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 2 }}>Balance after this payment</div>
+              <div style={{ fontFamily: 'system-ui', fontSize: 11, color: isFullyPaid ? '#15803d' : '#b45309' }}>{isFullyPaid ? 'Fully paid — no balance remaining' : `GHS ${formatAmount(paidMinor ?? 0)} of GHS ${formatAmount(owedMinor)} owed`}</div>
             </div>
-            <div style={{ fontFamily: 'Georgia, serif', fontSize: 24, fontWeight: 700, color: isFullyPaid ? '#15803d' : '#b45309' }}>GHS {balance.toFixed(2)}</div>
+            <div style={{ fontFamily: 'Georgia, serif', fontSize: 24, fontWeight: 700, color: isFullyPaid ? '#15803d' : '#b45309' }}>GHS {formatAmount(balanceAfter)}</div>
           </div>
 
           <div style={{ display: 'flex', gap: 10 }}>
             <button type="submit" disabled={loading} style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '10px 22px', background: loading ? 'var(--surface-2)' : 'var(--navy)', color: loading ? 'var(--text-muted)' : 'var(--gold-pale)', border: loading ? '1px solid var(--border)' : 'none', borderRadius: 10, fontFamily: 'system-ui', fontSize: 13, fontWeight: 600, cursor: loading ? 'not-allowed' : 'pointer' }}>
-              <Save size={15} /> {loading ? 'Saving…' : 'Record Payment'}
+              <Save size={15} /> {loading ? 'Saving…' : newCharge && !paidMinor ? 'Save Charge' : 'Record Payment'}
             </button>
             <Link href="/billing" style={{ display: 'inline-flex', alignItems: 'center', padding: '10px 20px', background: 'var(--surface)', color: 'var(--text-secondary)', border: '1px solid var(--border)', borderRadius: 10, fontFamily: 'system-ui', fontSize: 13, textDecoration: 'none' }}>Cancel</Link>
           </div>

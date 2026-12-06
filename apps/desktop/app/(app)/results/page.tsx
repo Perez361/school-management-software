@@ -2,19 +2,25 @@
 import { useState, useEffect, useCallback } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { Trophy, BarChart2 } from 'lucide-react'
-import { api, Class, ResultRow } from '@/lib/api'
+import { api, Class, Result } from '@/lib/api'
 import { toTitleCase } from '@/lib/utils'
 import { useLiveData } from '@/lib/live-data'
+import { TermSelect, useSelectedTerm, useTerms } from '@/lib/terms'
 
-function rankStudents(results: ResultRow[]) {
-  const map: Record<number, { studentId: number; name: string; total: number; count: number }> = {}
+// Ties share a position (1, 2, 2, 4), the same as on report cards.
+function rankStudents(results: Result[]) {
+  const map: Record<string, { studentId: string; name: string; total: number; count: number }> = {}
   for (const r of results) {
-    if (!map[r.studentId]) map[r.studentId] = { studentId: r.studentId, name: toTitleCase(r.student?.name ?? ''), total: 0, count: 0 }
+    if (!map[r.studentId]) map[r.studentId] = { studentId: r.studentId, name: toTitleCase(r.studentName), total: 0, count: 0 }
     map[r.studentId].total += r.total; map[r.studentId].count++
   }
   const arr = Object.values(map).map(s => ({ ...s, avg: s.count > 0 ? s.total / s.count : 0 }))
   arr.sort((a, b) => b.avg - a.avg)
-  return arr.map((s, i) => ({ ...s, position: i + 1 }))
+  let position = 0
+  return arr.map((s, i) => {
+    if (i === 0 || Math.round(s.avg * 100) !== Math.round(arr[i - 1].avg * 100)) position = i + 1
+    return { ...s, position }
+  })
 }
 function getPositionSuffix(n: number) { const s = ['th','st','nd','rd']; const v = n % 100; return n + (s[(v-20)%10] || s[v] || s[0]) }
 
@@ -24,27 +30,23 @@ export default function ResultsPage() {
   const { version } = useLiveData()
   const searchParams = useSearchParams()
   const [classes, setClasses] = useState<Class[]>([])
-  const [results, setResults] = useState<ResultRow[]>([])
+  const [results, setResults] = useState<Result[]>([])
   const [loading, setLoading] = useState(false)
   const [classId, setClassId] = useState(searchParams.get('classId') ?? '')
-  const [term,    setTerm]    = useState(searchParams.get('term') ?? 'Term 1')
-  const [year,    setYear]    = useState(searchParams.get('year') ?? '')
+  const [termId,  setTermId]  = useSelectedTerm()
+  const { termById } = useTerms()
+  const [pickedTermId, setPickedTermId] = useState('')
 
-  useEffect(() => {
-    Promise.all([api.getClasses(), api.getSettings()]).then(([cls, settings]) => {
-      setClasses(cls)
-      if (!searchParams.get('term') && settings) setTerm(settings.currentTerm)
-      if (!searchParams.get('year') && settings) setYear(settings.currentYear)
-    })
-  }, [])
+  useEffect(() => { api.getClasses().then(setClasses).catch(() => {}) }, [])
+  useEffect(() => { if (!pickedTermId && termId) setPickedTermId(termId) }, [termId, pickedTermId])
 
   const loadResults = useCallback(async () => {
-    if (!classId) return
+    if (!classId || !termId) return
     setLoading(true)
-    try { const r = await api.getResults({ classId: parseInt(classId), term, year }); setResults(r) }
+    try { const r = await api.getResults({ classId, termId }); setResults(r) }
     catch { /* network / parse failures are non-fatal */ }
     finally { setLoading(false) }
-  }, [classId, term, year, version])
+  }, [classId, termId, version])
 
   useEffect(() => { loadResults() }, [loadResults])
 
@@ -56,8 +58,7 @@ export default function ResultsPage() {
     e.preventDefault()
     const fd = new FormData(e.currentTarget)
     setClassId(fd.get('classId') as string ?? '')
-    setTerm(fd.get('term') as string ?? 'Term 1')
-    setYear(fd.get('year') as string ?? '')
+    setTermId(pickedTermId)
   }
 
   return (
@@ -83,13 +84,7 @@ export default function ResultsPage() {
             </div>
             <div>
               <label style={{ display: 'block', fontFamily: 'system-ui', fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 5, letterSpacing: '0.04em' }}>Term</label>
-              <select name="term" defaultValue={term} style={selStyle}>
-                <option>Term 1</option><option>Term 2</option><option>Term 3</option>
-              </select>
-            </div>
-            <div>
-              <label style={{ display: 'block', fontFamily: 'system-ui', fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 5, letterSpacing: '0.04em' }}>Year</label>
-              <input name="year" value={year} onChange={e => setYear(e.target.value)} placeholder="e.g. 2024/2025" style={selStyle} />
+              <TermSelect value={pickedTermId} onChange={setPickedTermId} style={selStyle} />
             </div>
             <button type="submit" style={{ padding: '9px 20px', background: 'var(--navy)', color: 'var(--gold-pale)', border: 'none', borderRadius: 9, fontFamily: 'system-ui', fontSize: 13, fontWeight: 600, cursor: 'pointer' }}>View Results</button>
           </form>
@@ -99,13 +94,13 @@ export default function ResultsPage() {
           <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 14, padding: '60px 20px', textAlign: 'center' }}>
             <Trophy size={26} color="#d97706" style={{ display: 'block', margin: '0 auto 16px' }} />
             <div style={{ fontFamily: 'Georgia, serif', fontSize: 16, fontWeight: 700, color: 'var(--navy)', marginBottom: 6 }}>Select a class to view results</div>
-            <div style={{ fontFamily: 'system-ui', fontSize: 13, color: 'var(--text-muted)' }}>Choose a class, term, and year above to see rankings and scores</div>
+            <div style={{ fontFamily: 'system-ui', fontSize: 13, color: 'var(--text-muted)' }}>Choose a class and term above to see rankings and scores</div>
           </div>
         ) : loading ? (
           <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 14, padding: '60px 20px', textAlign: 'center', fontFamily: 'system-ui', color: 'var(--text-muted)' }}>Loading…</div>
         ) : rankings.length === 0 ? (
           <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 14, padding: '60px 20px', textAlign: 'center' }}>
-            <div style={{ fontFamily: 'system-ui', fontSize: 14, fontWeight: 500, color: 'var(--navy)' }}>No results found for this class, term and year</div>
+            <div style={{ fontFamily: 'system-ui', fontSize: 14, fontWeight: 500, color: 'var(--navy)' }}>No results found for this class and term</div>
           </div>
         ) : (
           <>
@@ -131,7 +126,7 @@ export default function ResultsPage() {
                   <Trophy size={14} color="#d97706" />
                   <div>
                     <div style={{ fontFamily: 'Georgia, serif', fontSize: 13, fontWeight: 700, color: 'var(--navy)' }}>Class Rankings</div>
-                    <div style={{ fontFamily: 'system-ui', fontSize: 10, color: 'var(--text-muted)' }}>{term} · {year}</div>
+                    <div style={{ fontFamily: 'system-ui', fontSize: 10, color: 'var(--text-muted)' }}>{termById(termId)?.label}</div>
                   </div>
                 </div>
                 {rankings.map((r, i) => {
@@ -179,8 +174,8 @@ export default function ResultsPage() {
                         const g = gm[r.grade] || gm['F']
                         return (
                           <tr key={r.id} style={{ borderBottom: i < results.length - 1 ? '1px solid var(--border-soft)' : 'none' }}>
-                            <td style={{ padding: '10px 14px', fontSize: 13, fontWeight: 600, color: 'var(--navy)', whiteSpace: 'nowrap' }}>{r.student ? toTitleCase(r.student.name) : ''}</td>
-                            <td style={{ padding: '10px 14px', fontSize: 12, color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>{r.subject?.name}</td>
+                            <td style={{ padding: '10px 14px', fontSize: 13, fontWeight: 600, color: 'var(--navy)', whiteSpace: 'nowrap' }}>{toTitleCase(r.studentName)}</td>
+                            <td style={{ padding: '10px 14px', fontSize: 12, color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>{r.subjectName}</td>
                             <td style={{ padding: '10px 14px', fontSize: 13, color: 'var(--navy)' }}>{r.ca}</td>
                             <td style={{ padding: '10px 14px', fontSize: 13, color: 'var(--navy)' }}>{r.exam}</td>
                             <td style={{ padding: '10px 14px' }}><span style={{ fontFamily: 'Georgia, serif', fontSize: 14, fontWeight: 700, color: r.total >= 60 ? '#15803d' : '#b91c1c' }}>{r.total}</span></td>

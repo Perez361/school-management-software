@@ -127,6 +127,7 @@ body {
 .sidebar-logo-title {
   font-family: 'Georgia', serif; font-size: 15px; font-weight: 700;
   color: var(--gold-light); letter-spacing: -0.01em; white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis; /* school names vary in length */
 }
 .sidebar-logo-sub {
   font-family: system-ui, sans-serif; font-size: 10px;

@@ -2,7 +2,7 @@ import type { Tx } from '@sms/db'
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod'
 import { z } from 'zod'
 import { notFound } from '../lib/errors.js'
-import { idParams, isoDate, mustExist, optionalText, softDelete } from '../lib/queries.js'
+import { idParams, imageUrl, isoDate, mustExist, optionalText, softDelete } from '../lib/queries.js'
 import { nextNumber, pad } from '../lib/school-setup.js'
 
 const studentBody = z.object({
@@ -13,7 +13,7 @@ const studentBody = z.object({
   parentId: z.uuid().nullish(),
   phone: optionalText(40),
   address: optionalText(),
-  photoUrl: z.url().nullish(),
+  photoUrl: imageUrl.nullish(),
   admittedOn: isoDate.optional(),
   /** Leave out to get the next number automatically, e.g. ACS-2026-0001. */
   studentNo: z.string().trim().toUpperCase().min(1).max(40).optional(),

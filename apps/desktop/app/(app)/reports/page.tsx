@@ -1,17 +1,16 @@
 'use client'
 import { useState, useEffect } from 'react'
 import { FileText, Users, Receipt, Download, ScrollText } from 'lucide-react'
-import { api, Class, SchoolSettings } from '@/lib/api'
+import { api, Class } from '@/lib/api'
+import { useAuth } from '@/lib/auth-context'
 import ReportActions from './ReportActions'
 
 export default function ReportsPage() {
   const [classes, setClasses] = useState<Class[]>([])
-  const [settings, setSettings] = useState<SchoolSettings | null>(null)
+  const { school, can } = useAuth()
 
   useEffect(() => {
-    Promise.all([api.getClasses(), api.getSettings()]).then(([c, s]) => {
-      setClasses(c); setSettings(s)
-    })
+    api.getClasses().then(setClasses).catch(() => {})
   }, [])
 
   const reportTypes = [
@@ -31,12 +30,13 @@ export default function ReportsPage() {
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 10, padding: '10px 16px', flexShrink: 0 }}>
           <Download size={14} color="var(--text-muted)" />
-          <span style={{ fontFamily: 'system-ui', fontSize: 12, color: 'var(--text-secondary)', fontWeight: 500 }}>{classes.length} classes · {settings?.schoolName || 'School'}</span>
+          <span style={{ fontFamily: 'system-ui', fontSize: 12, color: 'var(--text-secondary)', fontWeight: 500 }}>{classes.length} classes · {school?.name || 'School'}</span>
         </div>
       </div>
 
       <div style={{ padding: 'clamp(12px,3vw,24px) clamp(16px,4vw,32px)', display: 'flex', flexDirection: 'column', gap: 16 }}>
-        {reportTypes.map(({ type, title, description, icon: Icon, color, bg, border, tag }) => (
+        {/* Fee invoices need billing access; transcripts need results access. */}
+        {reportTypes.filter(r => (r.type !== 'fee-invoice' || can('billing')) && (r.type !== 'transcript' || can('results'))).map(({ type, title, description, icon: Icon, color, bg, border, tag }) => (
           <div key={type} style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 14, overflow: 'hidden' }}>
             <div style={{ padding: 'clamp(14px,3vw,18px) clamp(16px,3vw,24px)', borderBottom: '1px solid var(--border-soft)', display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 14, minWidth: 0 }}>
@@ -49,7 +49,7 @@ export default function ReportsPage() {
               <span style={{ background: bg, color, border: `1px solid ${border}`, fontSize: 10, fontWeight: 700, padding: '3px 10px', borderRadius: 20, letterSpacing: '0.04em', textTransform: 'uppercase', flexShrink: 0 }}>{tag}</span>
             </div>
             <div style={{ padding: 'clamp(14px,3vw,20px) clamp(16px,3vw,24px)' }}>
-              <ReportActions type={type} classes={classes} schoolName={settings?.schoolName || 'Our School'} />
+              <ReportActions type={type} classes={classes} schoolName={school?.name || 'Our School'} />
             </div>
           </div>
         ))}

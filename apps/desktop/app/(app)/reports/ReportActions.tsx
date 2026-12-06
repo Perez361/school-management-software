@@ -1,8 +1,10 @@
 'use client'
 import { useState, useEffect } from 'react'
 import { Download, Loader } from 'lucide-react'
-import { api, Class, SchoolSettings, Student } from '@/lib/api'
+import { api, Class, School, Student } from '@/lib/api'
 import { toTitleCase } from '@/lib/utils'
+import { TermSelect, useSelectedTerm, useTerms } from '@/lib/terms'
+import { formatAmount, formatDate, stableIndex, titleCase } from '@/lib/format'
 
 interface Props {
   type: 'report-card' | 'class-list' | 'fee-invoice' | 'transcript'
@@ -14,23 +16,20 @@ export default function ReportActions({ type, classes, schoolName }: Props) {
   const [selectedClass, setSelectedClass] = useState('')
   const [selectedStudent, setSelectedStudent] = useState('')
   const [students, setStudents] = useState<Student[]>([])
-  const [term, setTerm] = useState('Term 1')
-  const [year, setYear] = useState('')
-  const [schoolSettings, setSchoolSettings] = useState<SchoolSettings | null>(null)
+  const [termId, setTermId] = useSelectedTerm()
+  const { termById } = useTerms()
+  const [schoolSettings, setSchoolSettings] = useState<School | null>(null)
+  const selectedTerm = termById(termId)
+  const term = selectedTerm?.name ?? ''
+  const year = selectedTerm?.academicYearName ?? ''
 
   useEffect(() => {
-    api.getSettings().then(s => {
-      if (s) {
-        setSchoolSettings(s)
-        setTerm(s.currentTerm)
-        setYear(s.currentYear)
-      }
-    }).catch(() => {})
+    api.getSchool().then(setSchoolSettings).catch(() => {})
   }, [])
 
   useEffect(() => {
     if (type === 'transcript' && selectedClass) {
-      api.getStudents({ classId: parseInt(selectedClass) }).then(setStudents).catch(() => {})
+      api.getStudents({ classId: selectedClass, status: 'all' }).then(setStudents).catch(() => {})
       setSelectedStudent('')
     }
   }, [type, selectedClass])
@@ -43,17 +42,17 @@ export default function ReportActions({ type, classes, schoolName }: Props) {
     if (type === 'transcript' && !selectedStudent) { setMsg('Please select a student'); return }
     setLoading(true); setMsg('')
     try {
-      if (type === 'class-list') await generateClassList(parseInt(selectedClass))
-      else if (type === 'report-card') await generateReportCards(parseInt(selectedClass), term, year, schoolSettings)
-      else if (type === 'fee-invoice') await generateFeeInvoices(parseInt(selectedClass), term, year)
-      else if (type === 'transcript') await generateTranscript(parseInt(selectedStudent))
+      if (type === 'class-list') await generateClassList(selectedClass)
+      else if (type === 'report-card') await generateReportCards(selectedClass, term, year, schoolSettings)
+      else if (type === 'fee-invoice') await generateFeeInvoices(selectedClass, term, year)
+      else if (type === 'transcript') await generateTranscript(selectedStudent)
       setMsg('✅ PDF generated and downloaded!')
     } catch (e: any) {
       setMsg('❌ Error: ' + (e.message || String(e)))
     } finally { setLoading(false) }
   }
 
-  async function generateClassList(classId: number) {
+  async function generateClassList(classId: string) {
     const students = await api.getStudents({ classId })
     const cls = classes.find(c => c.id === classId)
     const { jsPDF } = await import('jspdf')
@@ -76,7 +75,7 @@ export default function ReportActions({ type, classes, schoolName }: Props) {
     autoTable(doc, {
       startY: 44,
       head: [['#', 'Student ID', 'Full Name', 'Gender', 'Class', 'Parent/Guardian']],
-      body: students.map((s, i) => [i + 1, s.studentId, toTitleCase(s.name), s.gender, s.class?.name || '', s.parent ? toTitleCase(s.parent.name) : '—']),
+      body: students.map((s, i) => [i + 1, s.studentNo, toTitleCase(s.name), titleCase(s.gender), s.className, s.parentName ? toTitleCase(s.parentName) : '—']),
       theme: 'grid',
       headStyles: { fillColor: [92, 15, 15], textColor: [201, 168, 76], fontSize: 9 },
       bodyStyles: { fontSize: 9, textColor: [44, 10, 10] },
@@ -86,7 +85,7 @@ export default function ReportActions({ type, classes, schoolName }: Props) {
     doc.save(`class-list-${cls?.name}-${year}.pdf`)
   }
 
-  async function generateReportCards(classId: number, term: string, year: string, settings: SchoolSettings | null) {
+  async function generateReportCards(classId: string, term: string, year: string, settings: School | null) {
     const students = await api.getStudents({ classId })
     if (students.length === 0) throw new Error('No students in this class')
     const { jsPDF } = await import('jspdf')
@@ -103,10 +102,10 @@ export default function ReportActions({ type, classes, schoolName }: Props) {
     const TEXT:        [number, number, number] = [44,  10,  10]
     const GREEN:       [number, number, number] = [22,  163, 74]
 
-    function pickRemark(pool: string[], studentId: number) {
-      return pool[studentId % pool.length]
+    function pickRemark(pool: string[], studentId: string) {
+      return pool[stableIndex(studentId, pool.length)]
     }
-    function teacherRemark(avg: number, studentId: number) {
+    function teacherRemark(avg: number, studentId: string) {
       if (avg >= 80) return pickRemark([
         'Excellent performance this term. Keep it up!',
         'Outstanding work this term. You are a model student.',
@@ -143,7 +142,7 @@ export default function ReportActions({ type, classes, schoolName }: Props) {
         'Very poor performance. Let us work together to improve next term.',
       ], studentId)
     }
-    function headRemark(avg: number, studentId: number, isFinalTerm: boolean) {
+    function headRemark(avg: number, studentId: string, isFinalTerm: boolean) {
       if (avg >= 80) return pickRemark(isFinalTerm ? [
         'Outstanding student. Promoted with distinction.',
         'Excellent results. Promoted to the next class with honours.',
@@ -243,7 +242,7 @@ export default function ReportActions({ type, classes, schoolName }: Props) {
         doc.setLineDashPattern([], 0)
       }
 
-      const data = await api.getReportCard(s.id, term, year)
+      const data = await api.getReportCard(s.id, termId)
 
       // ── Header band ──────────────────────────────────────
       doc.setFillColor(...CRIMSON)
@@ -264,12 +263,12 @@ export default function ReportActions({ type, classes, schoolName }: Props) {
 
       const infoLeft: [string, string][] = [
         ['Name:',  toTitleCase(data.student.name)],
-        ['ID:',    data.student.studentId],
-        ['Class:', data.student.class],
+        ['ID:',    data.student.studentNo],
+        ['Class:', data.student.className],
       ]
       const infoRight: [string, string][] = [
-        ['Gender:',   data.student.gender],
-        ['Position:', data.position ? `${data.position} / ${data.totalStudents}` : 'N/A'],
+        ['Gender:',   titleCase(data.student.gender)],
+        ['Position:', data.position ? `${data.position} / ${data.classSize}` : 'N/A'],
         ['Year:',     year],
       ]
       doc.setFontSize(7)
@@ -342,7 +341,7 @@ export default function ReportActions({ type, classes, schoolName }: Props) {
       }
 
       // ── Billing ───────────────────────────────────────────
-      if (data.billing) {
+      if (data.billing.totalMinor > 0) {
         const b = data.billing
         doc.setFillColor(255, 248, 230)
         doc.rect(MARGIN, cy, pw - MARGIN * 2, ROW_H, 'F')
@@ -351,23 +350,23 @@ export default function ReportActions({ type, classes, schoolName }: Props) {
         doc.setFontSize(7); doc.setFont('helvetica', 'bold'); doc.setTextColor(...CRIMSON_MID)
         doc.text('Term Bill:', MARGIN + 3, cy + 4.4)
         doc.setFont('helvetica', 'normal'); doc.setTextColor(...TEXT)
-        doc.text(`${b.feeType}  Billed: GHS ${b.amount.toFixed(2)}  Paid: GHS ${b.paid.toFixed(2)}`, 33, cy + 4.4)
-        const balColor: [number, number, number] = b.balance > 0 ? [185, 28, 28] : [22, 163, 74]
+        doc.text(`Billed: GHS ${formatAmount(b.totalMinor)}  Paid: GHS ${formatAmount(b.paidMinor)}`, 33, cy + 4.4)
+        const balColor: [number, number, number] = b.balanceMinor > 0 ? [185, 28, 28] : [22, 163, 74]
         doc.setTextColor(...balColor); doc.setFont('helvetica', 'bold')
-        doc.text(`Bal: GHS ${b.balance.toFixed(2)}`, 158, cy + 4.4)
+        doc.text(`Bal: GHS ${formatAmount(b.balanceMinor)}`, 158, cy + 4.4)
         cy += ROW_H + ROW_GAP
       }
 
       // ── Next term fees ────────────────────────────────────
-      if (settings?.nextTermFee && settings.nextTermFee > 0) {
+      if (settings?.reportNextTermFeeMinor && settings.reportNextTermFeeMinor > 0) {
         doc.setFillColor(240, 248, 255)
         doc.rect(MARGIN, cy, pw - MARGIN * 2, ROW_H, 'F')
         doc.setDrawColor(100, 140, 200); doc.setLineWidth(0.2)
         doc.rect(MARGIN, cy, pw - MARGIN * 2, ROW_H, 'S')
         doc.setFontSize(7); doc.setFont('helvetica', 'bold'); doc.setTextColor(30, 60, 130)
-        doc.text(`${settings.nextTermName ?? 'Next Term'} Fees:`, MARGIN + 3, cy + 4.4)
+        doc.text(`${settings.reportNextTermName ?? 'Next Term'} Fees:`, MARGIN + 3, cy + 4.4)
         doc.setFont('helvetica', 'normal'); doc.setTextColor(...TEXT)
-        doc.text(`GHS ${settings.nextTermFee.toFixed(2)} — Please pay at the start of term.`, 48, cy + 4.4)
+        doc.text(`GHS ${formatAmount(settings.reportNextTermFeeMinor)} — Please pay at the start of term.`, 48, cy + 4.4)
         cy += ROW_H + ROW_GAP
       }
 
@@ -399,28 +398,23 @@ export default function ReportActions({ type, classes, schoolName }: Props) {
       doc.setFontSize(6); doc.setTextColor(160, 100, 100); doc.setFont('helvetica', 'normal')
       doc.text(`Generated ${new Date().toLocaleDateString('en-GH')} — ${schoolName}`, pw / 2, yOff + FOOT_Y, { align: 'center' })
     }
-    doc.save(`report-cards-${students[0]?.class?.name || classId}-${term}-${year}.pdf`)
+    doc.save(`report-cards-${students[0]?.className || classId}-${term}-${year}.pdf`.replace(/[\\/]/g, '-'))
   }
 
-  async function generateFeeInvoices(classId: number, term: string, year: string) {
-    const payments = await api.getPayments({ classId, term })
-    if (payments.length === 0) throw new Error('No fee records for this class/term')
+  // One page per invoice for the class and term.
+  async function generateFeeInvoices(classId: string, term: string, year: string) {
+    const invoices = await api.getInvoices({ classId, termId })
+    if (invoices.length === 0) throw new Error('No invoices for this class and term. Bill the class from Billing first.')
+    const details = await Promise.all(invoices.map(i => api.getInvoice(i.id)))
     const { jsPDF } = await import('jspdf')
     const autoTable = (await import('jspdf-autotable')).default
     const doc = new jsPDF()
     const pw = doc.internal.pageSize.getWidth()
     const cls = classes.find(c => c.id === classId)
 
-    const byStudent: Record<number, typeof payments> = {}
-    for (const p of payments) {
-      if (!byStudent[p.studentId]) byStudent[p.studentId] = []
-      byStudent[p.studentId].push(p)
-    }
-
     let first = true
-    for (const [, items] of Object.entries(byStudent)) {
+    for (const inv of details) {
       if (!first) doc.addPage(); first = false
-      const student = items[0].student
       doc.setFillColor(22, 163, 74); doc.rect(0, 0, pw, 28, 'F')
       doc.setTextColor(255, 255, 255); doc.setFontSize(15); doc.setFont('helvetica', 'bold')
       doc.text(schoolName.toUpperCase(), pw / 2, 11, { align: 'center' })
@@ -429,36 +423,34 @@ export default function ReportActions({ type, classes, schoolName }: Props) {
       doc.setTextColor(0)
       let y = 38; doc.setFontSize(10)
       doc.setFont('helvetica', 'bold'); doc.text('Student:', 14, y)
-      doc.setFont('helvetica', 'normal'); doc.text(student ? toTitleCase(student.name) : '', 45, y)
+      doc.setFont('helvetica', 'normal'); doc.text(`${toTitleCase(inv.studentName)} (${inv.studentNo})`, 45, y)
       doc.setFont('helvetica', 'bold'); doc.text('Class:', 110, y)
       doc.setFont('helvetica', 'normal'); doc.text(cls?.name || '', 130, y)
       y += 7
       doc.setFont('helvetica', 'bold'); doc.text('Term:', 14, y)
-      doc.setFont('helvetica', 'normal'); doc.text(`${term} / ${year}`, 45, y)
+      doc.setFont('helvetica', 'normal'); doc.text(`${term} / ${year}   Invoice ${inv.invoiceNo}`, 45, y)
       autoTable(doc, {
         startY: y + 10,
-        head: [['Fee Item', 'Amount (GHS)', 'Paid (GHS)', 'Balance (GHS)']],
-        body: items.map(p => [p.feeType, p.amount.toFixed(2), p.paid.toFixed(2), p.balance.toFixed(2)]),
+        head: [['Fee Item', 'Amount (GHS)']],
+        body: inv.lines.map(l => [l.description, formatAmount(l.amountMinor)]),
         theme: 'grid',
         headStyles: { fillColor: [22, 163, 74], textColor: 255, fontSize: 9 },
         bodyStyles: { fontSize: 9 }, alternateRowStyles: { fillColor: [240, 255, 244] },
         margin: { left: 14, right: 14 },
       })
       const fy = (doc as any).lastAutoTable?.finalY ?? y + 40
-      const totalBal = items.reduce((s, p) => s + p.balance, 0)
-      const totalPaid = items.reduce((s, p) => s + p.paid, 0)
-      const totalAmt = items.reduce((s, p) => s + p.amount, 0)
+      const totalBal = inv.balanceMinor
       doc.setFont('helvetica', 'bold'); doc.setFontSize(10); doc.setTextColor(0)
-      doc.text(`Total Billed: GHS ${totalAmt.toFixed(2)}`, 14, fy + 8)
-      doc.setTextColor(22, 163, 74); doc.text(`Total Paid: GHS ${totalPaid.toFixed(2)}`, 80, fy + 8)
+      doc.text(`Total Billed: GHS ${formatAmount(inv.totalMinor)}`, 14, fy + 8)
+      doc.setTextColor(22, 163, 74); doc.text(`Total Paid: GHS ${formatAmount(inv.paidMinor)}`, 80, fy + 8)
       doc.setTextColor(totalBal > 0 ? 185 : 22, totalBal > 0 ? 28 : 163, totalBal > 0 ? 28 : 74)
-      doc.text(`Outstanding: GHS ${totalBal.toFixed(2)}`, 148, fy + 8)
+      doc.text(`Outstanding: GHS ${formatAmount(totalBal)}`, 148, fy + 8)
     }
-    doc.save(`fee-invoices-${cls?.name || classId}-${term}-${year}.pdf`)
+    doc.save(`fee-invoices-${cls?.name || classId}-${term}-${year}.pdf`.replace(/[\\/]/g, '-'))
   }
 
-  async function generateTranscript(studentId: number) {
-    const allResults = await api.getResults({ studentId })
+  async function generateTranscript(studentId: string) {
+    const allResults = await api.getResults({ studentId, allTerms: true })
     if (allResults.length === 0) throw new Error('No results found for this student')
     const { jsPDF } = await import('jspdf')
     const autoTable = (await import('jspdf-autotable')).default
@@ -471,7 +463,7 @@ export default function ReportActions({ type, classes, schoolName }: Props) {
     const GOLD_PALE:   [number, number, number] = [253, 245, 240]
     const TEXT:        [number, number, number] = [44,  10,  10]
 
-    const student = allResults[0].student!
+    const student = await api.getStudent(studentId)
     const M = 14
 
     // ── Header ──────────────────────────────────────────────
@@ -494,13 +486,13 @@ export default function ReportActions({ type, classes, schoolName }: Props) {
     doc.setFontSize(8)
     const infoL: [string, string][] = [
       ['Full Name:', toTitleCase(student.name)],
-      ['Student ID:', student.studentId],
-      ['Class:', student.class?.name ?? ''],
+      ['Student ID:', student.studentNo],
+      ['Class:', student.className],
     ]
     const infoR: [string, string][] = [
-      ['Gender:', allResults[0].student?.name ? (students.find(s => s.id === studentId)?.gender ?? '') : ''],
-      ['Date of Birth:', students.find(s => s.id === studentId)?.dob ?? ''],
-      ['Status:', (students.find(s => s.id === studentId)?.status ?? 'active').charAt(0).toUpperCase() + (students.find(s => s.id === studentId)?.status ?? 'active').slice(1)],
+      ['Gender:', titleCase(student.gender)],
+      ['Date of Birth:', formatDate(student.dateOfBirth)],
+      ['Status:', titleCase(student.status)],
     ]
     infoL.forEach(([k, v], i) => {
       doc.setFont('helvetica', 'bold'); doc.setTextColor(...CRIMSON_MID); doc.text(k, M + 3, 43 + i * 5.5)
@@ -514,9 +506,9 @@ export default function ReportActions({ type, classes, schoolName }: Props) {
     // ── Group results by year → term ──────────────────────────
     const grouped: Record<string, Record<string, typeof allResults>> = {}
     for (const r of allResults) {
-      if (!grouped[r.year]) grouped[r.year] = {}
-      if (!grouped[r.year][r.term]) grouped[r.year][r.term] = []
-      grouped[r.year][r.term].push(r)
+      if (!grouped[r.academicYearName]) grouped[r.academicYearName] = {}
+      if (!grouped[r.academicYearName][r.termName]) grouped[r.academicYearName][r.termName] = []
+      grouped[r.academicYearName][r.termName].push(r)
     }
 
     let curY = 64
@@ -552,7 +544,7 @@ export default function ReportActions({ type, classes, schoolName }: Props) {
           startY: curY,
           head: [['Subject', 'CA /50', 'Exam /50', 'Total /100', 'Grade', 'Remark']],
           body: rows.map(r => [
-            r.subject?.name ?? '',
+            r.subjectName,
             r.ca.toFixed(1),
             (r.exam / 2).toFixed(1),
             r.total.toFixed(1),
@@ -599,7 +591,7 @@ export default function ReportActions({ type, classes, schoolName }: Props) {
       doc.text(`Page ${p} of ${pages}`, pw - M, ph - 6, { align: 'right' })
     }
 
-    doc.save(`transcript-${toTitleCase(student.name).replace(/\s+/g, '-')}-${student.studentId}.pdf`)
+    doc.save(`transcript-${toTitleCase(student.name).replace(/\s+/g, '-')}-${student.studentNo}.pdf`)
   }
 
   const labelStyle: React.CSSProperties = { display: 'block', fontFamily: 'system-ui', fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 5, letterSpacing: '0.04em' }
@@ -612,7 +604,7 @@ export default function ReportActions({ type, classes, schoolName }: Props) {
           <label style={labelStyle}>Class *</label>
           <select style={{ ...selectStyle, width: 200 }} value={selectedClass} onChange={e => setSelectedClass(e.target.value)}>
             <option value="">Select class…</option>
-            {classes.map(c => <option key={c.id} value={c.id}>{c.name} ({c.student_count ?? 0} students)</option>)}
+            {classes.map(c => <option key={c.id} value={c.id}>{c.name} ({c.studentCount} students)</option>)}
           </select>
         </div>
         {type === 'transcript' && selectedClass && (
@@ -620,7 +612,7 @@ export default function ReportActions({ type, classes, schoolName }: Props) {
             <label style={labelStyle}>Student *</label>
             <select style={{ ...selectStyle, width: 220 }} value={selectedStudent} onChange={e => setSelectedStudent(e.target.value)}>
               <option value="">Select student…</option>
-              {students.map(s => <option key={s.id} value={s.id}>{s.name} ({s.studentId})</option>)}
+              {students.map(s => <option key={s.id} value={s.id}>{s.name} ({s.studentNo})</option>)}
             </select>
           </div>
         )}
@@ -628,13 +620,7 @@ export default function ReportActions({ type, classes, schoolName }: Props) {
           <>
             <div>
               <label style={labelStyle}>Term</label>
-              <select style={{ ...selectStyle, width: 120 }} value={term} onChange={e => setTerm(e.target.value)}>
-                <option>Term 1</option><option>Term 2</option><option>Term 3</option>
-              </select>
-            </div>
-            <div>
-              <label style={labelStyle}>Year</label>
-              <input style={{ ...selectStyle, width: 120 }} value={year} onChange={e => setYear(e.target.value)} placeholder="e.g. 2024/2025" />
+              <TermSelect value={termId} onChange={setTermId} style={{ ...selectStyle, width: 220 }} />
             </div>
           </>
         )}

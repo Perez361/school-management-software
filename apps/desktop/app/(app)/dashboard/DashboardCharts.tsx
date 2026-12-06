@@ -4,7 +4,10 @@ import {
   Chart as ChartJS, CategoryScale, LinearScale, BarElement,
   Title, Tooltip, Legend, ArcElement,
 } from 'chart.js'
-import { ClassFeeStats, ClassEnrolmentStats, GenderStats } from '@/lib/api'
+// Chart data, already converted for display (fees in GHS, not pesewas).
+export interface ClassFeeStats { class: string; collected: number; outstanding: number }
+export interface ClassEnrolmentStats { class: string; count: number }
+export interface GenderStats { male: number; female: number }
 
 ChartJS.register(CategoryScale, LinearScale, BarElement, Title, Tooltip, Legend, ArcElement)
 

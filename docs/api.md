@@ -21,6 +21,11 @@ All paths below start with `/v1`. Bodies and responses are JSON in camelCase.
   school's current term.
 - **Deletes:** records are soft-deleted, so the deletion reaches other devices.
   `DELETE` returns `204`.
+- **Desktop sign-in:** sign-up, sign-in and refresh accept an optional
+  `device: { id, name, platform, appVersion? }`. This registers the computer; once an admin
+  removes it, sign-in from it is refused.
+- **Photos:** `photoUrl` is an embedded image (`data:image/…;base64`) or an `https://` address.
+- **Blank emails:** an empty `email` means none.
 - **Errors:** `{ "error": { "code", "message", "details"? } }`. The codes and
   their HTTP statuses are:
 
@@ -96,6 +101,8 @@ All paths below start with `/v1`. Bodies and responses are JSON in camelCase.
 | PATCH | `/users/:id` | users | `{ name?, email?, role?, status? }`. The school always keeps at least one active admin. Changing the role or disabling the account signs that person out. |
 | DELETE | `/users/:id` | users | |
 | PUT | `/users/:id/password` | users | `{ newPassword }`. Signs that person out. |
+| GET | `/devices` | users | computers that have signed in for the school |
+| POST | `/devices/:id/revoke` | users | removes a computer: signs out everyone on it, and it can't sign in again |
 | GET | `/students?classId&parentId&status&q` | students | `status` is `active` by default; use `all` for every status |
 | GET | `/students/:id` | students | |
 | POST / PATCH / DELETE | `/students`, `/students/:id` | students:write | `{ name, gender, dateOfBirth, classId, parentId?, phone?, address?, photoUrl?, admittedOn?, studentNo? }`. The number is automatic (`<SCHOOLCODE>-<year>-0001`) unless given. PATCH also accepts `status`. |
@@ -113,7 +120,7 @@ Grading is the same as the desktop app:
 | POST | `/ca-entries` | ca-scores | `{ subjectId, assessmentType, maxScore, termId?, entries: [{ studentId, score }] }` (a whole class at once) |
 | PATCH / DELETE | `/ca-entries/:id` | ca-scores | `{ score, maxScore? }` |
 | GET | `/ca-scores?classId&subjectId&studentId&termId` | ca-scores | `caTotal` out of 50 per student and subject |
-| GET | `/results?classId&subjectId&studentId&termId` | results | |
+| GET | `/results?classId&subjectId&studentId&termId&allTerms` | results | each row includes `termName` and `academicYearName`. `allTerms=true` (with a `studentId`) returns the student's whole history. |
 | PUT | `/results` | results | `{ subjectId, termId?, entries: [{ studentId, ca (0–50), exam (0–100) }] }`. Creates or updates each result. |
 | DELETE | `/results/:id` | results | |
 
@@ -132,7 +139,7 @@ Grading is the same as the desktop app:
 |---|---|---|---|
 | GET | `/fee-items?termId` | billing | |
 | POST / PATCH / DELETE | `/fee-items`, `/fee-items/:id` | billing | `{ name, amountMinor, termId?, classId?, isActive? }`. Leave `classId` empty for a fee every class pays. |
-| GET | `/invoices?termId&classId&studentId&status` | billing | `status` is `paid`, `part_paid`, `unpaid` or `all`. Each invoice includes `totalMinor`, `paidMinor` and `balanceMinor`. |
+| GET | `/invoices?termId&classId&studentId&status&allTerms` | billing | `status` is `paid`, `part_paid`, `unpaid` or `all`. Each invoice includes `totalMinor`, `paidMinor` and `balanceMinor`. |
 | GET | `/invoices/:id` | billing | with `lines` and `payments` |
 | POST | `/invoices` | billing | `{ studentId, termId?, dueOn?, notes?, lines: [{ description, amountMinor, feeItemId? }] }` |
 | POST | `/invoices/generate` | billing | `{ termId?, classId?, dueOn? }` bills every active student from the fee items. Students already billed for the term are skipped. Returns `{ created }`. |

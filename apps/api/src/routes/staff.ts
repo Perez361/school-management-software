@@ -2,7 +2,7 @@ import type { Database } from '@sms/db'
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod'
 import { z } from 'zod'
 import { notFound } from '../lib/errors.js'
-import { idParams, mustExist, optionalText, softDelete } from '../lib/queries.js'
+import { idParams, mustExist, optionalText, softDelete, optionalEmail } from '../lib/queries.js'
 import { nextNumber, pad } from '../lib/school-setup.js'
 import { revokeAllSessions } from './auth.js'
 
@@ -10,7 +10,7 @@ const staffBody = z.object({
   name: z.string().trim().min(2).max(200),
   jobTitle: z.string().trim().min(1).max(100),
   phone: optionalText(40),
-  email: z.email().nullish(),
+  email: optionalEmail,
   subject: optionalText(100),
   classId: z.uuid().nullish(),
   /** Leave out to get the next number automatically (STF-0001, STF-0002 …). */

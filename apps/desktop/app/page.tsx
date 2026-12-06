@@ -46,18 +46,16 @@ function GridLines() {
   );
 }
 
-const DEMO_ENABLED = process.env.NEXT_PUBLIC_DEMO_MODE === 'true'
-
 export default function WelcomePage() {
   const router = useRouter();
-  const { enterDemo } = useAuth();
+  const { user, loading } = useAuth();
   const [mounted, setMounted] = useState(false);
   useEffect(() => { setMounted(true); }, []);
 
-  function handleDemo() {
-    enterDemo();
-    router.push("/dashboard");
-  }
+  // Already signed in (session resumed on startup): go straight in.
+  useEffect(() => {
+    if (!loading && user) router.replace("/dashboard");
+  }, [loading, user, router]);
 
   return (
     <>
@@ -204,10 +202,10 @@ export default function WelcomePage() {
             <div style={{ textAlign: "center", animation: mounted ? "fade-up 0.8s ease 0.5s both" : "none" }}>
               <p style={{ color: "rgba(204,182,105,0.6)", fontSize: 11, letterSpacing: 4, textTransform: "uppercase", margin: "0 0 8px" }}>Welcome to</p>
               <h2 style={{ color: "#e2c97e", fontSize: "clamp(16px,3vw,22px)", fontWeight: 700, margin: 0, lineHeight: 1.2, textShadow: "0 2px 20px rgba(201,168,76,0.3)" }}>
-                Ambassadors<br />Christian School
+                School<br />Management System
               </h2>
               <div style={{ width: 40, height: 1.5, background: "rgba(201,168,76,0.5)", margin: "14px auto 0" }} />
-              <p style={{ color: "rgba(255,255,255,0.7)", fontSize: 11, letterSpacing: 2, textTransform: "uppercase", marginTop: 10 }}>Est. 2016</p>
+              <p style={{ color: "rgba(255,255,255,0.7)", fontSize: 11, letterSpacing: 2, textTransform: "uppercase", marginTop: 10 }}>For Ghanaian schools</p>
             </div>
           </div>
 
@@ -278,37 +276,35 @@ export default function WelcomePage() {
                 </svg>
               </button>
 
-              {/* Demo — only visible when NEXT_PUBLIC_DEMO_MODE=true */}
-              {DEMO_ENABLED && (
-                <button
-                  onClick={handleDemo}
-                  style={{
-                    width: "100%", padding: "12px 20px",
-                    background: "transparent",
-                    color: "#a07840",
-                    border: "1.5px dashed rgba(201,168,76,0.4)",
-                    borderRadius: 12,
-                    fontSize: "clamp(12px,2vw,14px)", fontWeight: 600, cursor: "pointer",
-                    display: "flex", alignItems: "center", justifyContent: "center", gap: 8,
-                    fontFamily: "system-ui, sans-serif",
-                    transition: "all 0.2s ease",
-                    letterSpacing: "0.01em",
-                  }}
-                  onMouseEnter={e => {
-                    (e.currentTarget as HTMLButtonElement).style.background = "rgba(201,168,76,0.06)";
-                    (e.currentTarget as HTMLButtonElement).style.borderColor = "rgba(201,168,76,0.7)";
-                  }}
-                  onMouseLeave={e => {
-                    (e.currentTarget as HTMLButtonElement).style.background = "transparent";
-                    (e.currentTarget as HTMLButtonElement).style.borderColor = "rgba(201,168,76,0.4)";
-                  }}
-                >
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
-                    <circle cx="12" cy="12" r="10" /><path d="M12 8v4l3 3" />
-                  </svg>
-                  Preview Demo — no login required
-                </button>
-              )}
+              {/* New school */}
+              <button
+                onClick={() => router.push("/setup")}
+                style={{
+                  width: "100%", padding: "12px 20px",
+                  background: "transparent",
+                  color: "#a07840",
+                  border: "1.5px dashed rgba(201,168,76,0.4)",
+                  borderRadius: 12,
+                  fontSize: "clamp(12px,2vw,14px)", fontWeight: 600, cursor: "pointer",
+                  display: "flex", alignItems: "center", justifyContent: "center", gap: 8,
+                  fontFamily: "system-ui, sans-serif",
+                  transition: "all 0.2s ease",
+                  letterSpacing: "0.01em",
+                }}
+                onMouseEnter={e => {
+                  (e.currentTarget as HTMLButtonElement).style.background = "rgba(201,168,76,0.06)";
+                  (e.currentTarget as HTMLButtonElement).style.borderColor = "rgba(201,168,76,0.7)";
+                }}
+                onMouseLeave={e => {
+                  (e.currentTarget as HTMLButtonElement).style.background = "transparent";
+                  (e.currentTarget as HTMLButtonElement).style.borderColor = "rgba(201,168,76,0.4)";
+                }}
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+                  <path d="M12 5v14M5 12h14" />
+                </svg>
+                Set up a new school
+              </button>
             </div>
 
             {/* Motto */}
@@ -316,7 +312,7 @@ export default function WelcomePage() {
               <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
                 <div style={{ width: 6, height: 6, borderRadius: "50%", background: "#B52424", flexShrink: 0, animation: "pulse-ring 2s ease-out infinite" }} />
                 <p style={{ color: "#B08080", fontSize: 12, fontFamily: "system-ui,sans-serif", margin: 0, fontStyle: "italic" }}>
-                  "Education in the Fear of God"
+                  Your school's records, safely online and on every computer.
                 </p>
               </div>
             </div>

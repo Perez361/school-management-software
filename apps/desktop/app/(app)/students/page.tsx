@@ -5,6 +5,7 @@ import { useSearchParams } from 'next/navigation'
 import { Plus, Search, UserCircle, Trash2 } from 'lucide-react'
 import { api, Student, Class } from '@/lib/api'
 import { toTitleCase } from '@/lib/utils'
+import { titleCase } from '@/lib/format'
 import { useAuth } from '@/lib/auth-context'
 import { useLiveData } from '@/lib/live-data'
 import Pagination from '@/components/Pagination'
@@ -21,14 +22,14 @@ export default function StudentsPage() {
   const [query, setQuery]             = useState(searchParams.get('q') ?? '')
   const [classFilter, setClassFilter] = useState(searchParams.get('class') ?? '')
   const [page, setPage]               = useState(1)
-  const [deleting, setDeleting]       = useState<number | null>(null)
-  const [confirmId, setConfirmId]     = useState<number | null>(null)
+  const [deleting, setDeleting]       = useState<string | null>(null)
+  const [confirmId, setConfirmId]     = useState<string | null>(null)
 
   const load = useCallback(async () => {
     setLoading(true)
     try {
       await Promise.allSettled([
-        api.getStudents({ q: query || undefined, classId: classFilter ? parseInt(classFilter) : undefined }).then(setStudents),
+        api.getStudents({ q: query || undefined, classId: classFilter || undefined }).then(setStudents),
         api.getClasses().then(setClasses),
       ])
     } finally { setLoading(false) }
@@ -36,7 +37,7 @@ export default function StudentsPage() {
 
   useEffect(() => { load() }, [load])
 
-  async function handleDelete(id: number) {
+  async function handleDelete(id: string) {
     setDeleting(id)
     try {
       await api.deleteStudent(id)
@@ -136,10 +137,10 @@ export default function StudentsPage() {
                         <span style={{ fontFamily: 'system-ui', fontSize: 13, fontWeight: 600, color: 'var(--navy)', whiteSpace: 'nowrap' }}>{toTitleCase(s.name)}</span>
                       </div>
                     </td>
-                    <td style={{ padding: '12px 14px' }}><span className="mono-tag">{s.studentId}</span></td>
-                    <td style={{ padding: '12px 14px' }}><span className="badge badge-blue">{s.class?.name}</span></td>
-                    <td style={{ padding: '12px 14px', fontSize: 13, color: 'var(--text-secondary)' }}>{s.gender}</td>
-                    <td style={{ padding: '12px 14px', fontSize: 13, color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>{s.parent ? toTitleCase(s.parent.name) : <span style={{ color: 'var(--text-muted)' }}>—</span>}</td>
+                    <td style={{ padding: '12px 14px' }}><span className="mono-tag">{s.studentNo}</span></td>
+                    <td style={{ padding: '12px 14px' }}><span className="badge badge-blue">{s.className}</span></td>
+                    <td style={{ padding: '12px 14px', fontSize: 13, color: 'var(--text-secondary)' }}>{titleCase(s.gender)}</td>
+                    <td style={{ padding: '12px 14px', fontSize: 13, color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>{s.parentName ? toTitleCase(s.parentName) : <span style={{ color: 'var(--text-muted)' }}>—</span>}</td>
                     <td style={{ padding: '12px 14px' }}>
                       <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
                         <Link href={`/students/detail?id=${s.id}`} className="action-link">View</Link>

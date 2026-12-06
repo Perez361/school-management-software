@@ -7,7 +7,7 @@ import { sql } from 'kysely'
 import { z } from 'zod'
 import { badRequest, conflict, notFound } from '../lib/errors.js'
 import { hashPassword, MIN_PASSWORD_LENGTH } from '../lib/passwords.js'
-import { idParams } from '../lib/queries.js'
+import { idParams, optionalEmail } from '../lib/queries.js'
 import { revokeAllSessions } from './auth.js'
 
 const role = z.enum(['school_admin', 'teacher', 'accountant'])
@@ -40,7 +40,7 @@ export const userRoutes: FastifyPluginAsyncZod<{ db: Database }> = async (app, {
     schema: {
       body: z.object({
         name: z.string().trim().min(2).max(200),
-        email: z.email().nullish(),
+        email: optionalEmail,
         role,
         password,
         /** Link to a staff record so they can sign in with school code + staff ID. */
@@ -73,7 +73,7 @@ export const userRoutes: FastifyPluginAsyncZod<{ db: Database }> = async (app, {
       params: idParams,
       body: z.object({
         name: z.string().trim().min(2).max(200).optional(),
-        email: z.email().nullish(),
+        email: optionalEmail,
         role: role.optional(),
         status: z.enum(['active', 'disabled']).optional(),
       }),
@@ -116,6 +116,32 @@ export const userRoutes: FastifyPluginAsyncZod<{ db: Database }> = async (app, {
       await request.audit(tx, { action: 'user.delete', entity: 'users', entityId: id })
     })
     await revokeAllSessions(db, id)
+    return reply.status(204).send()
+  })
+
+  // ── Computers (desktop installs) that have signed in for this school ────
+
+  app.get('/devices', { config: { access: 'users' } }, async (request) =>
+    request.withSchool((tx) =>
+      tx.selectFrom('devices as d')
+        .leftJoin('users as u', 'u.id', 'd.activatedBy')
+        .select(['d.id', 'd.name', 'd.platform', 'd.appVersion', 'd.lastSeenAt', 'd.revokedAt', 'd.createdAt',
+          'u.name as activatedByName'])
+        .where('d.deletedAt', 'is', null)
+        .orderBy('d.lastSeenAt', 'desc').execute()))
+
+  // Removing a computer signs out everyone on it and stops it signing in again.
+  app.post('/devices/:id/revoke', { config: { access: 'users' }, schema: { params: idParams } }, async (request, reply) => {
+    await request.withSchool(async (tx) => {
+      const device = await tx.updateTable('devices').set({ revokedAt: new Date() })
+        .where('id', '=', request.params.id).where('revokedAt', 'is', null).where('deletedAt', 'is', null)
+        .returning('id').executeTakeFirst()
+      if (!device) throw notFound('Computer')
+      await request.audit(tx, { action: 'device.revoke', entity: 'devices', entityId: device.id })
+    })
+    await db.withBypass((tx) =>
+      tx.updateTable('refreshTokens').set({ revokedAt: new Date() })
+        .where('deviceId', '=', request.params.id).where('revokedAt', 'is', null).execute())
     return reply.status(204).send()
   })
 

@@ -1,7 +1,7 @@
 'use client'
 import { useState, useEffect } from 'react'
 import { GraduationCap, ArrowRight, RotateCcw, CheckCircle, AlertCircle, Users, ChevronDown } from 'lucide-react'
-import { api, Student, Class, ResultRow } from '@/lib/api'
+import { api, Student, Class, Result } from '@/lib/api'
 import { GHANA_CLASSES } from '@/lib/school-data'
 import RoleGuard from '@/components/RoleGuard'
 
@@ -29,8 +29,8 @@ export default function PromotionPage() {
   const [classes, setClasses] = useState<Class[]>([])
   const [classId, setClassId] = useState('')
   const [students, setStudents] = useState<Student[]>([])
-  const [avgScores, setAvgScores] = useState<Record<number, number>>({})
-  const [decisions, setDecisions] = useState<Record<number, Decision>>({})
+  const [avgScores, setAvgScores] = useState<Record<string, number>>({})
+  const [decisions, setDecisions] = useState<Record<string, Decision>>({})
   const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
   const [result, setResult] = useState<{ promoted: number; repeated: number; graduated: number } | null>(null)
@@ -45,37 +45,30 @@ export default function PromotionPage() {
     if (!classId) { setStudents([]); setDecisions({}); setAvgScores({}); setResult(null); setConfirmed(false); return }
     setLoading(true)
     Promise.all([
-      api.getStudents({ classId: parseInt(classId) }),
-      api.getResults({ classId: parseInt(classId) }),
+      api.getStudents({ classId }),
+      // The current term's results (at year-end, Term 3).
+      api.getResults({ classId }),
     ]).then(([data, results]) => {
       setStudents(data)
-      const init: Record<number, Decision> = {}
+      const init: Record<string, Decision> = {}
       data.forEach(s => { init[s.id] = 'promote' })
       setDecisions(init)
-      // Compute per-student average from the most recent term's results
-      const byStudent: Record<number, ResultRow[]> = {}
+      const byStudent: Record<string, Result[]> = {}
       for (const r of results) {
         if (!byStudent[r.studentId]) byStudent[r.studentId] = []
         byStudent[r.studentId].push(r)
       }
-      const avgs: Record<number, number> = {}
+      const avgs: Record<string, number> = {}
       for (const [sid, rows] of Object.entries(byStudent)) {
-        // Use the most recent year+term set
-        const termKeys = [...new Set(rows.map(r => `${r.year}|${r.term}`))].sort().reverse()
-        const latestKey = termKeys[0]
-        if (latestKey) {
-          const [ly, lt] = latestKey.split('|')
-          const latest = rows.filter(r => r.year === ly && r.term === lt)
-          avgs[Number(sid)] = latest.reduce((s, r) => s + r.total, 0) / latest.length
-        }
+        avgs[sid] = rows.reduce((s, r) => s + r.total, 0) / rows.length
       }
       setAvgScores(avgs)
       setResult(null)
       setConfirmed(false)
-    }).finally(() => setLoading(false))
+    }).catch(() => {}).finally(() => setLoading(false))
   }, [classId])
 
-  const selectedClass = classes.find(c => c.id === parseInt(classId))
+  const selectedClass = classes.find(c => c.id === classId)
   const nextClass = selectedClass ? nextClassName(selectedClass.name) : null
   const nextClassObj = nextClass ? classes.find(c => c.name === nextClass) : null
   const isJHS3 = selectedClass?.name === 'JHS 3'
@@ -98,15 +91,15 @@ export default function PromotionPage() {
     try {
       const repeatIds = students.filter(s => decisions[s.id] === 'repeat').map(s => s.id)
       const res = await api.promoteClass({
-        classId: parseInt(classId),
+        classId,
         nextClassId: isJHS3 ? null : (nextClassObj?.id ?? null),
         repeatStudentIds: repeatIds,
       })
       setResult(res)
       // Reload student list — promoted/graduated students will disappear
-      const updated = await api.getStudents({ classId: parseInt(classId) })
+      const updated = await api.getStudents({ classId })
       setStudents(updated)
-      const init: Record<number, Decision> = {}
+      const init: Record<string, Decision> = {}
       updated.forEach(s => { init[s.id] = 'promote' })
       setDecisions(init)
       setConfirmed(false)
@@ -158,7 +151,7 @@ export default function PromotionPage() {
               <option value="">Select class…</option>
               {classes.map(c => (
                 <option key={c.id} value={c.id}>
-                  {c.name} ({c.student_count ?? 0} active students)
+                  {c.name} ({c.studentCount ?? 0} active students)
                 </option>
               ))}
             </select>
@@ -237,7 +230,7 @@ export default function PromotionPage() {
                         <div key={s.id} style={{ display: 'grid', gridTemplateColumns: '36px 1fr 80px 70px 180px', gap: 8, padding: '10px 20px', alignItems: 'center', borderBottom: i < students.length - 1 ? '1px solid var(--border-soft)' : 'none', background: i % 2 === 0 ? 'transparent' : 'rgba(201,168,76,0.015)' }}>
                           <div style={{ fontFamily: 'system-ui', fontSize: 12, color: 'var(--text-muted)' }}>{i + 1}</div>
                           <div style={{ fontFamily: 'system-ui', fontSize: 13, fontWeight: 600, color: 'var(--navy)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{s.name}</div>
-                          <div style={{ fontFamily: 'monospace', fontSize: 11, color: 'var(--text-muted)', background: 'var(--surface-2)', padding: '2px 6px', borderRadius: 5 }}>{s.studentId}</div>
+                          <div style={{ fontFamily: 'monospace', fontSize: 11, color: 'var(--text-muted)', background: 'var(--surface-2)', padding: '2px 6px', borderRadius: 5 }}>{s.studentNo}</div>
                           <div style={{ fontFamily: 'system-ui', fontSize: 12, fontWeight: 700, color: avgColor }}>{avg != null ? `${avg.toFixed(1)}%` : '—'}</div>
                           <div style={{ display: 'flex', gap: 6 }}>
                             <button

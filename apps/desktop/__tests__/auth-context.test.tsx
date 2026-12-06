@@ -1,191 +1,183 @@
 // @vitest-environment jsdom
+// Sign-in state: sessions come from the API; the refresh token is kept in
+// secure storage (localStorage in a browser) and resumed on startup.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { renderHook, act } from '@testing-library/react'
+import { renderHook, act, waitFor } from '@testing-library/react'
 import React from 'react'
 
-// Mock the api module before importing auth-context
-vi.mock('../lib/api', () => ({
-  api: {
-    login: vi.fn(),
-  },
-  clearAuthToken: vi.fn(),
-  setAuthToken: vi.fn(),
-}))
-
-import { AuthProvider, useAuth } from '../lib/auth-context'
-import { api, clearAuthToken } from '../lib/api'
-
-const STORAGE_KEY = 'sms_user'
-const DEMO_KEY    = 'sms_demo'
-
-function wrapper({ children }: { children: React.ReactNode }) {
-  return React.createElement(AuthProvider, null, children)
+const SESSION = {
+  accessToken: 'access-1',
+  accessTokenExpiresIn: 900,
+  refreshToken: 'refresh-1',
+  user: { id: 'u1', name: 'Ama Admin', email: 'ama@school.test', role: 'school_admin', appRole: 'admin', features: ['dashboard', 'users'] },
+  school: { id: 's1', code: 'ACS', name: 'Ambassadors Christian School', status: 'trial' },
 }
 
-describe('useAuth – initial state', () => {
-  beforeEach(() => { localStorage.clear() })
+function json(status: number, body?: unknown) {
+  return Promise.resolve(new Response(body === undefined ? null : JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } }))
+}
 
-  it('starts with user null and loading false after mount', async () => {
-    const { result } = renderHook(() => useAuth(), { wrapper })
-    // After the effect runs, loading should be false
-    await act(async () => {})
+type FetchCall = { url: string; method: string; body: Record<string, unknown> | undefined; auth: string | undefined }
+let calls: FetchCall[] = []
+let respond: (call: FetchCall) => Promise<Response>
+
+beforeEach(() => {
+  vi.resetModules()
+  localStorage.clear()
+  calls = []
+  respond = () => json(404)
+  vi.stubGlobal('fetch', (url: string, init: RequestInit = {}) => {
+    const call: FetchCall = {
+      url: String(url),
+      method: init.method ?? 'GET',
+      body: init.body ? JSON.parse(String(init.body)) : undefined,
+      auth: (init.headers as Record<string, string> | undefined)?.Authorization,
+    }
+    calls.push(call)
+    return respond(call)
+  })
+})
+afterEach(() => vi.unstubAllGlobals())
+
+async function renderAuth() {
+  const { AuthProvider, useAuth } = await import('../lib/auth-context')
+  const wrapper = ({ children }: { children: React.ReactNode }) => <AuthProvider>{children}</AuthProvider>
+  const hook = renderHook(() => useAuth(), { wrapper })
+  await waitFor(() => expect(hook.result.current.loading).toBe(false))
+  return hook
+}
+
+describe('starting up', () => {
+  it('is signed out when no session is stored', async () => {
+    const { result } = await renderAuth()
     expect(result.current.user).toBeNull()
-    expect(result.current.loading).toBe(false)
+    expect(calls).toEqual([])
   })
 
-  it('restores user from localStorage on mount', async () => {
-    const saved = { id: 1, username: 'admin', email: 'a@b.com', role: 'admin', name: 'Admin' }
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(saved))
-    const { result } = renderHook(() => useAuth(), { wrapper })
-    await act(async () => {})
-    expect(result.current.user?.username).toBe('admin')
-    expect(result.current.loading).toBe(false)
+  it('resumes a stored session and keeps the rotated refresh token', async () => {
+    localStorage.setItem('sms_refresh_token', 'refresh-0')
+    respond = (c) => c.url.endsWith('/v1/auth/refresh') ? json(200, SESSION) : json(404)
+    const { result } = await renderAuth()
+    expect(calls[0].body).toEqual({ refreshToken: 'refresh-0' })
+    expect(result.current.user?.name).toBe('Ama Admin')
+    expect(result.current.school?.code).toBe('ACS')
+    expect(localStorage.getItem('sms_refresh_token')).toBe('refresh-1')
   })
 
-  it('handles corrupted localStorage gracefully (no crash)', async () => {
-    localStorage.setItem(STORAGE_KEY, 'not-valid-json{{')
-    const { result } = renderHook(() => useAuth(), { wrapper })
-    await act(async () => {})
+  it('forgets a stored session the server no longer accepts', async () => {
+    localStorage.setItem('sms_refresh_token', 'revoked')
+    respond = () => json(401, { error: { code: 'unauthorized', message: 'Session expired' } })
+    const { result } = await renderAuth()
     expect(result.current.user).toBeNull()
-    expect(result.current.loading).toBe(false)
-  })
-
-  it('starts as non-demo by default', async () => {
-    const { result } = renderHook(() => useAuth(), { wrapper })
-    await act(async () => {})
-    expect(result.current.isDemo).toBe(false)
+    expect(localStorage.getItem('sms_refresh_token')).toBeNull()
   })
 })
 
-describe('useAuth – login()', () => {
-  beforeEach(() => { localStorage.clear(); vi.clearAllMocks() })
-
-  it('sets user on successful login', async () => {
-    const mockUser = { id: 1, username: 'kofi', email: 'k@school.gh', role: 'teacher', name: 'Kofi' }
-    vi.mocked(api.login).mockResolvedValue(mockUser)
-
-    const { result } = renderHook(() => useAuth(), { wrapper })
-    await act(async () => {})
-
-    await act(async () => {
-      await result.current.login('k@school.gh', 'pass123')
-    })
-
-    expect(result.current.user).toEqual(mockUser)
-    expect(result.current.isDemo).toBe(false)
+describe('signing in', () => {
+  it('signs an admin in by email, sending this computer’s id', async () => {
+    respond = () => json(200, SESSION)
+    const { result } = await renderAuth()
+    await act(() => result.current.loginWithEmail('ama@school.test', 'secret-pass'))
+    expect(calls[0].url).toMatch(/\/v1\/auth\/login$/)
+    expect(calls[0].body).toMatchObject({ email: 'ama@school.test', password: 'secret-pass', device: { id: expect.any(String), platform: 'web' } })
+    expect(result.current.user?.role).toBe('school_admin')
+    expect(localStorage.getItem('sms_refresh_token')).toBe('refresh-1')
   })
 
-  it('persists user to localStorage after login', async () => {
-    const mockUser = { id: 2, username: 'ama', email: 'a@school.gh', role: 'admin', name: 'Ama' }
-    vi.mocked(api.login).mockResolvedValue(mockUser)
-
-    const { result } = renderHook(() => useAuth(), { wrapper })
-    await act(async () => {})
-    await act(async () => { await result.current.login('a@school.gh', 'pass') })
-
-    const stored = JSON.parse(localStorage.getItem(STORAGE_KEY)!)
-    expect(stored.username).toBe('ama')
+  it('signs staff in with school code and staff ID', async () => {
+    respond = () => json(200, { ...SESSION, user: { ...SESSION.user, role: 'teacher', appRole: 'teacher' } })
+    const { result } = await renderAuth()
+    await act(() => result.current.loginWithStaffId('ACS', 'STF-0001', 'secret-pass'))
+    expect(calls[0].body).toMatchObject({ schoolCode: 'ACS', staffNo: 'STF-0001', password: 'secret-pass' })
+    expect(result.current.user?.role).toBe('teacher')
   })
 
-  it('removes demo key from localStorage after login', async () => {
-    localStorage.setItem(DEMO_KEY, '1')
-    const mockUser = { id: 1, username: 'admin', email: 'a@b.com', role: 'admin', name: 'Admin' }
-    vi.mocked(api.login).mockResolvedValue(mockUser)
-
-    const { result } = renderHook(() => useAuth(), { wrapper })
-    await act(async () => {})
-    await act(async () => { await result.current.login('a@b.com', 'pass') })
-
-    expect(localStorage.getItem(DEMO_KEY)).toBeNull()
-  })
-
-  it('propagates API errors to the caller', async () => {
-    vi.mocked(api.login).mockRejectedValue(new Error('Invalid credentials'))
-
-    const { result } = renderHook(() => useAuth(), { wrapper })
-    await act(async () => {})
-
-    await expect(
-      act(async () => { await result.current.login('bad@email.com', 'wrong') })
-    ).rejects.toThrow('Invalid credentials')
+  it('passes the server’s error message to the screen', async () => {
+    respond = () => json(401, { error: { code: 'unauthorized', message: 'Incorrect sign-in details' } })
+    const { result } = await renderAuth()
+    await expect(act(() => result.current.loginWithEmail('x@school.test', 'wrong'))).rejects.toThrow('Incorrect sign-in details')
     expect(result.current.user).toBeNull()
+  })
+
+  it('reports a clear message when the server cannot be reached', async () => {
+    respond = () => Promise.reject(new TypeError('Failed to fetch'))
+    const { result } = await renderAuth()
+    await expect(act(() => result.current.loginWithEmail('x@school.test', 'pw'))).rejects.toThrow(/Cannot reach the server/)
   })
 })
 
-describe('useAuth – logout()', () => {
-  beforeEach(() => { localStorage.clear(); vi.clearAllMocks() })
-
-  it('clears user and isDemo on logout', async () => {
-    const mockUser = { id: 1, username: 'admin', email: 'a@b.com', role: 'admin', name: 'Admin' }
-    vi.mocked(api.login).mockResolvedValue(mockUser)
-
-    const { result } = renderHook(() => useAuth(), { wrapper })
-    await act(async () => {})
-    await act(async () => { await result.current.login('a@b.com', 'pass') })
-    act(() => { result.current.logout() })
-
+describe('signing out', () => {
+  it('tells the server and forgets the session', async () => {
+    respond = (c) => c.url.endsWith('/logout') ? json(204) : json(200, SESSION)
+    const { result } = await renderAuth()
+    await act(() => result.current.loginWithEmail('ama@school.test', 'secret-pass'))
+    await act(() => result.current.logout())
+    expect(calls.at(-1)).toMatchObject({ method: 'POST', body: { refreshToken: 'refresh-1' } })
+    expect(calls.at(-1)?.url).toMatch(/\/v1\/auth\/logout$/)
     expect(result.current.user).toBeNull()
-    expect(result.current.isDemo).toBe(false)
-  })
-
-  it('removes both localStorage keys on logout', async () => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ id: 1 }))
-    localStorage.setItem(DEMO_KEY, '1')
-
-    const { result } = renderHook(() => useAuth(), { wrapper })
-    await act(async () => {})
-    act(() => { result.current.logout() })
-
-    expect(localStorage.getItem(STORAGE_KEY)).toBeNull()
-    expect(localStorage.getItem(DEMO_KEY)).toBeNull()
-  })
-
-  it('calls clearAuthToken on logout', async () => {
-    const { result } = renderHook(() => useAuth(), { wrapper })
-    await act(async () => {})
-    act(() => { result.current.logout() })
-    expect(clearAuthToken).toHaveBeenCalled()
+    expect(localStorage.getItem('sms_refresh_token')).toBeNull()
   })
 })
 
-describe('useAuth – can()', () => {
-  beforeEach(() => { localStorage.clear(); vi.clearAllMocks() })
-
-  it('returns false for every feature when no user is logged in', async () => {
-    const { result } = renderHook(() => useAuth(), { wrapper })
-    await act(async () => {})
-    expect(result.current.can('dashboard')).toBe(false)
-    expect(result.current.can('students')).toBe(false)
-    expect(result.current.can('billing')).toBe(false)
+describe('expired access tokens', () => {
+  it('renews the session once and retries the request', async () => {
+    let studentsCalls = 0
+    respond = (c) => {
+      if (c.url.endsWith('/auth/login')) return json(200, SESSION)
+      if (c.url.endsWith('/auth/refresh')) return json(200, { ...SESSION, accessToken: 'access-2', refreshToken: 'refresh-2' })
+      if (c.url.includes('/students')) {
+        studentsCalls++
+        return c.auth === 'Bearer access-2' ? json(200, []) : json(401, { error: { code: 'unauthorized', message: 'Sign in required' } })
+      }
+      return json(404)
+    }
+    const { result } = await renderAuth()
+    await act(() => result.current.loginWithEmail('ama@school.test', 'secret-pass'))
+    const { api } = await import('../lib/api')
+    await expect(api.getStudents()).resolves.toEqual([])
+    expect(studentsCalls).toBe(2)
+    expect(localStorage.getItem('sms_refresh_token')).toBe('refresh-2')
   })
 
-  it('admin can access all features', async () => {
-    const stored = { id: 1, username: 'a', email: 'a@b.com', role: 'admin', name: 'A' }
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(stored))
-    const { result } = renderHook(() => useAuth(), { wrapper })
-    await act(async () => {})
-    expect(result.current.can('dashboard')).toBe(true)
-    expect(result.current.can('users')).toBe(true)
-    expect(result.current.can('promotion')).toBe(true)
-    expect(result.current.can('billing')).toBe(true)
+  it('signs out when the session cannot be renewed', async () => {
+    respond = (c) => {
+      if (c.url.endsWith('/auth/login')) return json(200, SESSION)
+      return json(401, { error: { code: 'unauthorized', message: 'Session expired' } })
+    }
+    const { result } = await renderAuth()
+    await act(() => result.current.loginWithEmail('ama@school.test', 'secret-pass'))
+    const { api } = await import('../lib/api')
+    let failed = false
+    // Screens catch request errors; a throw escaping act() would drop the state update.
+    await act(async () => { await api.getStudents().catch(() => { failed = true }) })
+    expect(failed).toBe(true)
+    await waitFor(() => expect(result.current.user).toBeNull())
+  })
+})
+
+describe('permissions', () => {
+  async function signedInAs(role: string) {
+    respond = () => json(200, { ...SESSION, user: { ...SESSION.user, role } })
+    const hook = await renderAuth()
+    await act(() => hook.result.current.loginWithEmail('x@school.test', 'secret-pass'))
+    return hook.result.current
+  }
+
+  it('lets school admins use every feature', async () => {
+    const auth = await signedInAs('school_admin')
+    for (const f of ['dashboard', 'students:write', 'billing', 'users', 'settings', 'promotion'] as const) expect(auth.can(f)).toBe(true)
   })
 
-  it('teacher cannot access billing or users', async () => {
-    const stored = { id: 2, username: 't', email: 't@b.com', role: 'teacher', name: 'T' }
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(stored))
-    const { result } = renderHook(() => useAuth(), { wrapper })
-    await act(async () => {})
-    expect(result.current.can('billing')).toBe(false)
-    expect(result.current.can('users')).toBe(false)
-    expect(result.current.can('results')).toBe(true)
+  it('keeps teachers out of fees and user management', async () => {
+    const auth = await signedInAs('teacher')
+    expect(auth.can('results')).toBe(true)
+    expect(auth.can('billing')).toBe(false)
+    expect(auth.can('users')).toBe(false)
   })
 
-  it('accountant can access billing but not exam-records', async () => {
-    const stored = { id: 3, username: 'ac', email: 'ac@b.com', role: 'accountant', name: 'Ac' }
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(stored))
-    const { result } = renderHook(() => useAuth(), { wrapper })
-    await act(async () => {})
-    expect(result.current.can('billing')).toBe(true)
-    expect(result.current.can('exam-records')).toBe(false)
+  it('keeps accountants out of scores', async () => {
+    const auth = await signedInAs('accountant')
+    expect(auth.can('billing')).toBe(true)
+    expect(auth.can('exam-records')).toBe(false)
   })
 })

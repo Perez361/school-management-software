@@ -187,6 +187,24 @@ describe.skipIf(!hasDatabase)('school workflow', () => {
     expect((await api.get('/students?status=graduated')).body).toHaveLength(3)
   })
 
+  it('returns a student’s results and invoices across all terms', async () => {
+    const results = await api.get(`/results?studentId=${students.Abena}&allTerms=true`)
+    expect(results.status).toBe(200)
+    expect(results.body[0]).toMatchObject({ subjectName: 'Mathematics', termName: expect.stringMatching(/^Term /), academicYearName: expect.stringMatching(/^\d{4}\/\d{4}$/) })
+    const invoices = await api.get(`/invoices?studentId=${students.Abena}&allTerms=true`)
+    expect(invoices.body).toHaveLength(1)
+    // Without a student, "all terms" would be the whole school's history: refused.
+    expect((await api.get('/results?allTerms=true')).status).toBe(400)
+  })
+
+  it('accepts embedded photos and blank emails, and refuses script links', async () => {
+    const ok = await api.post('/parents', { name: 'Photo Parent', phone: '+233200000009', email: '', photoUrl: 'data:image/png;base64,iVBORw0KGgo=' })
+    expect(ok.status).toBe(201)
+    expect(ok.body.email).toBeNull()
+    const bad = await api.post('/parents', { name: 'Bad Parent', phone: '+233200000010', photoUrl: 'javascript:alert(1)' })
+    expect(bad.status).toBe(400)
+  })
+
   it('records changes in the audit log', async () => {
     const rows = await ctx.db.withSchool(school.id, (tx) =>
       tx.selectFrom('auditLog').select('action').execute())

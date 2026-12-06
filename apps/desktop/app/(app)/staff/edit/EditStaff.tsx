@@ -33,7 +33,7 @@ export default function EditStaff() {
   const router = useRouter()
   const searchParams = useSearchParams()
   const id = searchParams.get('id') ?? ''
-  const staffId = parseInt(id)
+  const staffId = id
 
   const { register, handleSubmit, watch, reset, formState: { errors } } = useForm<StaffForm>({ defaultValues: { role: 'Teacher' } })
   const [classes, setClasses] = useState<Class[]>([])
@@ -49,11 +49,11 @@ export default function EditStaff() {
       if (found) {
         reset({
           name: found.name,
-          role: found.role,
+          role: found.jobTitle,
           phone: found.phone ?? '',
           email: found.email ?? '',
           subject: found.subject ?? '',
-          classId: found.classId ? String(found.classId) : '',
+          classId: found.classId ?? '',
         })
       }
     }).finally(() => setFetchLoading(false))
@@ -64,11 +64,11 @@ export default function EditStaff() {
     try {
       await api.updateStaff(staffId, {
         name: toTitleCase(data.name),
-        role: data.role,
-        phone: data.phone || undefined,
-        email: data.email || undefined,
-        subject: data.subject || undefined,
-        classId: data.classId ? parseInt(data.classId) : undefined,
+        jobTitle: data.role,
+        phone: data.phone || null,
+        email: data.email || null,
+        subject: data.subject || null,
+        classId: data.classId || null,
       })
       router.push('/staff')
     } catch (e: any) {

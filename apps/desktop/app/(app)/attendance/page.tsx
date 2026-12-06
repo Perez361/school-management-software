@@ -2,9 +2,11 @@
 import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import { CalendarCheck, Save, CheckCircle2, XCircle, Clock, MinusCircle, BarChart2 } from 'lucide-react'
-import { api, Class, Student } from '@/lib/api'
+import { api, Class, AttendanceRow, ClassAttendanceRow } from '@/lib/api'
 import { useAuth } from '@/lib/auth-context'
 import { useLiveData } from '@/lib/live-data'
+import { TermSelect, useSelectedTerm } from '@/lib/terms'
+import { today } from '@/lib/format'
 
 type Status = 'present' | 'absent' | 'late' | 'excused'
 type Tab = 'daily' | 'summary'
@@ -27,11 +29,10 @@ export default function AttendancePage() {
   const [tab, setTab]             = useState<Tab>('daily')
   const [classes, setClasses]     = useState<Class[]>([])
   const [classId, setClassId]     = useState('')
-  const [date, setDate]           = useState(new Date().toISOString().split('T')[0])
-  const [term, setTerm]           = useState('')
-  const [year, setYear]           = useState('')
-  const [students, setStudents]   = useState<Student[]>([])
-  const [statuses, setStatuses]   = useState<Record<number, Status>>({})
+  const [date, setDate]           = useState(today())
+  const [termId, setTermId]       = useSelectedTerm()
+  const [students, setStudents]   = useState<AttendanceRow[]>([])
+  const [statuses, setStatuses]   = useState<Record<string, Status>>({})
   const [loading, setLoading]     = useState(false)
   const [saving, setSaving]       = useState(false)
   const [saved, setSaved]         = useState(false)
@@ -39,49 +40,35 @@ export default function AttendancePage() {
 
   // Summary tab state
   const [sumClassId, setSumClassId] = useState('')
-  const [sumTerm, setSumTerm]       = useState('')
-  const [sumYear, setSumYear]       = useState('')
-  const [summaryRows, setSummaryRows] = useState<{ studentId: number; studentName: string; studentCode: string; totalDays: number; present: number; absent: number; late: number; excused: number }[]>([])
+  const [sumTermId, setSumTermId]   = useSelectedTerm()
+  const [summaryRows, setSummaryRows] = useState<ClassAttendanceRow[]>([])
   const [sumLoading, setSumLoading] = useState(false)
 
-  // Load settings for default term/year
-  useEffect(() => {
-    Promise.all([api.getClasses(), api.getSettings()]).then(([cls, settings]) => {
-      setClasses(cls)
-      if (settings) {
-        setTerm(settings.currentTerm); setYear(settings.currentYear)
-        setSumTerm(settings.currentTerm); setSumYear(settings.currentYear)
-      }
-    })
-  }, [])
+  useEffect(() => { api.getClasses().then(setClasses).catch(() => {}) }, [])
 
   // Load students + existing attendance when class/date changes
   useEffect(() => {
     if (!classId || !date) return
     setLoading(true)
-    Promise.all([
-      api.getStudents({ classId: parseInt(classId) }),
-      api.getAttendance({ classId: parseInt(classId), date }),
-    ]).then(([studs, existing]) => {
-      setStudents(studs)
-      const map: Record<number, Status> = {}
-      studs.forEach(s => { map[s.id] = 'present' })
-      existing.forEach(e => { map[e.studentId] = e.status as Status })
+    // The register lists the class's active students, with today's status where taken.
+    api.getAttendance(classId, date).then((rows) => {
+      setStudents(rows)
+      const map: Record<string, Status> = {}
+      rows.forEach(r => { map[r.studentId] = r.status ?? 'present' })
       setStatuses(map)
     }).catch(() => {})
     .finally(() => setLoading(false))
   }, [classId, date])
 
   async function handleSave() {
-    if (!classId || !date || !term || !year) { setError('Please fill in all fields.'); return }
+    if (!classId || !date || !termId) { setError('Please fill in all fields.'); return }
     setSaving(true); setError(''); setSaved(false)
     try {
-      await api.recordAttendance({
-        classId: parseInt(classId),
+      await api.saveAttendance({
+        classId,
         date,
-        term,
-        year,
-        records: Object.entries(statuses).map(([studentId, status]) => ({ studentId: parseInt(studentId), status })),
+        termId,
+        records: Object.entries(statuses).map(([studentId, status]) => ({ studentId, status })),
       })
       setSaved(true)
       bump()
@@ -95,13 +82,13 @@ export default function AttendancePage() {
 
   // Load class attendance summary
   useEffect(() => {
-    if (!sumClassId || !sumTerm || !sumYear) return
+    if (!sumClassId || !sumTermId) return
     setSumLoading(true)
-    api.getClassAttendanceSummary({ classId: parseInt(sumClassId), term: sumTerm, year: sumYear })
+    api.getClassAttendanceSummary(sumClassId, sumTermId)
       .then(setSummaryRows)
       .catch(() => {})
       .finally(() => setSumLoading(false))
-  }, [sumClassId, sumTerm, sumYear])
+  }, [sumClassId, sumTermId])
 
   const dailySummary = Object.values(statuses).reduce((acc, s) => { acc[s] = (acc[s] || 0) + 1; return acc }, {} as Record<string, number>)
 
@@ -151,14 +138,7 @@ export default function AttendancePage() {
             </div>
             <div>
               <label style={{ display: 'block', fontFamily: 'system-ui', fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 5 }}>Term</label>
-              <select value={term} onChange={e => setTerm(e.target.value)} style={{ ...inp, width: '100%', cursor: 'pointer' }}>
-                <option value="">Select term</option>
-                {['Term 1','Term 2','Term 3'].map(t => <option key={t} value={t}>{t}</option>)}
-              </select>
-            </div>
-            <div>
-              <label style={{ display: 'block', fontFamily: 'system-ui', fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 5 }}>Year</label>
-              <input value={year} onChange={e => setYear(e.target.value)} placeholder="e.g. 2024/2025" style={{ ...inp, width: '100%' }} />
+              <TermSelect value={termId} onChange={setTermId} style={{ ...inp, width: '100%', cursor: 'pointer' }} />
             </div>
           </div>
         </div>}
@@ -177,14 +157,7 @@ export default function AttendancePage() {
                 </div>
                 <div>
                   <label style={{ display: 'block', fontFamily: 'system-ui', fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 5 }}>Term</label>
-                  <select value={sumTerm} onChange={e => setSumTerm(e.target.value)} style={{ ...inp, width: '100%', cursor: 'pointer' }}>
-                    <option value="">Select term</option>
-                    {['Term 1','Term 2','Term 3'].map(t => <option key={t} value={t}>{t}</option>)}
-                  </select>
-                </div>
-                <div>
-                  <label style={{ display: 'block', fontFamily: 'system-ui', fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 5 }}>Year</label>
-                  <input value={sumYear} onChange={e => setSumYear(e.target.value)} placeholder="e.g. 2024/2025" style={{ ...inp, width: '100%' }} />
+                  <TermSelect value={sumTermId} onChange={setSumTermId} style={{ ...inp, width: '100%', cursor: 'pointer' }} />
                 </div>
               </div>
             </div>
@@ -203,7 +176,7 @@ export default function AttendancePage() {
               </div>
             )}
 
-            {!sumLoading && sumClassId && sumTerm && sumYear && summaryRows.length === 0 && (
+            {!sumLoading && sumClassId && sumTermId && summaryRows.length === 0 && (
               <div style={{ textAlign: 'center', padding: 40, fontFamily: 'system-ui', fontSize: 13, color: 'var(--text-muted)' }}>No attendance records found for this selection.</div>
             )}
 
@@ -224,7 +197,7 @@ export default function AttendancePage() {
                       return (
                         <div key={r.studentId} style={{ display: 'grid', gridTemplateColumns: '1fr 90px 80px 70px 70px 70px 70px 70px', gap: 0, padding: '12px 20px', borderBottom: i < summaryRows.length - 1 ? '1px solid var(--border-soft)' : 'none', alignItems: 'center' }}>
                           <div style={{ fontFamily: 'system-ui', fontSize: 13, fontWeight: 600, color: 'var(--navy)' }}>{r.studentName}</div>
-                          <div style={{ fontFamily: 'system-ui', fontSize: 12, color: 'var(--text-muted)' }}>{r.studentCode}</div>
+                          <div style={{ fontFamily: 'system-ui', fontSize: 12, color: 'var(--text-muted)' }}>{r.studentNo}</div>
                           <div style={{ fontFamily: 'system-ui', fontSize: 13, color: 'var(--text-primary)' }}>{r.totalDays}</div>
                           <div style={{ fontFamily: 'system-ui', fontSize: 13, color: '#15803d', fontWeight: 600 }}>{r.present}</div>
                           <div style={{ fontFamily: 'system-ui', fontSize: 13, color: '#b91c1c', fontWeight: 600 }}>{r.absent}</div>
@@ -296,29 +269,29 @@ export default function AttendancePage() {
             <div style={{ padding: '10px 20px', borderBottom: '1px solid var(--border-soft)', background: 'var(--gold-pale)', display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
               <span style={{ fontFamily: 'system-ui', fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)' }}>Mark all:</span>
               {STATUS_OPTIONS.map(s => (
-                <button key={s.value} onClick={() => setStatuses(prev => { const next = { ...prev }; students.forEach(st => { next[st.id] = s.value }); return next })} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '4px 11px', borderRadius: 7, border: `1px solid ${s.color}`, background: 'transparent', color: s.color, fontFamily: 'system-ui', fontSize: 11, fontWeight: 600, cursor: 'pointer' }}>
+                <button key={s.value} onClick={() => setStatuses(prev => { const next = { ...prev }; students.forEach(st => { next[st.studentId] = s.value }); return next })} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '4px 11px', borderRadius: 7, border: `1px solid ${s.color}`, background: 'transparent', color: s.color, fontFamily: 'system-ui', fontSize: 11, fontWeight: 600, cursor: 'pointer' }}>
                   {s.icon} {s.label}
                 </button>
               ))}
             </div>
 
             {students.map((s, i) => {
-              const current = statuses[s.id] ?? 'present'
+              const current = statuses[s.studentId] ?? 'present'
               const opt = STATUS_OPTIONS.find(o => o.value === current)!
               return (
-                <div key={s.id} style={{ padding: '12px 20px', borderBottom: i < students.length - 1 ? '1px solid var(--border-soft)' : 'none', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+                <div key={s.studentId} style={{ padding: '12px 20px', borderBottom: i < students.length - 1 ? '1px solid var(--border-soft)' : 'none', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                     <div style={{ width: 32, height: 32, borderRadius: '50%', background: opt.bg, display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: 'system-ui', fontSize: 10, fontWeight: 700, color: opt.color, flexShrink: 0 }}>
-                      {s.name.split(' ').map(n => n[0]).join('').slice(0, 2)}
+                      {s.studentName.split(' ').map(n => n[0]).join('').slice(0, 2)}
                     </div>
                     <div>
-                      <div style={{ fontFamily: 'system-ui', fontSize: 13, fontWeight: 600, color: 'var(--navy)' }}>{s.name}</div>
-                      <div style={{ fontFamily: 'system-ui', fontSize: 11, color: 'var(--text-muted)' }}>{s.studentId}</div>
+                      <div style={{ fontFamily: 'system-ui', fontSize: 13, fontWeight: 600, color: 'var(--navy)' }}>{s.studentName}</div>
+                      <div style={{ fontFamily: 'system-ui', fontSize: 11, color: 'var(--text-muted)' }}>{s.studentNo}</div>
                     </div>
                   </div>
                   <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                     {STATUS_OPTIONS.map(o => (
-                      <button key={o.value} onClick={() => setStatuses(prev => ({ ...prev, [s.id]: o.value }))}
+                      <button key={o.value} onClick={() => setStatuses(prev => ({ ...prev, [s.studentId]: o.value }))}
                         style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '5px 12px', borderRadius: 8, border: `1.5px solid ${current === o.value ? o.color : 'var(--border)'}`, background: current === o.value ? o.bg : 'transparent', color: current === o.value ? o.color : 'var(--text-muted)', fontFamily: 'system-ui', fontSize: 12, fontWeight: current === o.value ? 700 : 400, cursor: 'pointer', transition: 'all 0.1s' }}>
                         {o.icon} {o.label}
                       </button>

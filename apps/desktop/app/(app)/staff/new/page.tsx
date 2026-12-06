@@ -27,11 +27,11 @@ export default function NewStaffPage() {
     setLoading(true); setError('')
     try {
       await api.createStaff({
-        name: toTitleCase(data.name), role: data.role,
+        name: toTitleCase(data.name), jobTitle: data.role,
         phone: data.phone || undefined,
         email: data.email || undefined,
         subject: data.subject || undefined,
-        classId: data.classId ? parseInt(data.classId) : undefined,
+        classId: data.classId || undefined,
       })
       router.push('/staff')
     } catch (e: any) { setError(e.message || String(e)) } finally { setLoading(false) }

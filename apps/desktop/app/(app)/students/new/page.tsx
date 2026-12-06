@@ -41,7 +41,7 @@ export default function NewStudentPage() {
   async function onSubmit(data: StudentForm) {
     setLoading(true); setError('')
     try {
-      await api.createStudent({ name: toTitleCase(data.name), gender: data.gender, dob: data.dob, classId: parseInt(data.classId), parentId: data.parentId ? parseInt(data.parentId) : undefined, phone: data.phone || undefined, address: data.address || undefined, photo: photo || undefined })
+      await api.createStudent({ name: toTitleCase(data.name), gender: data.gender.toLowerCase() as 'male' | 'female', dateOfBirth: data.dob, classId: data.classId, parentId: data.parentId || undefined, phone: data.phone || undefined, address: data.address || undefined, photoUrl: photo || undefined })
       router.push('/students')
     } catch (e: any) { setError(e.message || String(e)) }
     finally { setLoading(false) }

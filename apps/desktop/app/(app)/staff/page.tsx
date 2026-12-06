@@ -28,14 +28,14 @@ export default function StaffPage() {
   const [loading, setLoading]   = useState(true)
   const [query, setQuery]       = useState('')
   const [page, setPage]         = useState(1)
-  const [deleting, setDeleting] = useState<number | null>(null)
-  const [confirmId, setConfirmId] = useState<number | null>(null)
+  const [deleting, setDeleting] = useState<string | null>(null)
+  const [confirmId, setConfirmId] = useState<string | null>(null)
 
   useEffect(() => {
     api.getStaff().then(setStaff).finally(() => setLoading(false))
   }, [version])
 
-  async function handleDelete(id: number) {
+  async function handleDelete(id: string) {
     setDeleting(id)
     try {
       await api.deleteStaff(id)
@@ -48,12 +48,12 @@ export default function StaffPage() {
   }
 
   const roleCounts = staff.reduce((acc, s) => {
-    acc[s.role] = (acc[s.role] || 0) + 1
+    acc[s.jobTitle] = (acc[s.jobTitle] || 0) + 1
     return acc
   }, {} as Record<string, number>)
 
   const filtered = query.trim()
-    ? staff.filter(s => s.name.toLowerCase().includes(query.toLowerCase()) || s.role.toLowerCase().includes(query.toLowerCase()) || (s.subject ?? '').toLowerCase().includes(query.toLowerCase()))
+    ? staff.filter(s => s.name.toLowerCase().includes(query.toLowerCase()) || s.jobTitle.toLowerCase().includes(query.toLowerCase()) || (s.subject ?? '').toLowerCase().includes(query.toLowerCase()))
     : staff
   const totalPages = Math.ceil(filtered.length / PAGE_SIZE)
   const paged = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
@@ -122,7 +122,7 @@ export default function StaffPage() {
                     </tr>
                   ))
                 ) : paged.map((s, i) => {
-                  const m = roleMeta[s.role] || { color: '#555', bg: '#f5f5f5', dot: '#888' }
+                  const m = roleMeta[s.jobTitle] || { color: '#555', bg: '#f5f5f5', dot: '#888' }
                   return (
                     <tr key={s.id} style={{ borderBottom: i < paged.length - 1 ? '1px solid var(--border-soft)' : 'none' }}>
                       <td style={{ padding: '13px 18px' }}>
@@ -133,11 +133,11 @@ export default function StaffPage() {
                           <span style={{ fontFamily: 'system-ui', fontSize: 13, fontWeight: 600, color: 'var(--navy)' }}>{toTitleCase(s.name)}</span>
                         </div>
                       </td>
-                      <td style={{ padding: '13px 18px' }}><span className="mono-tag">{s.staffId}</span></td>
-                      <td style={{ padding: '13px 18px' }}><span style={{ background: m.bg, color: m.color, fontSize: 11, fontWeight: 600, padding: '3px 10px', borderRadius: 20, display: 'inline-flex', alignItems: 'center', gap: 5 }}><span style={{ width: 5, height: 5, borderRadius: '50%', background: m.dot }} />{s.role}</span></td>
+                      <td style={{ padding: '13px 18px' }}><span className="mono-tag">{s.staffNo}</span></td>
+                      <td style={{ padding: '13px 18px' }}><span style={{ background: m.bg, color: m.color, fontSize: 11, fontWeight: 600, padding: '3px 10px', borderRadius: 20, display: 'inline-flex', alignItems: 'center', gap: 5 }}><span style={{ width: 5, height: 5, borderRadius: '50%', background: m.dot }} />{s.jobTitle}</span></td>
                       <td style={{ padding: '13px 18px', fontSize: 13, color: 'var(--text-secondary)' }}>{s.subject || <span style={{ color: 'var(--text-muted)' }}>—</span>}</td>
                       <td style={{ padding: '13px 18px' }}>
-                        {s.class ? <span className="badge badge-green">{s.class.name}</span>
+                        {s.className ? <span className="badge badge-green">{s.className}</span>
                           : <span style={{ color: 'var(--text-muted)', fontSize: 12, fontStyle: 'italic' }}>Not assigned</span>}
                       </td>
                       <td style={{ padding: '13px 18px', fontSize: 13, color: 'var(--text-secondary)' }}>{s.phone || <span style={{ color: 'var(--text-muted)' }}>—</span>}</td>

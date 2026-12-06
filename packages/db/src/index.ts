@@ -77,12 +77,12 @@ export function createDb({ connectionString, max = 10 }: CreateDbOptions): Datab
 
   // SET LOCAL lasts only until the transaction ends, so nothing leaks to the
   // next user of the pooled connection (safe with Neon's transaction pooler).
+  // All settings go in one statement: one round trip instead of one each.
   function run<T>(settings: Record<string, string>, fn: (tx: Tx) => Promise<T>): Promise<T> {
+    const calls = [['role', APP_ROLE], ...Object.entries(settings)]
+      .map(([name, value]) => sql`set_config(${name}, ${value}, true)`)
     return kysely.transaction().execute(async (tx) => {
-      await sql`select set_config('role', ${APP_ROLE}, true)`.execute(tx)
-      for (const [name, value] of Object.entries(settings)) {
-        await sql`select set_config(${name}, ${value}, true)`.execute(tx)
-      }
+      await sql`select ${sql.join(calls)}`.execute(tx)
       return fn(tx)
     })
   }

@@ -2,14 +2,14 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod'
 import { sql } from 'kysely'
 import { z } from 'zod'
 import { notFound } from '../lib/errors.js'
-import { idParams, optionalText, softDelete } from '../lib/queries.js'
+import { idParams, imageUrl, optionalText, softDelete, optionalEmail } from '../lib/queries.js'
 
 const parentBody = z.object({
   name: z.string().trim().min(2).max(200),
   phone: z.string().trim().min(5).max(40),
-  email: z.email().nullish(),
+  email: optionalEmail,
   address: optionalText(),
-  photoUrl: z.url().nullish(),
+  photoUrl: imageUrl.nullish(),
 })
 
 export const parentRoutes: FastifyPluginAsyncZod = async (app) => {

@@ -1,9 +1,10 @@
 'use client'
 import { useState, useEffect, useCallback } from 'react'
 import { CheckCircle, ClipboardList, Users, Plus, Trash2, ChevronDown, ChevronUp } from 'lucide-react'
-import { api, Student, Subject, Class, CAScoreEntry } from '@/lib/api'
+import { api, Student, Subject, Class, CAEntry as CAScoreEntry } from '@/lib/api'
 import { toTitleCase } from '@/lib/utils'
 import { useLiveData } from '@/lib/live-data'
+import { TermSelect, useSelectedTerm } from '@/lib/terms'
 
 const labelStyle: React.CSSProperties = {
   display: 'block', fontFamily: 'system-ui', fontSize: 11, fontWeight: 600,
@@ -58,14 +59,13 @@ export default function CAScoresPage() {
   const [students,     setStudents]    = useState<Student[]>([])
   const [classId,      setClassId]     = useState('')
   const [subjectId,    setSubjectId]   = useState('')
-  const [term,         setTerm]        = useState('Term 1')
-  const [year,         setYear]        = useState('')
+  const [termId,       setTermId]      = useSelectedTerm()
   const [tab,          setTab]         = useState<'entry' | 'summary'>('entry')
 
   // Batch entry state
   const [assessType,   setAssessType]  = useState('classExercise')
   const [maxScore,     setMaxScore]    = useState('100')
-  const [batchScores,  setBatchScores] = useState<Record<number, string>>({})
+  const [batchScores,  setBatchScores] = useState<Record<string, string>>({})
   const [saving,       setSaving]      = useState(false)
   const [saved,        setSaved]       = useState(false)
   const [batchError,   setBatchError]  = useState('')
@@ -73,40 +73,32 @@ export default function CAScoresPage() {
   // Summary state
   const [entries,      setEntries]     = useState<CAScoreEntry[]>([])
   const [loadingSum,   setLoadingSum]  = useState(false)
-  const [expanded,     setExpanded]    = useState<Record<number, boolean>>({})
-  const [deleting,     setDeleting]    = useState<number | null>(null)
+  const [expanded,     setExpanded]    = useState<Record<string, boolean>>({})
+  const [deleting,     setDeleting]    = useState<string | null>(null)
 
   useEffect(() => {
-    Promise.all([api.getClasses(), api.getSubjects(), api.getSettings()]).then(([c, s, settings]) => {
+    Promise.all([api.getClasses(), api.getSubjects()]).then(([c, s]) => {
       setClasses(c); setSubjects(s)
-      if (settings) {
-        setTerm(settings.currentTerm)
-        setYear(settings.currentYear)
-      }
-    })
+    }).catch(() => {})
   }, [version])
 
   useEffect(() => {
     if (!classId) { setStudents([]); setBatchScores({}); return }
-    api.getStudents({ classId: parseInt(classId) }).then(data => {
+    api.getStudents({ classId }).then(data => {
       setStudents(data)
-      const init: Record<number, string> = {}
+      const init: Record<string, string> = {}
       data.forEach(s => { init[s.id] = '' })
       setBatchScores(init)
     })
   }, [classId])
 
   const loadEntries = useCallback(() => {
-    if (!classId || !subjectId) { setEntries([]); return }
+    if (!classId || !subjectId || !termId) { setEntries([]); return }
     setLoadingSum(true)
-    api.getCAEntries({
-      classId: parseInt(classId),
-      subjectId: parseInt(subjectId),
-      term, year,
-    }).then(data => {
+    api.getCAEntries({ classId, subjectId, termId }).then(data => {
       setEntries(data)
     }).finally(() => setLoadingSum(false))
-  }, [classId, subjectId, term, year, version])
+  }, [classId, subjectId, termId, version])
 
   useEffect(() => {
     if (tab === 'summary') loadEntries()
@@ -127,15 +119,15 @@ export default function CAScoresPage() {
     if (negative.length > 0) { setBatchError('Scores cannot be negative.'); return }
     setSaving(true); setSaved(false); setBatchError('')
     try {
-      await api.batchAddCAEntries({
-        subjectId: parseInt(subjectId),
-        term, year,
+      await api.addCAEntries({
+        subjectId,
+        termId: termId || undefined,
         assessmentType: assessType,
         maxScore: mx,
-        entries: filled.map(([sid, v]) => ({ studentId: parseInt(sid), score: parseFloat(v) })),
+        entries: filled.map(([sid, v]) => ({ studentId: sid, score: parseFloat(v) })),
       })
       setSaved(true)
-      setBatchScores(prev => { const r = { ...prev }; Object.keys(r).forEach(k => { r[+k] = '' }); return r })
+      setBatchScores(prev => { const r = { ...prev }; Object.keys(r).forEach(k => { r[k] = '' }); return r })
       bump()
       setTimeout(() => setSaved(false), 3000)
     } catch (e: any) {
@@ -145,7 +137,7 @@ export default function CAScoresPage() {
     }
   }
 
-  async function deleteEntry(id: number) {
+  async function deleteEntry(id: string) {
     setDeleting(id)
     try {
       await api.deleteCAEntry(id)
@@ -156,7 +148,7 @@ export default function CAScoresPage() {
   }
 
   // Group entries by studentId for summary
-  const byStudent: Record<number, CAScoreEntry[]> = {}
+  const byStudent: Record<string, CAScoreEntry[]> = {}
   entries.forEach(e => {
     if (!byStudent[e.studentId]) byStudent[e.studentId] = []
     byStudent[e.studentId].push(e)
@@ -209,13 +201,7 @@ export default function CAScoresPage() {
             </div>
             <div>
               <label style={labelStyle}>Term</label>
-              <select style={selectStyle} value={term} onChange={e => setTerm(e.target.value)}>
-                <option>Term 1</option><option>Term 2</option><option>Term 3</option>
-              </select>
-            </div>
-            <div>
-              <label style={labelStyle}>Year</label>
-              <input style={inputStyle} value={year} onChange={e => setYear(e.target.value)} placeholder="e.g. 2024/2025" />
+              <TermSelect value={termId} onChange={setTermId} style={selectStyle} />
             </div>
           </div>
         </div>
@@ -299,7 +285,7 @@ export default function CAScoresPage() {
                     <div key={s.id} style={{ display: 'grid', gridTemplateColumns: '36px 1fr 120px 120px', gap: 8, padding: '9px 20px', alignItems: 'center', borderBottom: i < students.length - 1 ? '1px solid var(--border-soft)' : 'none', background: i % 2 === 0 ? 'transparent' : 'rgba(201,168,76,0.015)' }}>
                       <div style={{ fontFamily: 'system-ui', fontSize: 12, color: 'var(--text-muted)' }}>{i + 1}</div>
                       <div style={{ fontFamily: 'system-ui', fontSize: 13, fontWeight: 600, color: 'var(--navy)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{toTitleCase(s.name)}</div>
-                      <div style={{ fontFamily: 'monospace', fontSize: 11, color: 'var(--text-muted)', background: 'var(--surface-2)', padding: '2px 8px', borderRadius: 5 }}>{s.studentId}</div>
+                      <div style={{ fontFamily: 'monospace', fontSize: 11, color: 'var(--text-muted)', background: 'var(--surface-2)', padding: '2px 8px', borderRadius: 5 }}>{s.studentNo}</div>
                       {(() => {
                         const val = batchScores[s.id] ?? ''
                         const mx = parseFloat(maxScore)
@@ -374,7 +360,7 @@ export default function CAScoresPage() {
                         <div style={{ display: 'grid', gridTemplateColumns: '36px 1fr 120px 80px 80px 28px', gap: 8, padding: '10px 20px', alignItems: 'center', background: i % 2 === 0 ? 'transparent' : 'rgba(201,168,76,0.015)' }}>
                           <div style={{ fontFamily: 'system-ui', fontSize: 12, color: 'var(--text-muted)' }}>{i + 1}</div>
                           <div style={{ fontFamily: 'system-ui', fontSize: 13, fontWeight: 600, color: 'var(--navy)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{toTitleCase(s.name)}</div>
-                          <div style={{ fontFamily: 'monospace', fontSize: 11, color: 'var(--text-muted)', background: 'var(--surface-2)', padding: '2px 8px', borderRadius: 5 }}>{s.studentId}</div>
+                          <div style={{ fontFamily: 'monospace', fontSize: 11, color: 'var(--text-muted)', background: 'var(--surface-2)', padding: '2px 8px', borderRadius: 5 }}>{s.studentNo}</div>
                           <div style={{ fontFamily: 'system-ui', fontSize: 12, color: 'var(--text-secondary)' }}>
                             {studentEntries.length > 0 ? `${studentEntries.length} entries` : <span style={{ color: 'var(--border)' }}>—</span>}
                           </div>
@@ -444,7 +430,7 @@ export default function CAScoresPage() {
           <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 14, padding: '48px 20px', textAlign: 'center' }}>
             <Users size={22} color="var(--navy)" style={{ display: 'block', margin: '0 auto 12px' }} />
             <div style={{ fontFamily: 'system-ui', fontSize: 14, fontWeight: 500, color: 'var(--navy)', marginBottom: 4 }}>Select a class and subject to begin</div>
-            <div style={{ fontFamily: 'system-ui', fontSize: 12, color: 'var(--text-muted)' }}>CA scores are per class, subject, term, and year</div>
+            <div style={{ fontFamily: 'system-ui', fontSize: 12, color: 'var(--text-muted)' }}>CA scores are per class, subject and term</div>
           </div>
         )}
       </div>

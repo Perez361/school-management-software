@@ -1,61 +1,82 @@
 'use client'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useForm } from 'react-hook-form'
-import { Save, CheckCircle, Building2, Calendar, School, Cloud, RefreshCw } from 'lucide-react'
-import { api, SchoolSettings, SyncStatus } from '@/lib/api'
+import { Save, CheckCircle, Building2, Calendar, School as SchoolIcon, Monitor, Plus } from 'lucide-react'
+import { api, School, Device } from '@/lib/api'
+import { useTerms } from '@/lib/terms'
+import { formatAmount, formatDate, toMinor } from '@/lib/format'
 import RoleGuard from '@/components/RoleGuard'
 
 interface SettingsFormData {
-  schoolName: string; motto?: string; address?: string
-  phone?: string; email?: string; currentTerm: string; currentYear: string
-  nextTermName?: string; nextTermFee?: string
+  name: string; motto?: string; address?: string
+  phone?: string; email?: string
+  reportNextTermName?: string; reportNextTermFee?: string
 }
 
 const labelStyle: React.CSSProperties = { display: 'block', fontFamily: 'system-ui', fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 6, letterSpacing: '0.01em' }
 const inputStyle: React.CSSProperties = { width: '100%', padding: '9px 13px', background: 'var(--surface-2)', border: '1.5px solid var(--border)', borderRadius: 8, fontFamily: 'system-ui', fontSize: 13, color: 'var(--text-primary)', outline: 'none', transition: 'border-color 0.15s, box-shadow 0.15s', boxSizing: 'border-box' }
+const sectionStyle: React.CSSProperties = { background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 14, overflow: 'hidden', marginBottom: 16 }
+const sectionHeaderStyle: React.CSSProperties = { display: 'flex', alignItems: 'center', gap: 12, padding: '16px 22px', borderBottom: '1px solid var(--border-soft)', background: 'var(--gold-pale)' }
+const sectionBodyStyle: React.CSSProperties = { padding: '22px', display: 'flex', flexDirection: 'column', gap: 16 }
+const smallButton: React.CSSProperties = { padding: '5px 12px', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--surface-2)', color: 'var(--navy)', fontFamily: 'system-ui', fontSize: 12, fontWeight: 600, cursor: 'pointer' }
 
-function SettingsForm({ settings }: { settings: SchoolSettings | null }) {
+function SectionHeader({ icon, title, subtitle }: { icon: React.ReactNode; title: string; subtitle: string }) {
+  return (
+    <div style={sectionHeaderStyle}>
+      <div style={{ width: 32, height: 32, borderRadius: 8, background: 'rgba(201,168,76,0.1)', border: '1px solid rgba(201,168,76,0.2)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{icon}</div>
+      <div>
+        <div style={{ fontFamily: 'Georgia, serif', fontSize: 14, fontWeight: 700, color: 'var(--navy)' }}>{title}</div>
+        <div style={{ fontFamily: 'system-ui', fontSize: 11, color: 'var(--text-muted)' }}>{subtitle}</div>
+      </div>
+    </div>
+  )
+}
+
+function SettingsForm({ school, onSaved }: { school: School; onSaved: (s: School) => void }) {
   const { register, handleSubmit } = useForm<SettingsFormData>({
-    defaultValues: settings ? {
-      schoolName: settings.schoolName, motto: settings.motto ?? '', address: settings.address ?? '',
-      phone: settings.phone ?? '', email: settings.email ?? '',
-      currentTerm: settings.currentTerm, currentYear: settings.currentYear,
-      nextTermName: settings.nextTermName ?? '', nextTermFee: settings.nextTermFee != null ? String(settings.nextTermFee) : '',
-    } : { schoolName: '', currentTerm: 'Term 1', currentYear: '' }
+    defaultValues: {
+      name: school.name, motto: school.motto ?? '', address: school.address ?? '',
+      phone: school.phone ?? '', email: school.email ?? '',
+      reportNextTermName: school.reportNextTermName ?? '',
+      reportNextTermFee: school.reportNextTermFeeMinor ? formatAmount(school.reportNextTermFeeMinor).replace(/,/g, '') : '',
+    },
   })
   const [saved, setSaved] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
 
   async function onSubmit(data: SettingsFormData) {
-    setSaving(true); setError('')
+    setError('')
+    const fee = data.reportNextTermFee ? toMinor(data.reportNextTermFee) : 0
+    if (fee === null) { setError('Enter the next-term fee as an amount, e.g. 350.00'); return }
+    setSaving(true)
     try {
-      await api.upsertSettings({
-        schoolName: data.schoolName, motto: data.motto, address: data.address,
-        phone: data.phone, email: data.email, currentTerm: data.currentTerm, currentYear: data.currentYear,
-        nextTermName: data.nextTermName || null,
-        nextTermFee: data.nextTermFee ? parseFloat(data.nextTermFee) : null,
+      const updated = await api.updateSchool({
+        name: data.name, motto: data.motto || null, address: data.address || null,
+        phone: data.phone || null, email: data.email || null,
+        reportNextTermName: data.reportNextTermName || null,
+        reportNextTermFeeMinor: fee,
       })
+      onSaved({ ...school, ...updated })
       setSaved(true); setTimeout(() => setSaved(false), 3000)
-    } catch (e: any) { setError(e.message || String(e)) }
+    } catch (e: unknown) { setError(e instanceof Error ? e.message : String(e)) }
     finally { setSaving(false) }
   }
-
-  const sectionStyle: React.CSSProperties = { background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 14, overflow: 'hidden', marginBottom: 16 }
-  const sectionHeaderStyle: React.CSSProperties = { display: 'flex', alignItems: 'center', gap: 12, padding: '16px 22px', borderBottom: '1px solid var(--border-soft)', background: 'var(--gold-pale)' }
-  const sectionBodyStyle: React.CSSProperties = { padding: '22px', display: 'flex', flexDirection: 'column', gap: 16 }
 
   return (
     <form onSubmit={handleSubmit(onSubmit)}>
       {error && <div style={{ marginBottom: 16, padding: '12px 16px', borderRadius: 10, background: '#fef2f2', border: '1px solid #fecaca', fontFamily: 'system-ui', fontSize: 13, color: '#b91c1c' }}>{error}</div>}
 
       <div style={sectionStyle}>
-        <div style={sectionHeaderStyle}>
-          <div style={{ width: 32, height: 32, borderRadius: 8, background: 'rgba(139,26,26,0.08)', border: '1px solid rgba(139,26,26,0.15)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Building2 size={15} color="var(--gold)" /></div>
-          <div><div style={{ fontFamily: 'Georgia, serif', fontSize: 14, fontWeight: 700, color: 'var(--navy)' }}>School Information</div><div style={{ fontFamily: 'system-ui', fontSize: 11, color: 'var(--text-muted)' }}>Displayed on all generated documents and reports</div></div>
-        </div>
+        <SectionHeader icon={<Building2 size={15} color="var(--gold)" />} title="School Information" subtitle="Displayed on all generated documents and reports" />
         <div style={sectionBodyStyle}>
-          <div><label style={labelStyle}>School Name *</label><input {...register('schoolName', { required: true })} style={inputStyle} placeholder="e.g. Accra Academy School" /></div>
+          <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: 14 }}>
+            <div><label style={labelStyle}>School Name *</label><input {...register('name', { required: true })} style={inputStyle} placeholder="e.g. Accra Academy School" /></div>
+            <div>
+              <label style={labelStyle}>School Code</label>
+              <input value={school.code} readOnly style={{ ...inputStyle, color: 'var(--text-muted)', cursor: 'default' }} title="Staff type this code to sign in. It cannot be changed." />
+            </div>
+          </div>
           <div><label style={labelStyle}>School Motto</label><input {...register('motto')} style={inputStyle} placeholder="e.g. Knowledge is Power" /></div>
           <div><label style={labelStyle}>Address</label><input {...register('address')} style={inputStyle} placeholder="P.O. Box 1234, Accra, Ghana" /></div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(140px,1fr))', gap: 14 }}>
@@ -66,36 +87,11 @@ function SettingsForm({ settings }: { settings: SchoolSettings | null }) {
       </div>
 
       <div style={sectionStyle}>
-        <div style={sectionHeaderStyle}>
-          <div style={{ width: 32, height: 32, borderRadius: 8, background: 'rgba(201,168,76,0.1)', border: '1px solid rgba(201,168,76,0.2)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Calendar size={15} color="var(--gold)" /></div>
-          <div><div style={{ fontFamily: 'Georgia, serif', fontSize: 14, fontWeight: 700, color: 'var(--navy)' }}>Academic Period</div><div style={{ fontFamily: 'system-ui', fontSize: 11, color: 'var(--text-muted)' }}>Sets the active term and year — used as default across CA, attendance, and reports</div></div>
-        </div>
-        <div style={{ ...sectionBodyStyle, flexDirection: 'row', flexWrap: 'wrap' } as React.CSSProperties}>
-          <div style={{ flex: 1, minWidth: 140 }}>
-            <label style={labelStyle}>Current Term</label>
-            <select {...register('currentTerm')} style={{ ...inputStyle, cursor: 'pointer' } as React.CSSProperties}>
-              <option value="Term 1">Term 1</option><option value="Term 2">Term 2</option><option value="Term 3">Term 3</option>
-            </select>
-          </div>
-          <div style={{ flex: 1, minWidth: 140 }}>
-            <label style={labelStyle}>Academic Year</label>
-            <input {...register('currentYear')} style={inputStyle} placeholder="e.g. 2024/2025" />
-          </div>
-        </div>
-      </div>
-
-      <div style={sectionStyle}>
-        <div style={sectionHeaderStyle}>
-          <div style={{ width: 32, height: 32, borderRadius: 8, background: 'rgba(201,168,76,0.1)', border: '1px solid rgba(201,168,76,0.2)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Calendar size={15} color="var(--gold)" /></div>
-          <div>
-            <div style={{ fontFamily: 'Georgia, serif', fontSize: 14, fontWeight: 700, color: 'var(--navy)' }}>Next Term Fees</div>
-            <div style={{ fontFamily: 'system-ui', fontSize: 11, color: 'var(--text-muted)' }}>Set by admin or bursar at end of term — prints on the terminal report card</div>
-          </div>
-        </div>
+        <SectionHeader icon={<Calendar size={15} color="var(--gold)" />} title="Next Term Fees" subtitle="Set by admin or bursar at end of term — prints on the terminal report card" />
         <div style={{ ...sectionBodyStyle, flexDirection: 'row', flexWrap: 'wrap' } as React.CSSProperties}>
           <div style={{ flex: 1, minWidth: 160 }}>
             <label style={labelStyle}>Next Term Name</label>
-            <select {...register('nextTermName')} style={{ ...inputStyle, cursor: 'pointer' } as React.CSSProperties}>
+            <select {...register('reportNextTermName')} style={{ ...inputStyle, cursor: 'pointer' } as React.CSSProperties}>
               <option value="">Not set</option>
               <option value="Term 1">Term 1</option>
               <option value="Term 2">Term 2</option>
@@ -104,7 +100,7 @@ function SettingsForm({ settings }: { settings: SchoolSettings | null }) {
           </div>
           <div style={{ flex: 1, minWidth: 160 }}>
             <label style={labelStyle}>Fees Amount (GHS)</label>
-            <input {...register('nextTermFee')} type="number" min="0" step="0.01" style={inputStyle} placeholder="e.g. 350.00" />
+            <input {...register('reportNextTermFee')} inputMode="decimal" style={inputStyle} placeholder="e.g. 350.00" />
           </div>
         </div>
         <div style={{ padding: '0 22px 16px', fontFamily: 'system-ui', fontSize: 11, color: 'var(--text-muted)' }}>
@@ -122,94 +118,108 @@ function SettingsForm({ settings }: { settings: SchoolSettings | null }) {
   )
 }
 
-function SyncConfigSection() {
-  const [url, setUrl] = useState('')
-  const [anonKey, setAnonKey] = useState('')
-  const [enabled, setEnabled] = useState(false)
-  const [status, setStatus] = useState<SyncStatus | null>(null)
-  const [saved, setSaved] = useState(false)
-  const [syncing, setSyncing] = useState(false)
+// The academic calendar: which term is current, and adding the next year.
+function CalendarSection() {
+  const { years, reload } = useTerms()
+  const [busy, setBusy] = useState('')
+  const [newYear, setNewYear] = useState('')
+  const [error, setError] = useState('')
 
-  useEffect(() => {
-    api.getSyncStatus().then(s => {
-      setStatus(s)
-      setEnabled(s.enabled)
-    }).catch(() => {})
-  }, [])
-
-  async function handleSave() {
-    await api.saveSyncConfig(url, anonKey, enabled)
-    const s = await api.getSyncStatus()
-    setStatus(s)
-    setSaved(true)
-    setTimeout(() => setSaved(false), 3000)
+  async function makeCurrent(termId: string) {
+    setBusy(termId); setError('')
+    try { await api.updateTerm(termId, { isCurrent: true }); await reload() }
+    catch (e: unknown) { setError(e instanceof Error ? e.message : String(e)) }
+    finally { setBusy('') }
   }
 
-  async function handleSync() {
-    setSyncing(true)
-    try {
-      await api.triggerSync()
-      setTimeout(async () => {
-        const s = await api.getSyncStatus().catch(() => null)
-        if (s) setStatus(s)
-      }, 3000)
-    } finally { setSyncing(false) }
+  async function addYear() {
+    setError('')
+    if (!/^\d{4}\/\d{4}$/.test(newYear.trim())) { setError('Write the year as 2027/2028.'); return }
+    setBusy('new')
+    try { await api.createAcademicYear({ name: newYear.trim() }); setNewYear(''); await reload() }
+    catch (e: unknown) { setError(e instanceof Error ? e.message : String(e)) }
+    finally { setBusy('') }
   }
-
-  const sectionStyle: React.CSSProperties = { background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 14, overflow: 'hidden', marginBottom: 16 }
-  const sectionHeaderStyle: React.CSSProperties = { display: 'flex', alignItems: 'center', gap: 12, padding: '16px 22px', borderBottom: '1px solid var(--border-soft)', background: 'var(--gold-pale)' }
-  const sectionBodyStyle: React.CSSProperties = { padding: '22px', display: 'flex', flexDirection: 'column', gap: 16 }
 
   return (
     <div style={sectionStyle}>
-      <div style={sectionHeaderStyle}>
-        <div style={{ width: 32, height: 32, borderRadius: 8, background: 'rgba(201,168,76,0.1)', border: '1px solid rgba(201,168,76,0.2)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Cloud size={15} color="var(--gold)" /></div>
-        <div>
-          <div style={{ fontFamily: 'Georgia, serif', fontSize: 14, fontWeight: 700, color: 'var(--navy)' }}>Cloud Sync (Supabase)</div>
-          <div style={{ fontFamily: 'system-ui', fontSize: 11, color: 'var(--text-muted)' }}>Sync data across multiple devices via Supabase</div>
-        </div>
-      </div>
+      <SectionHeader icon={<Calendar size={15} color="var(--gold)" />} title="Academic Calendar" subtitle="The current term is the default for CA, results, attendance, fees and reports" />
       <div style={sectionBodyStyle}>
-        <div><label style={labelStyle}>Supabase Project URL</label>
-          <input value={url} onChange={e => setUrl(e.target.value)} style={inputStyle} placeholder="https://xxxx.supabase.co" />
-        </div>
-        <div><label style={labelStyle}>Supabase Anon Key</label>
-          <input value={anonKey} onChange={e => setAnonKey(e.target.value)} style={inputStyle} placeholder="eyJ..." type="password" />
-        </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontFamily: 'system-ui', fontSize: 13, color: 'var(--text-primary)' }}>
-            <input type="checkbox" checked={enabled} onChange={e => setEnabled(e.target.checked)} />
-            Enable sync
-          </label>
-        </div>
-        {status && (
-          <div style={{ fontFamily: 'system-ui', fontSize: 12, color: 'var(--text-muted)', background: 'var(--surface-2)', borderRadius: 8, padding: '8px 12px' }}>
-            Status: {status.enabled ? 'Enabled' : 'Disabled'} · {status.pending} pending ·
-            Last pull: {status.last_pulled_at === '1970-01-01T00:00:00Z' ? 'Never' : new Date(status.last_pulled_at).toLocaleString()}
+        {error && <div style={{ padding: '10px 14px', borderRadius: 8, background: '#fef2f2', border: '1px solid #fecaca', fontFamily: 'system-ui', fontSize: 13, color: '#b91c1c' }}>{error}</div>}
+        {years.map((y) => (
+          <div key={y.id}>
+            <div style={{ fontFamily: 'system-ui', fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 8 }}>{y.name}</div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              {y.terms.map((t) => (
+                <div key={t.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '8px 12px', borderRadius: 8, background: t.isCurrent ? 'rgba(22,163,74,0.07)' : 'var(--surface-2)', border: `1px solid ${t.isCurrent ? 'rgba(22,163,74,0.25)' : 'var(--border-soft)'}` }}>
+                  <span style={{ fontFamily: 'system-ui', fontSize: 13, fontWeight: 600, color: 'var(--navy)' }}>
+                    {t.name}{t.startsOn ? <span style={{ fontWeight: 400, color: 'var(--text-muted)' }}> · {formatDate(t.startsOn)} – {formatDate(t.endsOn)}</span> : null}
+                  </span>
+                  {t.isCurrent
+                    ? <span style={{ fontFamily: 'system-ui', fontSize: 12, fontWeight: 700, color: '#15803d' }}>Current term</span>
+                    : <button type="button" onClick={() => makeCurrent(t.id)} disabled={busy !== ''} style={smallButton}>{busy === t.id ? '…' : 'Make current'}</button>}
+                </div>
+              ))}
+            </div>
           </div>
-        )}
-        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-          <button type="button" onClick={handleSave} style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '9px 18px', background: 'var(--navy)', color: 'var(--gold-pale)', border: 'none', borderRadius: 10, fontFamily: 'system-ui', fontSize: 13, fontWeight: 600, cursor: 'pointer' }}>
-            <Save size={14} /> Save Sync Config
+        ))}
+        <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end', flexWrap: 'wrap' }}>
+          <div style={{ flex: 1, minWidth: 160 }}>
+            <label style={labelStyle}>Add an academic year (3 terms)</label>
+            <input value={newYear} onChange={(e) => setNewYear(e.target.value)} style={inputStyle} placeholder="e.g. 2027/2028" />
+          </div>
+          <button type="button" onClick={addYear} disabled={busy !== ''} style={{ ...smallButton, padding: '9px 16px', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <Plus size={14} /> {busy === 'new' ? 'Adding…' : 'Add year'}
           </button>
-          {status?.enabled && (
-            <button type="button" onClick={handleSync} disabled={syncing} style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '9px 18px', background: 'var(--surface-2)', color: 'var(--text-primary)', border: '1px solid var(--border)', borderRadius: 10, fontFamily: 'system-ui', fontSize: 13, fontWeight: 600, cursor: syncing ? 'not-allowed' : 'pointer' }}>
-              <RefreshCw size={14} style={{ animation: syncing ? 'spin 1s linear infinite' : undefined }} /> {syncing ? 'Syncing…' : 'Sync Now'}
-            </button>
-          )}
-          {saved && <span style={{ alignSelf: 'center', fontFamily: 'system-ui', fontSize: 13, color: '#15803d', fontWeight: 600 }}>Saved!</span>}
         </div>
       </div>
     </div>
   )
 }
 
+// Computers that have signed in for this school; removing one signs it out.
+function ComputersSection() {
+  const [devices, setDevices] = useState<Device[]>([])
+  const [busy, setBusy] = useState('')
+  const load = useCallback(() => api.getDevices().then(setDevices).catch(() => {}), [])
+  useEffect(() => { void load() }, [load])
+
+  async function remove(d: Device) {
+    if (!confirm(`Remove "${d.name}"? Anyone signed in on it will be signed out, and it won't be able to sign in again.`)) return
+    setBusy(d.id)
+    try { await api.revokeDevice(d.id); await load() } finally { setBusy('') }
+  }
+
+  return (
+    <div style={sectionStyle}>
+      <SectionHeader icon={<Monitor size={15} color="var(--gold)" />} title="Computers" subtitle="Computers that have signed in to this school" />
+      <div style={{ ...sectionBodyStyle, gap: 8 }}>
+        {devices.length === 0 && <div style={{ fontFamily: 'system-ui', fontSize: 13, color: 'var(--text-muted)' }}>No computers yet.</div>}
+        {devices.map((d) => (
+          <div key={d.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, padding: '8px 12px', borderRadius: 8, background: 'var(--surface-2)', border: '1px solid var(--border-soft)', opacity: d.revokedAt ? 0.6 : 1 }}>
+            <div>
+              <div style={{ fontFamily: 'system-ui', fontSize: 13, fontWeight: 600, color: 'var(--navy)' }}>{d.name}</div>
+              <div style={{ fontFamily: 'system-ui', fontSize: 11, color: 'var(--text-muted)' }}>
+                Last used {formatDate(d.lastSeenAt)}{d.activatedByName ? ` · first signed in by ${d.activatedByName}` : ''}{d.appVersion ? ` · v${d.appVersion}` : ''}
+              </div>
+            </div>
+            {d.revokedAt
+              ? <span style={{ fontFamily: 'system-ui', fontSize: 12, fontWeight: 600, color: '#b91c1c' }}>Removed</span>
+              : <button type="button" onClick={() => remove(d)} disabled={busy === d.id} style={{ ...smallButton, color: '#b91c1c' }}>{busy === d.id ? '…' : 'Remove'}</button>}
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
 export default function SettingsPage() {
-  const [settings, setSettings] = useState<SchoolSettings | null | undefined>(undefined)
+  const [school, setSchool] = useState<School | null>(null)
+  const { currentTerm } = useTerms()
 
-  useEffect(() => { api.getSettings().then(setSettings) }, [])
+  useEffect(() => { api.getSchool().then(setSchool).catch(() => {}) }, [])
 
-  if (settings === undefined) return <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100vh', fontFamily: 'system-ui', color: 'var(--text-muted)' }}>Loading…</div>
+  if (!school) return <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100vh', fontFamily: 'system-ui', color: 'var(--text-muted)' }}>Loading…</div>
 
   return (
     <RoleGuard feature="settings">
@@ -218,18 +228,19 @@ export default function SettingsPage() {
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 6 }}><div style={{ width: 24, height: 3, background: 'var(--gold)', borderRadius: 2 }} /><span style={{ fontFamily: 'system-ui', fontSize: 10, letterSpacing: '0.12em', textTransform: 'uppercase', color: 'var(--gold)', fontWeight: 700 }}>Administration</span></div>
           <h1 style={{ fontFamily: 'Georgia, serif', fontSize: 'clamp(20px,4vw,26px)', fontWeight: 700, color: 'var(--navy)', letterSpacing: '-0.02em' }}>Settings</h1>
-          <p style={{ fontFamily: 'system-ui', fontSize: 12, color: 'var(--text-secondary)', marginTop: 5 }}>Configure school information and academic period</p>
+          <p style={{ fontFamily: 'system-ui', fontSize: 12, color: 'var(--text-secondary)', marginTop: 5 }}>School information, academic calendar and computers</p>
         </div>
-        {settings && (
+        {currentTerm && (
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, background: 'var(--navy)', borderRadius: 10, padding: '10px 16px', border: '1px solid rgba(201,168,76,0.2)', flexShrink: 0 }}>
-            <School size={14} color="#c9a84c" />
-            <span style={{ fontFamily: 'system-ui', fontSize: 12, color: 'var(--gold-light)', fontWeight: 600 }}>{settings.currentTerm} · {settings.currentYear}</span>
+            <SchoolIcon size={14} color="#c9a84c" />
+            <span style={{ fontFamily: 'system-ui', fontSize: 12, color: 'var(--gold-light)', fontWeight: 600 }}>{currentTerm.label}</span>
           </div>
         )}
       </div>
       <div style={{ padding: 'clamp(12px,3vw,24px) clamp(16px,4vw,32px)', maxWidth: 680 }}>
-        <SettingsForm settings={settings} />
-        <SyncConfigSection />
+        <SettingsForm school={school} onSaved={setSchool} />
+        <CalendarSection />
+        <ComputersSection />
       </div>
     </div>
     </RoleGuard>

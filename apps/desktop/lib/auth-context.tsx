@@ -1,92 +1,54 @@
 'use client'
 /**
- * lib/auth-context.tsx
+ * lib/auth-context.tsx: who is signed in.
  *
- * Replaces JWT cookie auth with simple localStorage-based session.
- * Tauri desktop apps don't need server-side auth — we store the
- * logged-in user in memory + localStorage and gate navigation client-side.
+ * On startup it resumes the saved session (refresh token in the OS credential
+ * store). If the session ends (signed out elsewhere, account disabled,
+ * computer removed), `user` becomes null and the app returns to sign-in.
  */
-
-import { createContext, useContext, useEffect, useState, ReactNode } from 'react'
-import { api, User, clearAuthToken } from '@/lib/api'
-import { can as canFeature, Feature } from '@sms/shared/permissions'
-
-const DEMO_ENABLED = process.env.NEXT_PUBLIC_DEMO_MODE === 'true'
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
+import { can as canFeature, type Feature } from '@sms/shared/permissions'
+import {
+  currentSession, onSessionChange, refreshSession, signInWithEmail, signInWithStaffId, signOut, signUpSchool,
+  type Session, type SessionSchool, type SessionUser, type SignUpInput,
+} from './http'
 
 interface AuthContextValue {
-  user: User | null
+  user: SessionUser | null
+  school: SessionSchool | null
   loading: boolean
-  isDemo: boolean
-  login: (email: string, password: string) => Promise<User>
-  logout: () => void
-  enterDemo: () => void
+  loginWithEmail: (email: string, password: string, schoolCode?: string) => Promise<Session>
+  loginWithStaffId: (schoolCode: string, staffNo: string, password: string) => Promise<Session>
+  signUp: (input: SignUpInput) => Promise<Session>
+  logout: () => Promise<void>
   can: (feature: Feature) => boolean
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null)
 
-const STORAGE_KEY = 'sms_user'
-const DEMO_KEY    = 'sms_demo'
-
-const DEMO_USER: User = {
-  id: 0,
-  username: 'demo',
-  email: 'demo@school.edu',
-  role: 'Admin',
-  name: 'Demo User',
-}
-
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [user, setUser]     = useState<User | null>(null)
+  const [session, setSession] = useState<Session | null>(currentSession())
   const [loading, setLoading] = useState(true)
-  const [isDemo, setIsDemo]  = useState(false)
 
   useEffect(() => {
-    try {
-      if (DEMO_ENABLED) {
-        const demo = localStorage.getItem(DEMO_KEY)
-        if (demo === '1') {
-          setUser(DEMO_USER)
-          setIsDemo(true)
-          setLoading(false)
-          return
-        }
-      }
-      const stored = localStorage.getItem(STORAGE_KEY)
-      if (stored) setUser(JSON.parse(stored))
-    } catch {}
-    setLoading(false)
+    const stop = onSessionChange(setSession)
+    refreshSession().catch(() => false).finally(() => setLoading(false))
+    return () => { stop() }
   }, [])
 
-  const login = async (email: string, password: string): Promise<User> => {
-    const u = await api.login(email, password)
-    setUser(u)
-    setIsDemo(false)
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(u))
-    localStorage.removeItem(DEMO_KEY)
-    return u
-  }
-
-  const logout = () => {
-    setUser(null)
-    setIsDemo(false)
-    localStorage.removeItem(STORAGE_KEY)
-    localStorage.removeItem(DEMO_KEY)
-    clearAuthToken()
-  }
-
-  const enterDemo = () => {
-    if (!DEMO_ENABLED) return
-    setUser(DEMO_USER)
-    setIsDemo(true)
-    localStorage.setItem(DEMO_KEY, '1')
-    localStorage.removeItem(STORAGE_KEY)
-  }
-
-  const can = (feature: Feature) => canFeature(user?.role, feature)
+  const can = useCallback((feature: Feature) => canFeature(session?.user.role, feature), [session])
 
   return (
-    <AuthContext.Provider value={{ user, loading, isDemo, login, logout, enterDemo, can }}>
+    <AuthContext.Provider value={{
+      user: session?.user ?? null,
+      school: session?.school ?? null,
+      loading,
+      loginWithEmail: signInWithEmail,
+      loginWithStaffId: signInWithStaffId,
+      signUp: signUpSchool,
+      logout: signOut,
+      can,
+    }}>
       {children}
     </AuthContext.Provider>
   )

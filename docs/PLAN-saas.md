@@ -49,7 +49,7 @@ online-first with offline support, bulk reports in the background.
 | 0 | Monorepo and tooling ✅ done | Technical | 1 wk | none |
 | 1 | Online database ✅ done | Technical | 1–2 wk | ✅ D1, D2 decided |
 | 2 | API server ✅ built, not deployed | Technical | 3–4 wk | ✅ D3, D4 decided |
-| 3 | Desktop app goes online | Technical | 2–3 wk | D5 |
+| 3 | Desktop app goes online ✅ done | Technical | 2–3 wk | D5 (before Phase 9) |
 | 4 | Offline mode | Technical | 2–3 wk | D6, D7 |
 | 5 | Subscriptions and seats | Business + technical | 1–2 wk | D8, D9, D10, D11 |
 | 6 | School fee collection | Business + technical | 2–3 wk | D12, D13, D14 |
@@ -210,11 +210,36 @@ desktop feature (endpoint list in [docs/api.md](api.md)). 36 API tests pass agai
 **Done when:** the full app works online against the API for a test school, on two PCs at once,
 each seeing the other's changes.
 
+**Status (2026-12-06): done, online-only.**
+- Every screen now calls the API: sign-in (admin email / school code + staff ID), school
+  sign-up, students, parents, staff, user accounts, classes, subjects, CA, exam records,
+  results, attendance, billing, promotion, reports, dashboard, notifications, settings.
+- Rust is a thin shell: window + three commands that keep the refresh token in Windows
+  Credential Manager. The Axum server, local database code and Supabase sync are deleted. The old
+  `school.db` file stays on each PC for the Phase 9 import.
+- Each computer registers itself at sign-in; admins see and remove computers under
+  Settings → Computers (removing one signs it out).
+- Terms are picked from the real academic calendar (Settings → Academic Calendar) instead of
+  typed "Term 1" + "2024".
+- Billing works with fee items → invoices → payments: bill a whole class from the term's fee
+  items, record payments against invoices (receipt numbers), reverse mistakes, void unpaid
+  invoices. The old quick "fee type + amount + paid" entry still works from Record Payment.
+- School name and logo come from the server; the welcome screen is no longer school-specific.
+- The fake-data web demo (and its Vercel build) was removed, as decided.
+- **Moved to Phase 4:** the local SQLite copy of the school's data and `/sync/pull`. They only
+  matter for working offline, so they are built together with the outbox.
+- Checked in the browser against a local API: sign-up, adding a class and a student, billing a
+  class, recording and reversing a payment, entering an exam score and seeing the ranking.
+- Running the API on a PC in Ghana against Neon in Frankfurt makes each request take
+  seconds; on Render (same region as Neon) round trips are ~1 ms.
+
 **Your decisions**
-- ⛔ **D5. Product name and app identifier.**
-  The app is currently named "Ambassadors Christian School" with identifier `com.acs.sms`.
-  It needs a platform brand (e.g. "<YourBrand> School Manager", `com.<yourbrand>.app`).
-  Changing the identifier later breaks auto-updates for installed copies, so decide once.
+- **D5. Product name and app identifier.** No longer blocks this phase: the app now shows each
+  school's own name, and installed copies only depend on the identifier once auto-updates exist
+  (Phase 9). Decide before the first installer goes to schools.
+  The app is currently named "Ambassadors Christian School" with identifier `com.acs.sms` in
+  `tauri.conf.json`. It needs a platform brand (e.g. "<YourBrand> School Manager",
+  `com.<yourbrand>.app`).
 
 ---
 
@@ -223,6 +248,8 @@ each seeing the other's changes.
 **Goal:** when the internet drops, people keep working; when it returns, everything catches up.
 
 **Technical changes**
+- (Moved from Phase 3) Local SQLite on each PC holds a copy of the school's data, filled by
+  downloading changes from the server (`/sync/pull`, using `change_seq`). Screens read from it.
 - Every change made in the app is saved locally and added to an **outbox** (a queue of actions like
   "attendance marked", "score entered", "cash payment recorded").
 - When online, the outbox is sent to `/sync/push`. The server runs each action through the same
@@ -432,7 +459,7 @@ receipt, and reconciliation report are all correct.
 | D2 | Neon region | Phase 1 | ✅ Decided: Frankfurt |
 | D3 | API hosting provider | Phase 2 | ✅ Decided: Render (Frankfurt) |
 | D4 | Staff sign-in method | Phase 2 | ✅ Decided: email, or school code + staff ID |
-| D5 | Product name + app identifier | Phase 3 | Your brand, decided once |
+| D5 | Product name + app identifier | Before Phase 9 | Your brand, decided once |
 | D6 | What works offline | Phase 4 | Accept proposed list |
 | D7 | Offline grace period | Phase 4 | 7 days |
 | D8 | How you charge schools | Phase 5 | Set plans |

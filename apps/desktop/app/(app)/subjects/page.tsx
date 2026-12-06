@@ -29,14 +29,14 @@ export default function SubjectsPage() {
   const [addErr, setAddErr]   = useState('')
 
   // Inline edit state
-  const [editId, setEditId]     = useState<number | null>(null)
+  const [editId, setEditId]     = useState<string | null>(null)
   const [editName, setEditName] = useState('')
   const [editCode, setEditCode] = useState('')
   const [saving, setSaving]     = useState(false)
 
   // Delete state
-  const [confirmId, setConfirmId] = useState<number | null>(null)
-  const [deleting, setDeleting]   = useState<number | null>(null)
+  const [confirmId, setConfirmId] = useState<string | null>(null)
+  const [deleting, setDeleting]   = useState<string | null>(null)
   const [delErr, setDelErr]       = useState('')
 
   useEffect(() => {
@@ -69,7 +69,7 @@ export default function SubjectsPage() {
     finally { setSaving(false) }
   }
 
-  async function handleDelete(id: number) {
+  async function handleDelete(id: string) {
     setDeleting(id); setDelErr('')
     try {
       await api.deleteSubject(id)

@@ -31,7 +31,7 @@ export default function NewParentPage() {
   async function onSubmit(data: ParentForm) {
     setLoading(true); setError('')
     try {
-      await api.createParent({ name: toTitleCase(data.name), phone: data.phone, email: data.email, address: data.address, photo: photo || undefined })
+      await api.createParent({ name: toTitleCase(data.name), phone: data.phone, email: data.email, address: data.address, photoUrl: photo || undefined })
       router.push('/parents')
     } catch (e: any) { setError(e.message || String(e)) } finally { setLoading(false) }
   }

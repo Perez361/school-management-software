@@ -2,47 +2,45 @@
 import { useState, useEffect } from 'react'
 import Link from 'next/link'
 import { TrendingUp, Receipt, Award, ArrowUpRight, Users, UserSquare2, BookOpen, UserCheck } from 'lucide-react'
-import { api, DashboardStats, TopStudent, Payment, SchoolSettings, GenderStats, ClassFeeStats, ClassEnrolmentStats } from '@/lib/api'
+import { api, Dashboard, Payment } from '@/lib/api'
 import { useLiveData } from '@/lib/live-data'
 import { useAuth } from '@/lib/auth-context'
-import DashboardCharts from './DashboardCharts'
+import { useTerms } from '@/lib/terms'
+import { formatAmount } from '@/lib/format'
+import DashboardCharts, { ClassFeeStats, ClassEnrolmentStats, GenderStats } from './DashboardCharts'
 import QuickActions from './QuickActions'
 
 const STAT_CONFIG = [
-  { label: 'Total Students', key: 'totalStudents' as const, accent: '#C9A84C', href: '/students', note: 'enrolled',   icon: Users },
-  { label: 'Total Staff',    key: 'totalStaff'    as const, accent: '#8B1A1A', href: '/staff',    note: 'active',     icon: UserSquare2 },
-  { label: 'Classes',        key: 'totalClasses'  as const, accent: '#C9A84C', href: '/classes',  note: 'running',    icon: BookOpen },
-  { label: 'Parents',        key: 'totalParents'  as const, accent: '#16a34a', href: '/parents',  note: 'registered', icon: UserCheck },
+  { label: 'Total Students', key: 'students' as const, accent: '#C9A84C', href: '/students', note: 'enrolled',   icon: Users },
+  { label: 'Total Staff',    key: 'staff'    as const, accent: '#8B1A1A', href: '/staff',    note: 'active',     icon: UserSquare2 },
+  { label: 'Classes',        key: 'classes'  as const, accent: '#C9A84C', href: '/classes',  note: 'running',    icon: BookOpen },
+  { label: 'Parents',        key: 'parents'  as const, accent: '#16a34a', href: '/parents',  note: 'registered', icon: UserCheck },
 ]
 
 export default function DashboardPage() {
   const { version } = useLiveData()
-  const { user } = useAuth()
-  const [stats, setStats]               = useState<DashboardStats | null>(null)
-  const [topStudents, setTopStudents]   = useState<TopStudent[]>([])
+  const { user, can } = useAuth()
+  const { currentTerm } = useTerms()
+  const [dashboard, setDashboard]       = useState<Dashboard | null>(null)
   const [recentPayments, setRecentPayments] = useState<Payment[]>([])
-  const [settings, setSettings]         = useState<SchoolSettings | null>(null)
-  const [genderStats, setGenderStats]   = useState<GenderStats>({ male: 0, female: 0 })
-  const [feeByClass, setFeeByClass]     = useState<ClassFeeStats[]>([])
-  const [enrolByClass, setEnrolByClass] = useState<ClassEnrolmentStats[]>([])
 
   useEffect(() => {
-    api.getDashboardStats().then(setStats).catch(() => {})
-    api.getTopStudents().then(setTopStudents).catch(() => {})
-    api.getPayments().then(pays => setRecentPayments(pays.slice(0, 6))).catch(() => {})
-    api.getGenderStats().then(setGenderStats).catch(() => {})
-    api.getEnrolmentByClass().then(setEnrolByClass).catch(() => {})
-    api.getSettings().then(cfg => {
-      setSettings(cfg)
-      api.getFeeByClass(cfg?.currentTerm ?? undefined).then(setFeeByClass).catch(() => {})
-    }).catch(() => {})
-  }, [version])
+    api.getDashboard().then(setDashboard).catch(() => {})
+    if (can('billing')) api.getPayments().then(pays => setRecentPayments(pays.slice(0, 6))).catch(() => {})
+  }, [version, can])
 
-  const collected      = stats?.totalCollected ?? 0
-  const outstanding    = stats?.totalOutstanding ?? 0
-  const total          = collected + outstanding
-  const collectionRate = total > 0 ? Math.round((collected / total) * 100) : 0
-  const termLabel      = settings ? `${settings.currentTerm} — ${settings.currentYear}` : 'Term 1 — 2024'
+  const stats          = dashboard?.totals ?? null
+  const topStudents    = dashboard?.topStudents ?? []
+  const genderStats: GenderStats = dashboard?.gender ?? { male: 0, female: 0 }
+  const feeByClass: ClassFeeStats[] = (dashboard?.feesByClass ?? [])
+    .map(r => ({ class: r.className, collected: r.collectedMinor / 100, outstanding: r.outstandingMinor / 100 }))
+  const enrolByClass: ClassEnrolmentStats[] = (dashboard?.enrolmentByClass ?? [])
+    .map(r => ({ class: r.className, count: r.students }))
+  const collectedMinor   = dashboard?.fees.collectedMinor ?? 0
+  const outstandingMinor = dashboard?.fees.outstandingMinor ?? 0
+  const total          = collectedMinor + outstandingMinor
+  const collectionRate = total > 0 ? Math.round((collectedMinor / total) * 100) : 0
+  const termLabel      = currentTerm?.label ?? 'No current term'
 
   return (
     <div style={{ minHeight: '100vh', background: 'var(--cream)' }}>
@@ -104,7 +102,7 @@ export default function DashboardPage() {
               <span style={{ fontFamily: 'system-ui', fontSize: 11, color: 'var(--on-crimson-faint)', textTransform: 'uppercase', letterSpacing: '0.08em', fontWeight: 600 }}>Fees Collected</span>
             </div>
             <div style={{ fontFamily: 'Georgia, serif', fontSize: 'clamp(20px,4vw,28px)', fontWeight: 700, color: 'var(--gold-light)', letterSpacing: '-0.02em' }}>
-              GHS {collected.toLocaleString('en-GH', { minimumFractionDigits: 2 })}
+              GHS {formatAmount(collectedMinor)}
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 10 }}>
               <div style={{ flex: 1, height: 4, background: 'rgba(201,168,76,0.15)', borderRadius: 2, overflow: 'hidden' }}>
@@ -123,7 +121,7 @@ export default function DashboardPage() {
               <span style={{ fontFamily: 'system-ui', fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.08em', fontWeight: 600 }}>Outstanding</span>
             </div>
             <div style={{ fontFamily: 'Georgia, serif', fontSize: 'clamp(20px,4vw,28px)', fontWeight: 700, color: 'var(--navy)' }}>
-              GHS {outstanding.toLocaleString('en-GH', { minimumFractionDigits: 2 })}
+              GHS {formatAmount(outstandingMinor)}
             </div>
             <Link href="/billing?status=owing" style={{ fontFamily: 'system-ui', fontSize: 11, color: '#d97706', fontWeight: 600, textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 4, marginTop: 10 }}>
               View unpaid <ArrowUpRight size={11} />
@@ -162,11 +160,11 @@ export default function DashboardPage() {
                       {i < 3 ? medals[i] : i + 1}
                     </div>
                     <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ fontFamily: 'system-ui', fontSize: 13, fontWeight: 600, color: 'var(--navy)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.name}</div>
-                      <div style={{ fontFamily: 'system-ui', fontSize: 11, color: 'var(--text-muted)' }}>{t.class}</div>
+                      <div style={{ fontFamily: 'system-ui', fontSize: 13, fontWeight: 600, color: 'var(--navy)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.studentName}</div>
+                      <div style={{ fontFamily: 'system-ui', fontSize: 11, color: 'var(--text-muted)' }}>{t.className}</div>
                     </div>
                     <div style={{ fontFamily: 'Georgia, serif', fontSize: 15, fontWeight: 700, color: i === 0 ? 'var(--gold)' : 'var(--navy)' }}>
-                      {t.avg.toFixed(1)}<span style={{ fontSize: 10, fontFamily: 'system-ui', color: 'var(--text-muted)', fontWeight: 400 }}>%</span>
+                      {t.average.toFixed(1)}<span style={{ fontSize: 10, fontFamily: 'system-ui', color: 'var(--text-muted)', fontWeight: 400 }}>%</span>
                     </div>
                   </div>
                 )
@@ -197,16 +195,15 @@ export default function DashboardPage() {
                 <div key={p.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '11px 20px', borderBottom: i < recentPayments.length - 1 ? '1px solid var(--border-soft)' : 'none', gap: 8 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
                     <div style={{ width: 34, height: 34, borderRadius: 9, background: 'var(--gold-pale)', border: '1px solid var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: 'system-ui', fontSize: 11, fontWeight: 700, color: 'var(--navy)', flexShrink: 0 }}>
-                      {p.student?.name.split(' ').map(n => n[0]).join('').slice(0, 2)}
+                      {(p.studentName ?? '').split(' ').map(n => n[0]).join('').slice(0, 2)}
                     </div>
                     <div style={{ minWidth: 0 }}>
-                      <div style={{ fontFamily: 'system-ui', fontSize: 13, fontWeight: 600, color: 'var(--navy)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.student?.name}</div>
-                      <div style={{ fontFamily: 'system-ui', fontSize: 11, color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.student?.class?.name} · {p.feeType}</div>
+                      <div style={{ fontFamily: 'system-ui', fontSize: 13, fontWeight: 600, color: 'var(--navy)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.studentName}</div>
+                      <div style={{ fontFamily: 'system-ui', fontSize: 11, color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.receiptNo}{p.invoiceNo ? ` · ${p.invoiceNo}` : ''}</div>
                     </div>
                   </div>
                   <div style={{ textAlign: 'right', flexShrink: 0 }}>
-                    <div style={{ fontFamily: 'Georgia, serif', fontSize: 14, fontWeight: 700, color: '#16a34a' }}>GHS {p.paid.toFixed(2)}</div>
-                    {p.balance > 0 && <div style={{ fontFamily: 'system-ui', fontSize: 11, color: '#dc2626', fontWeight: 500 }}>Bal: {p.balance.toFixed(2)}</div>}
+                    <div style={{ fontFamily: 'Georgia, serif', fontSize: 14, fontWeight: 700, color: p.status === 'reversed' ? 'var(--text-muted)' : '#16a34a', textDecoration: p.status === 'reversed' ? 'line-through' : 'none' }}>GHS {formatAmount(p.amountMinor)}</div>
                   </div>
                 </div>
               ))}

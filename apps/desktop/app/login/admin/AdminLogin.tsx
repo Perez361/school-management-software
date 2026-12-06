@@ -1,16 +1,19 @@
 "use client";
 
 import Link from "next/link";
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useAuth } from "@/lib/auth-context";
-import { api } from "@/lib/api";
+import { ApiError } from "@/lib/api";
 
 export default function AdminLogin() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { login } = useAuth();
+  const { loginWithEmail, logout } = useAuth();
   const [email, setEmail] = useState("");
+  // Only needed when the same email is an admin at more than one school.
+  const [schoolCode, setSchoolCode] = useState("");
+  const [needsSchoolCode, setNeedsSchoolCode] = useState(false);
   const [password, setPassword] = useState("");
   const [showPass, setShowPass] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -19,23 +22,21 @@ export default function AdminLogin() {
   const [passFocused, setPassFocused] = useState(false);
   const justSetUp = searchParams.get("setup") === "1";
 
-  // Redirect to setup wizard if no users exist yet
-  useEffect(() => {
-    api.checkSetup().then(needed => {
-      if (needed) router.replace("/setup");
-    }).catch(() => {});
-  }, [router]);
-
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!email || !password) { setError("Please fill in all fields."); return; }
+    if (needsSchoolCode && !schoolCode.trim()) { setError("Enter your school code."); return; }
     setLoading(true); setError("");
     try {
-      const user = await login(email, password);
-      if (user.role !== "admin") throw new Error("Access denied. Admin accounts only.");
+      const { user } = await loginWithEmail(email.trim(), password, schoolCode.trim().toUpperCase() || undefined);
+      if (user.role !== "school_admin") {
+        await logout();
+        throw new Error("This is not an admin account. Use Staff Login instead.");
+      }
       router.push("/dashboard");
-    } catch (e: any) {
-      setError(e.message || "Invalid credentials");
+    } catch (e: unknown) {
+      if (e instanceof ApiError && e.status === 400 && /school code/i.test(e.message)) setNeedsSchoolCode(true);
+      setError(e instanceof Error ? e.message : "Could not sign in");
     } finally { setLoading(false); }
   }
 
@@ -147,7 +148,7 @@ export default function AdminLogin() {
             <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: 16 }}>
               {justSetUp && (
                 <div style={{ padding: "12px 16px", borderRadius: 8, background: "#f0fdf4", border: "1px solid #bbf7d0", color: "#15803d", fontSize: 13, fontWeight: 600 }}>
-                  ✓ Admin account created. Sign in to get started.
+                  ✓ Your school is set up. Sign in to get started.
                 </div>
               )}
               {error && (
@@ -165,6 +166,17 @@ export default function AdminLogin() {
                   style={inputStyle(emailFocused)}
                 />
               </div>
+
+              {needsSchoolCode && (
+                <div>
+                  <label style={{ display: "block", fontSize: 13, fontWeight: 600, color: "#2C0A0A", marginBottom: 7 }}>School Code</label>
+                  <input
+                    value={schoolCode} placeholder="e.g. ACS" autoCapitalize="characters"
+                    onChange={e => setSchoolCode(e.target.value.toUpperCase())}
+                    style={inputStyle(false)}
+                  />
+                </div>
+              )}
 
               <div>
                 <label style={{ display: "block", fontSize: 13, fontWeight: 600, color: "#2C0A0A", marginBottom: 7 }}>Password</label>

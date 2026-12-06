@@ -16,6 +16,15 @@ const ALL_FEATURES: Feature[] = [
 ]
 
 const password = z.string().min(MIN_PASSWORD_LENGTH, `Use at least ${MIN_PASSWORD_LENGTH} characters`).max(200)
+
+/** Sent by the desktop app so the school can see (and remove) its computers. */
+const deviceInfo = z.object({
+  id: z.uuid(),
+  name: z.string().trim().min(1).max(100),
+  platform: z.string().trim().max(20).default('windows'),
+  appVersion: z.string().trim().max(40).optional(),
+})
+type DeviceInfo = z.infer<typeof deviceInfo>
 const schoolCode = z.string().trim().toUpperCase().regex(/^[A-Z0-9]{2,12}$/, '2–12 letters or digits')
 
 export interface AuthRouteOptions {
@@ -41,11 +50,37 @@ interface SignedInUser {
 export const authRoutes: FastifyPluginAsyncZod<AuthRouteOptions> = async (app, { db, tokens, config, authRateLimit }) => {
   const limited = { access: 'public' as const, rateLimit: { max: authRateLimit, timeWindow: '1 minute' } }
 
+  /**
+   * Records the desktop install signing in (creating it on first sign-in) and
+   * returns its id, or null if the device belongs to another school. Refuses
+   * devices the school has removed.
+   */
+  async function registerDevice(tx: Tx, user: SignedInUser, device: DeviceInfo | undefined): Promise<string | null> {
+    if (!device) return null
+    const row = await tx.insertInto('devices')
+      .values({
+        id: device.id, schoolId: user.schoolId, name: device.name, platform: device.platform,
+        appVersion: device.appVersion ?? null, activatedBy: user.id, lastSeenAt: new Date(),
+      })
+      .onConflict((oc) => oc.column('id').doUpdateSet((eb) => ({
+        name: eb.ref('excluded.name'),
+        appVersion: eb.ref('excluded.appVersion'),
+        lastSeenAt: eb.ref('excluded.lastSeenAt'),
+      })).where('devices.schoolId', '=', user.schoolId))
+      .returning(['id', 'revokedAt'])
+      .executeTakeFirst()
+    if (!row) return null  // id taken by another school's device: sign in without linking
+    if (row.revokedAt) throw forbidden('This computer has been removed from the school. Ask your administrator.')
+    return row.id
+  }
+
   /** Creates a refresh token row and returns the token pair plus profile. */
-  async function issueSession(tx: Tx, user: SignedInUser) {
+  async function issueSession(tx: Tx, user: SignedInUser, device?: DeviceInfo, knownDeviceId?: string | null) {
+    const deviceId = knownDeviceId !== undefined ? knownDeviceId : await registerDevice(tx, user, device)
     const refreshToken = newRefreshToken()
     await tx.insertInto('refreshTokens').values({
       userId: user.id,
+      deviceId,
       tokenHash: hashRefreshToken(refreshToken, config.JWT_REFRESH_SECRET),
       expiresAt: new Date(Date.now() + config.refreshTokenTtlDays * 86_400_000),
     }).execute()
@@ -105,10 +140,11 @@ export const authRoutes: FastifyPluginAsyncZod<AuthRouteOptions> = async (app, {
           email: z.email(),
           password,
         }),
+        device: deviceInfo.optional(),
       }),
     },
   }, async (request, reply) => {
-    const { school, admin } = request.body
+    const { school, admin, device } = request.body
     const passwordHash = await hashPassword(admin.password)
     const session = await db.withBypass(async (tx) => {
       const created = await tx.insertInto('schools').values({
@@ -134,7 +170,7 @@ export const authRoutes: FastifyPluginAsyncZod<AuthRouteOptions> = async (app, {
       return issueSession(tx, {
         ...user, schoolId: created.id, passwordHash, schoolCode: created.code,
         schoolName: created.name, schoolStatus: created.status,
-      })
+      }, device)
     })
     return reply.status(201).send(session)
   })
@@ -150,12 +186,13 @@ export const authRoutes: FastifyPluginAsyncZod<AuthRouteOptions> = async (app, {
         schoolCode: schoolCode.optional(),
         staffNo: z.string().trim().min(1).max(40).optional(),
         password: z.string().min(1).max(200),
+        device: deviceInfo.optional(),
       }).refine((b) => b.email || (b.schoolCode && b.staffNo), {
         message: 'Give your email, or your school code and staff ID',
       }),
     },
   }, async (request) => {
-    const { email, schoolCode: code, staffNo, password: given } = request.body
+    const { email, schoolCode: code, staffNo, password: given, device } = request.body
 
     return db.withBypass(async (tx) => {
       let query = userColumns(tx)
@@ -185,7 +222,7 @@ export const authRoutes: FastifyPluginAsyncZod<AuthRouteOptions> = async (app, {
       await tx.insertInto('auditLog').values({
         schoolId: user.schoolId, userId: user.id, action: 'auth.login', entity: 'users', entityId: user.id,
       }).execute()
-      return issueSession(tx, user)
+      return issueSession(tx, user, device)
     })
   })
 
@@ -199,7 +236,7 @@ export const authRoutes: FastifyPluginAsyncZod<AuthRouteOptions> = async (app, {
     // reused token is saved even though the request then fails.
     const outcome = await db.withBypass(async (tx) => {
       const row = await tx.selectFrom('refreshTokens')
-        .select(['id', 'userId', 'expiresAt', 'revokedAt'])
+        .select(['id', 'userId', 'deviceId', 'expiresAt', 'revokedAt'])
         .where('tokenHash', '=', tokenHash)
         .forUpdate()
         .executeTakeFirst()
@@ -216,8 +253,13 @@ export const authRoutes: FastifyPluginAsyncZod<AuthRouteOptions> = async (app, {
       const user = await userColumns(tx).where('u.id', '=', row.userId).executeTakeFirst()
       if (!user) return { kind: 'invalid' as const }
       assertCanSignIn(user)
+      if (row.deviceId) {
+        const device = await tx.updateTable('devices').set({ lastSeenAt: new Date() })
+          .where('id', '=', row.deviceId).returning('revokedAt').executeTakeFirst()
+        if (device?.revokedAt) return { kind: 'invalid' as const }
+      }
 
-      const session = await issueSession(tx, user)
+      const session = await issueSession(tx, user, undefined, row.deviceId)
       const next = await tx.selectFrom('refreshTokens').select('id')
         .where('tokenHash', '=', hashRefreshToken(session.refreshToken, config.JWT_REFRESH_SECRET))
         .executeTakeFirstOrThrow()

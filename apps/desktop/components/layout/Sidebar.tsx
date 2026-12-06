@@ -8,7 +8,6 @@ import {
   FileText, Receipt, BarChart3, Settings, GraduationCap, LogOut,
   ChevronRight, Menu, X, ClipboardList, ShieldCheck, PenLine, CalendarCheck, Bell,
 } from 'lucide-react'
-import SyncStatusBar from './SyncStatusBar'
 import { allowedRoutes } from '@sms/shared/permissions'
 import { useNotifications } from '@/lib/notifications-context'
 
@@ -49,7 +48,7 @@ const ALL_NAV_GROUPS = [
 ]
 
 // Derive active page title for the mobile topbar
-function getPageTitle(pathname: string, groups: typeof ALL_NAV_GROUPS) {
+function getPageTitle(pathname: string, groups: typeof ALL_NAV_GROUPS, fallback: string) {
   for (const g of groups) {
     for (const item of g.items) {
       if (pathname === item.href || pathname.startsWith(item.href + '/')) {
@@ -57,13 +56,16 @@ function getPageTitle(pathname: string, groups: typeof ALL_NAV_GROUPS) {
       }
     }
   }
-  return 'Ambassadors Christian School'
+  return fallback
 }
+
+const ROLE_LABELS: Record<string, string> = { school_admin: 'Administrator', teacher: 'Teacher', accountant: 'Accountant' }
 
 export default function Sidebar() {
   const pathname = usePathname()
   const router   = useRouter()
-  const { user, logout } = useAuth()
+  const { user, school, logout } = useAuth()
+  const schoolName = school?.name ?? 'School'
   const { unreadCount, openPanel } = useNotifications()
 
   // Filter nav to only routes the current user's role can access
@@ -88,12 +90,12 @@ export default function Sidebar() {
     return () => { document.body.style.overflow = '' }
   }, [open])
 
-  function handleLogout() {
-    logout()
+  async function handleLogout() {
+    await logout()
     router.push('/')
   }
 
-  const pageTitle = getPageTitle(pathname, navGroups)
+  const pageTitle = getPageTitle(pathname, navGroups, schoolName)
 
   const sidebarContent = (
     <>
@@ -104,7 +106,7 @@ export default function Sidebar() {
             <GraduationCap size={20} color="#c9a84c" />
           </div>
           <div style={{ minWidth: 0, flex: 1 }}>
-            <div className="sidebar-logo-title">Ambassadors</div>
+            <div className="sidebar-logo-title" title={schoolName}>{schoolName}</div>
             <div className="sidebar-logo-sub">Management System</div>
           </div>
           {/* Notification bell */}
@@ -159,9 +161,6 @@ export default function Sidebar() {
         ))}
       </nav>
 
-      {/* Sync status */}
-      <SyncStatusBar />
-
       {/* Footer */}
       <div className="sidebar-footer">
         <div className="sidebar-user">
@@ -170,7 +169,7 @@ export default function Sidebar() {
           </div>
           <div style={{ flex: 1, minWidth: 0 }}>
             <div className="sidebar-user-name">{user?.name ?? 'Administrator'}</div>
-            <div className="sidebar-user-role">{user?.role ?? 'Admin'}</div>
+            <div className="sidebar-user-role">{ROLE_LABELS[user?.role ?? ''] ?? user?.role}</div>
           </div>
           <button className="sidebar-logout" onClick={handleLogout} title="Sign out">
             <LogOut size={13} />
@@ -187,7 +186,7 @@ export default function Sidebar() {
         <button className="hamburger-btn" onClick={() => setOpen(true)} aria-label="Open menu">
           <Menu size={20} />
         </button>
-        <span className="mobile-topbar-title">Ambassadors</span>
+        <span className="mobile-topbar-title">{schoolName}</span>
         <span style={{ fontFamily: 'system-ui', fontSize: 12, color: 'rgba(201,168,76,0.5)', flex: 1 }}>{pageTitle}</span>
         <button
           onClick={openPanel}

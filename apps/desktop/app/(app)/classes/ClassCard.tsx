@@ -11,7 +11,7 @@ interface ClassCardProps {
 }
 
 export default function ClassCard({ cls, lc }: ClassCardProps) {
-  const studentCount = cls.student_count ?? 0
+  const studentCount = cls.studentCount ?? 0
   const fillPct = Math.min(100, Math.round((studentCount / 40) * 100))
 
   return (

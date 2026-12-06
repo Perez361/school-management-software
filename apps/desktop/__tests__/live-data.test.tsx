@@ -33,22 +33,22 @@ describe('useLiveData', () => {
     expect(result.current.version).toBe(3)
   })
 
-  it('auto-polls: version increments after 8 seconds', () => {
+  it('auto-polls: version increments after 30 seconds', () => {
     const { result } = renderHook(() => useLiveData(), { wrapper })
     expect(result.current.version).toBe(0)
-    act(() => { vi.advanceTimersByTime(8000) })
+    act(() => { vi.advanceTimersByTime(30000) })
     expect(result.current.version).toBe(1)
   })
 
-  it('auto-polls: version increments again after 16 seconds', () => {
+  it('auto-polls: version increments again after 60 seconds', () => {
     const { result } = renderHook(() => useLiveData(), { wrapper })
-    act(() => { vi.advanceTimersByTime(16000) })
+    act(() => { vi.advanceTimersByTime(60000) })
     expect(result.current.version).toBe(2)
   })
 
-  it('does not poll before 8 seconds have passed', () => {
+  it('does not poll before 30 seconds have passed', () => {
     const { result } = renderHook(() => useLiveData(), { wrapper })
-    act(() => { vi.advanceTimersByTime(7999) })
+    act(() => { vi.advanceTimersByTime(29999) })
     expect(result.current.version).toBe(0)
   })
 
@@ -62,7 +62,7 @@ describe('useLiveData', () => {
   it('manual bump and polling both increment the same version counter', () => {
     const { result } = renderHook(() => useLiveData(), { wrapper })
     act(() => { result.current.bump() })        // manual: version = 1
-    act(() => { vi.advanceTimersByTime(8000) }) // poll:   version = 2
+    act(() => { vi.advanceTimersByTime(30000) }) // poll:   version = 2
     expect(result.current.version).toBe(2)
   })
 })

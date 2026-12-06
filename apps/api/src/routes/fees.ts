@@ -114,13 +114,16 @@ export const feeRoutes: FastifyPluginAsyncZod = async (app) => {
         classId: z.uuid().optional(),
         studentId: z.uuid().optional(),
         status: z.enum(['paid', 'part_paid', 'unpaid', 'all']).default('all'),
+        /** With a studentId: every term, not just one. */
+        allTerms: z.stringbool().optional(),
       }),
     },
   }, async (request) =>
     request.withSchool(async (tx) => {
-      const { classId, studentId, status } = request.query
-      const termId = await resolveTermId(tx, request.query.termId)
-      let query = selectInvoices(tx).where('i.termId', '=', termId).where('i.status', '<>', 'void')
+      const { classId, studentId, status, allTerms } = request.query
+      if (allTerms && !studentId) throw badRequest('allTerms needs a studentId')
+      let query = selectInvoices(tx).where('i.status', '<>', 'void')
+      if (!allTerms) query = query.where('i.termId', '=', await resolveTermId(tx, request.query.termId))
       if (classId) query = query.where('s.classId', '=', classId)
       if (studentId) query = query.where('i.studentId', '=', studentId)
       if (status === 'paid') query = query.where(sql<boolean>`coalesce(b.balance_minor, 0) <= 0`)

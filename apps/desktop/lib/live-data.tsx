@@ -10,7 +10,8 @@ interface LiveDataContextValue {
 
 const LiveDataContext = createContext<LiveDataContextValue>({ version: 0, bump: () => {} })
 
-const POLL_INTERVAL_MS = 8_000
+// Screens re-fetch on this interval so changes made on other computers show up.
+const POLL_INTERVAL_MS = 30_000
 
 export function LiveDataProvider({ children }: { children: React.ReactNode }) {
   const [version, setVersion] = useState(0)

@@ -3,26 +3,25 @@ import { useState, useEffect } from 'react'
 import { useSearchParams } from 'next/navigation'
 import Link from 'next/link'
 import { ArrowLeft, Edit, FileText, Receipt, ArrowRightLeft, CheckCircle2 } from 'lucide-react'
-import { api, Student, ResultRow, Payment, Class } from '@/lib/api'
+import { api, Student, Result, Payment, Class, Invoice } from '@/lib/api'
 import { toTitleCase } from '@/lib/utils'
+import { formatAmount, formatDate, formatMoney, titleCase } from '@/lib/format'
+import { useAuth } from '@/lib/auth-context'
 
-function getGrade(total: number) {
-  if (total >= 80) return 'A'
-  if (total >= 70) return 'B'
-  if (total >= 60) return 'C'
-  if (total >= 50) return 'D'
-  if (total >= 40) return 'E'
-  return 'F'
+const METHOD_LABELS: Record<string, string> = {
+  cash: 'Cash', mobile_money: 'Mobile money', bank_transfer: 'Bank transfer', cheque: 'Cheque', card: 'Card', other: 'Other',
 }
 
 export default function StudentDetail() {
   const searchParams = useSearchParams()
   const id = searchParams.get('id') ?? ''
-  const studentId = parseInt(id)
+  const studentId = id
+  const { can } = useAuth()
 
   const [student, setStudent] = useState<Student | null>(null)
-  const [results, setResults] = useState<ResultRow[]>([])
+  const [results, setResults] = useState<Result[]>([])
   const [payments, setPayments] = useState<Payment[]>([])
+  const [invoices, setInvoices] = useState<Invoice[]>([])
   const [loading, setLoading] = useState(true)
   const [classes, setClasses] = useState<Class[]>([])
   const [transferring, setTransferring] = useState(false)
@@ -31,25 +30,30 @@ export default function StudentDetail() {
   const [transferDone, setTransferDone] = useState(false)
 
   useEffect(() => {
+    if (!studentId) return
+    const canSeeResults = can('results')
+    const canSeeFees = can('billing')
     Promise.all([
       api.getStudent(studentId),
-      api.getResults({ studentId }),
-      api.getPayments(),
+      canSeeResults ? api.getResults({ studentId, allTerms: true }) : Promise.resolve([]),
+      canSeeFees ? api.getPayments({ studentId }) : Promise.resolve([]),
+      canSeeFees ? api.getInvoices({ studentId, allTerms: true }) : Promise.resolve([]),
       api.getClasses(),
-    ]).then(([s, r, p, cls]) => {
+    ]).then(([s, r, p, inv, cls]) => {
       setStudent(s)
       setResults(r)
-      setPayments(p.filter(pay => pay.studentId === studentId))
+      setPayments(p)
+      setInvoices(inv)
       setClasses(cls)
-    }).finally(() => setLoading(false))
-  }, [studentId])
+    }).catch(() => setStudent(null)).finally(() => setLoading(false))
+  }, [studentId, can])
 
   async function handleTransfer() {
     if (!newClassId || !student) return
     setTransferSaving(true)
     try {
-      const updated = await api.updateStudent(student.id, { classId: parseInt(newClassId) })
-      setStudent(prev => prev ? { ...prev, classId: updated.classId, class: updated.class } : prev)
+      const updated = await api.updateStudent(student.id, { classId: newClassId })
+      setStudent(updated)
       setTransferDone(true)
       setTransferring(false)
       setTimeout(() => setTransferDone(false), 3000)
@@ -70,16 +74,17 @@ export default function StudentDetail() {
     <div style={{ padding: 40, fontFamily: 'system-ui' }}>Student not found.</div>
   )
 
-  const groupedResults: Record<string, ResultRow[]> = {}
+  // Newest term first (the API returns them in that order).
+  const groupedResults: Record<string, Result[]> = {}
   for (const r of results) {
-    const key = `${r.term} ${r.year}`
+    const key = `${r.termName} · ${r.academicYearName}`
     if (!groupedResults[key]) groupedResults[key] = []
     groupedResults[key].push(r)
   }
 
-  const totalPaid = payments.reduce((s, p) => s + p.paid, 0)
-  const totalBalance = payments.reduce((s, p) => s + p.balance, 0)
-  const totalBilled = payments.reduce((s, p) => s + p.amount, 0)
+  const totalBilled = invoices.reduce((s, i) => s + i.totalMinor, 0)
+  const totalPaid = invoices.reduce((s, i) => s + i.paidMinor, 0)
+  const totalBalance = invoices.reduce((s, i) => s + Math.max(i.balanceMinor, 0), 0)
 
   return (
     <div style={{ minHeight: '100vh', background: 'var(--cream)' }}>
@@ -94,7 +99,7 @@ export default function StudentDetail() {
               <span style={{ fontFamily: 'system-ui', fontSize: 10, letterSpacing: '0.12em', textTransform: 'uppercase', color: 'var(--gold)', fontWeight: 700 }}>Students</span>
             </div>
             <h1 style={{ fontFamily: 'Georgia, serif', fontSize: 'clamp(18px,4vw,24px)', fontWeight: 700, color: 'var(--navy)', letterSpacing: '-0.02em', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{toTitleCase(student.name)}</h1>
-            <div style={{ fontFamily: 'monospace', fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>{student.studentId}</div>
+            <div style={{ fontFamily: 'monospace', fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>{student.studentNo}</div>
           </div>
         </div>
         <Link href={`/students/edit?id=${student.id}`} style={{ display: 'inline-flex', alignItems: 'center', gap: 7, padding: '10px 20px', background: 'var(--surface)', color: 'var(--navy)', border: '1px solid var(--border)', borderRadius: 10, fontFamily: 'system-ui', fontSize: 13, fontWeight: 600, textDecoration: 'none', whiteSpace: 'nowrap', flexShrink: 0 }}>
@@ -111,10 +116,10 @@ export default function StudentDetail() {
             <div style={{ fontFamily: 'Georgia, serif', fontSize: 16, fontWeight: 700, color: 'var(--navy)', marginBottom: 6 }}>{toTitleCase(student.name)}</div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
               <span style={{ background: 'rgba(139,26,26,0.07)', color: 'var(--navy)', fontSize: 11, fontWeight: 600, padding: '3px 10px', borderRadius: 20 }}>
-                {transferDone ? <span style={{ color: '#15803d' }}>✓ Transferred</span> : student.class?.name}
+                {transferDone ? <span style={{ color: '#15803d' }}>✓ Transferred</span> : student.className}
               </span>
               {!transferring && (
-                <button onClick={() => { setTransferring(true); setNewClassId(String(student.classId)) }} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '3px 9px', borderRadius: 20, border: '1px solid var(--border)', background: 'transparent', color: 'var(--text-secondary)', fontFamily: 'system-ui', fontSize: 10, fontWeight: 600, cursor: 'pointer' }}>
+                <button onClick={() => { setTransferring(true); setNewClassId(student.classId) }} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '3px 9px', borderRadius: 20, border: '1px solid var(--border)', background: 'transparent', color: 'var(--text-secondary)', fontFamily: 'system-ui', fontSize: 10, fontWeight: 600, cursor: 'pointer' }}>
                   <ArrowRightLeft size={10} /> Transfer
                 </button>
               )}
@@ -134,9 +139,9 @@ export default function StudentDetail() {
           </div>
           <div style={{ padding: '16px 20px', display: 'flex', flexDirection: 'column', gap: 12 }}>
             {([
-              ['Student ID', student.studentId],
-              ['Gender', student.gender],
-              ['Date of Birth', new Date(student.dob).toLocaleDateString('en-GH')],
+              ['Student ID', student.studentNo],
+              ['Gender', titleCase(student.gender)],
+              ['Date of Birth', formatDate(student.dateOfBirth)],
               ['Phone', student.phone || '—'],
               ['Address', student.address || '—'],
             ] as [string, string][]).map(([label, value]) => (
@@ -146,12 +151,12 @@ export default function StudentDetail() {
               </div>
             ))}
           </div>
-          {student.parent && (
+          {student.parentName && (
             <div style={{ padding: '16px 20px', borderTop: '1px solid var(--border-soft)' }}>
               <div style={{ fontFamily: 'system-ui', fontSize: 10, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 8 }}>Parent / Guardian</div>
-              <div style={{ fontFamily: 'system-ui', fontSize: 13, fontWeight: 600, color: 'var(--navy)' }}>{toTitleCase(student.parent.name)}</div>
-              <div style={{ fontFamily: 'system-ui', fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>{student.parent.phone}</div>
-              {student.parent.email && <div style={{ fontFamily: 'system-ui', fontSize: 11, color: 'var(--text-muted)' }}>{student.parent.email}</div>}
+              <div style={{ fontFamily: 'system-ui', fontSize: 13, fontWeight: 600, color: 'var(--navy)' }}>{toTitleCase(student.parentName)}</div>
+              <div style={{ fontFamily: 'system-ui', fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>{student.parentPhone}</div>
+              {student.parentEmail && <div style={{ fontFamily: 'system-ui', fontSize: 11, color: 'var(--text-muted)' }}>{student.parentEmail}</div>}
             </div>
           )}
         </div>
@@ -160,15 +165,15 @@ export default function StudentDetail() {
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(120px,1fr))', gap: 12 }}>
             <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 12, padding: '16px 18px' }}>
               <div style={{ fontFamily: 'system-ui', fontSize: 11, color: 'var(--text-muted)', marginBottom: 4 }}>Total Billed</div>
-              <div style={{ fontFamily: 'Georgia, serif', fontSize: 20, fontWeight: 700, color: 'var(--navy)' }}>GHS {totalBilled.toLocaleString()}</div>
+              <div style={{ fontFamily: 'Georgia, serif', fontSize: 20, fontWeight: 700, color: 'var(--navy)' }}>{formatMoney(totalBilled)}</div>
             </div>
             <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderLeft: '3px solid #16a34a', borderRadius: 12, padding: '16px 18px' }}>
               <div style={{ fontFamily: 'system-ui', fontSize: 11, color: '#15803d', marginBottom: 4 }}>Total Paid</div>
-              <div style={{ fontFamily: 'Georgia, serif', fontSize: 20, fontWeight: 700, color: 'var(--navy)' }}>GHS {totalPaid.toLocaleString()}</div>
+              <div style={{ fontFamily: 'Georgia, serif', fontSize: 20, fontWeight: 700, color: 'var(--navy)' }}>{formatMoney(totalPaid)}</div>
             </div>
             <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderLeft: '3px solid #dc2626', borderRadius: 12, padding: '16px 18px' }}>
               <div style={{ fontFamily: 'system-ui', fontSize: 11, color: '#b91c1c', marginBottom: 4 }}>Outstanding</div>
-              <div style={{ fontFamily: 'Georgia, serif', fontSize: 20, fontWeight: 700, color: 'var(--navy)' }}>GHS {totalBalance.toLocaleString()}</div>
+              <div style={{ fontFamily: 'Georgia, serif', fontSize: 20, fontWeight: 700, color: 'var(--navy)' }}>{formatMoney(totalBalance)}</div>
             </div>
           </div>
 
@@ -184,11 +189,11 @@ export default function StudentDetail() {
                 <div style={{ fontFamily: 'system-ui', fontSize: 10, fontWeight: 700, color: 'var(--navy)', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 10 }}>{termYear}</div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                   {termResults.map(r => {
-                    const grade = getGrade(r.total)
+                    const grade = r.grade
                     const gradeColors: Record<string, string> = { A: '#15803d', B: '#C9A84C', C: '#8B1A1A', D: '#b45309', E: '#c2410c', F: '#b91c1c' }
                     return (
                       <div key={r.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                        <span style={{ fontFamily: 'system-ui', fontSize: 13, color: 'var(--navy)' }}>{r.subject?.name}</span>
+                        <span style={{ fontFamily: 'system-ui', fontSize: 13, color: 'var(--navy)' }}>{r.subjectName}</span>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                           <span style={{ fontFamily: 'system-ui', fontSize: 11, color: 'var(--text-muted)' }}>CA: {r.ca} | Exam: {r.exam}</span>
                           <span style={{ fontFamily: 'Georgia, serif', fontSize: 14, fontWeight: 700, color: 'var(--navy)', width: 32, textAlign: 'right' }}>{r.total}</span>
@@ -212,12 +217,12 @@ export default function StudentDetail() {
             ) : payments.map((p, i) => (
               <div key={p.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 20px', borderBottom: i < payments.length - 1 ? '1px solid var(--border-soft)' : 'none' }}>
                 <div>
-                  <div style={{ fontFamily: 'system-ui', fontSize: 13, fontWeight: 600, color: 'var(--navy)' }}>{p.feeType}</div>
-                  <div style={{ fontFamily: 'system-ui', fontSize: 11, color: 'var(--text-muted)' }}>{p.term} · {p.year}</div>
+                  <div style={{ fontFamily: 'system-ui', fontSize: 13, fontWeight: 600, color: 'var(--navy)' }}>{p.receiptNo ?? 'Payment'} · {METHOD_LABELS[p.method] ?? p.method}</div>
+                  <div style={{ fontFamily: 'system-ui', fontSize: 11, color: 'var(--text-muted)' }}>{formatDate(p.paidAt)}{p.invoiceNo ? ` · ${p.invoiceNo}` : ''}</div>
                 </div>
                 <div style={{ textAlign: 'right' }}>
-                  <div style={{ fontFamily: 'Georgia, serif', fontSize: 14, fontWeight: 700, color: '#15803d' }}>GHS {p.paid.toFixed(2)}</div>
-                  {p.balance > 0 && <div style={{ fontFamily: 'system-ui', fontSize: 11, color: '#b91c1c', fontWeight: 500 }}>Bal: GHS {p.balance.toFixed(2)}</div>}
+                  <div style={{ fontFamily: 'Georgia, serif', fontSize: 14, fontWeight: 700, color: p.status === 'reversed' ? 'var(--text-muted)' : '#15803d', textDecoration: p.status === 'reversed' ? 'line-through' : 'none' }}>GHS {formatAmount(p.amountMinor)}</div>
+                  {p.status === 'reversed' && <div style={{ fontFamily: 'system-ui', fontSize: 11, color: '#b91c1c', fontWeight: 500 }}>Reversed</div>}
                 </div>
               </div>
             ))}

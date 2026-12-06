@@ -33,7 +33,7 @@ export default function EditStudent() {
   const router = useRouter()
   const searchParams = useSearchParams()
   const id = searchParams.get('id') ?? ''
-  const studentId = parseInt(id)
+  const studentId = searchParams.get('id') ?? ''
 
   const { register, handleSubmit, reset } = useForm<StudentForm>()
   const [classes, setClasses] = useState<Class[]>([])
@@ -49,13 +49,13 @@ export default function EditStudent() {
     api.getClasses().then(setClasses).catch(() => {})
     api.getParents().then(setParents).catch(() => {})
     api.getStudent(studentId).then(student => {
-      setPhoto(student.photo ?? null)
+      setPhoto(student.photoUrl ?? null)
       reset({
         name: student.name,
-        gender: student.gender,
-        dob: student.dob.split('T')[0],
-        classId: String(student.classId),
-        parentId: student.parentId ? String(student.parentId) : '',
+        gender: student.gender === 'female' ? 'Female' : 'Male',
+        dob: student.dateOfBirth,
+        classId: student.classId,
+        parentId: student.parentId ?? '',
         phone: student.phone ?? '',
         address: student.address ?? '',
       })
@@ -75,13 +75,13 @@ export default function EditStudent() {
     try {
       await api.updateStudent(studentId, {
         name: toTitleCase(data.name),
-        gender: data.gender,
-        dob: data.dob,
-        classId: parseInt(data.classId),
-        parentId: data.parentId ? parseInt(data.parentId) : null,
-        phone: data.phone || undefined,
-        address: data.address || undefined,
-        photo: photo ?? undefined,
+        gender: data.gender.toLowerCase() as 'male' | 'female',
+        dateOfBirth: data.dob,
+        classId: data.classId,
+        parentId: data.parentId || null,
+        phone: data.phone || null,
+        address: data.address || null,
+        photoUrl: photo,
       })
       router.push(`/students/detail?id=${studentId}`)
     } catch (e: any) {

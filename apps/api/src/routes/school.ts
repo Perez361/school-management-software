@@ -1,7 +1,7 @@
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod'
 import { z } from 'zod'
 import { conflict, notFound } from '../lib/errors.js'
-import { idParams, isoDate, optionalText } from '../lib/queries.js'
+import { idParams, isoDate, optionalText, optionalEmail } from '../lib/queries.js'
 
 export const schoolRoutes: FastifyPluginAsyncZod = async (app) => {
   // School profile + current term. Every staff member needs this (report
@@ -28,7 +28,7 @@ export const schoolRoutes: FastifyPluginAsyncZod = async (app) => {
         motto: optionalText(200),
         address: optionalText(),
         phone: optionalText(40),
-        email: z.email().nullish(),
+        email: optionalEmail,
         reportNextTermName: optionalText(100),
         reportNextTermFeeMinor: z.number().int().min(0).default(0),
       }),

@@ -1,26 +1,56 @@
 'use client'
-import { useState, useEffect } from 'react'
+// One invoice: what was charged, every payment against it, and the balance.
+// Payments are corrected by reversing them; an unpaid invoice can be voided.
+import { useCallback, useEffect, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import Link from 'next/link'
-import { ArrowLeft, Download, Receipt } from 'lucide-react'
-import { api, Payment } from '@/lib/api'
+import { ArrowLeft, Download, Receipt, Plus } from 'lucide-react'
+import { api, InvoiceDetail } from '@/lib/api'
+import { useAuth } from '@/lib/auth-context'
+import { formatAmount, formatDate } from '@/lib/format'
+
+const METHOD_LABELS: Record<string, string> = {
+  cash: 'Cash', mobile_money: 'Mobile money', bank_transfer: 'Bank transfer', cheque: 'Cheque', card: 'Card', other: 'Other',
+}
+const small: React.CSSProperties = { padding: '4px 10px', borderRadius: 7, border: '1px solid var(--border)', background: 'var(--surface)', fontFamily: 'system-ui', fontSize: 11, fontWeight: 600, cursor: 'pointer' }
 
 export default function InvoicePage() {
   const searchParams = useSearchParams()
-  const paymentId = parseInt(searchParams.get('id') ?? '')
+  const invoiceId = searchParams.get('id') ?? ''
+  const { school } = useAuth()
 
-  const [payment, setPayment] = useState<Payment | null>(null)
+  const [invoice, setInvoice] = useState<InvoiceDetail | null>(null)
   const [loading, setLoading] = useState(true)
+  const [busy, setBusy] = useState('')
+  const [error, setError] = useState('')
 
-  useEffect(() => {
-    api.getPayments().then(pays => {
-      const found = pays.find(p => p.id === paymentId) ?? null
-      setPayment(found)
-    }).finally(() => setLoading(false))
-  }, [paymentId])
+  const load = useCallback(() => {
+    if (!invoiceId) { setLoading(false); return }
+    return api.getInvoice(invoiceId).then(setInvoice).catch(() => setInvoice(null)).finally(() => setLoading(false))
+  }, [invoiceId])
+  useEffect(() => { void load() }, [load])
+
+  async function reverse(paymentId: string, receiptNo: string | null) {
+    const reason = prompt(`Why is payment ${receiptNo ?? ''} being reversed? (e.g. entered twice)`)
+    if (!reason || reason.trim().length < 3) return
+    setBusy(paymentId); setError('')
+    try { await api.reversePayment(paymentId, reason.trim()); await load() }
+    catch (e: unknown) { setError(e instanceof Error ? e.message : String(e)) }
+    finally { setBusy('') }
+  }
+
+  async function voidInvoice() {
+    if (!invoice) return
+    const reason = prompt(`Why is invoice ${invoice.invoiceNo} being cancelled?`)
+    if (!reason || reason.trim().length < 3) return
+    setBusy('void'); setError('')
+    try { await api.voidInvoice(invoice.id, reason.trim()); await load() }
+    catch (e: unknown) { setError(e instanceof Error ? e.message : String(e)) }
+    finally { setBusy('') }
+  }
 
   async function handleDownload() {
-    if (!payment) return
+    if (!invoice) return
     const { jsPDF } = await import('jspdf')
     const autoTable = (await import('jspdf-autotable')).default
     const doc = new jsPDF()
@@ -31,61 +61,73 @@ export default function InvoicePage() {
     doc.setTextColor(255, 255, 255)
     doc.setFontSize(15)
     doc.setFont('helvetica', 'bold')
-    doc.text('FEE INVOICE', pw / 2, 11, { align: 'center' })
+    doc.text(school?.name?.toUpperCase() ?? 'FEE INVOICE', pw / 2, 11, { align: 'center' })
     doc.setFontSize(9)
     doc.setFont('helvetica', 'normal')
-    doc.text(`Receipt #${payment.id}`, pw / 2, 21, { align: 'center' })
+    doc.text(`Invoice ${invoice.invoiceNo}`, pw / 2, 21, { align: 'center' })
 
     doc.setTextColor(0)
     let y = 38
     doc.setFontSize(10)
-    doc.setFont('helvetica', 'bold')
-    doc.text('Student:', 14, y)
-    doc.setFont('helvetica', 'normal')
-    doc.text(payment.student?.name ?? '', 45, y)
-    doc.setFont('helvetica', 'bold')
-    doc.text('Class:', 110, y)
-    doc.setFont('helvetica', 'normal')
-    doc.text(payment.student?.class?.name ?? '', 130, y)
+    const field = (label: string, value: string, x: number) => {
+      doc.setFont('helvetica', 'bold'); doc.text(label, x, y)
+      doc.setFont('helvetica', 'normal'); doc.text(value, x + 26, y)
+    }
+    field('Student:', `${invoice.studentName} (${invoice.studentNo})`, 14)
+    field('Class:', invoice.className, 120)
     y += 7
-    doc.setFont('helvetica', 'bold')
-    doc.text('Term:', 14, y)
-    doc.setFont('helvetica', 'normal')
-    doc.text(`${payment.term} / ${payment.year}`, 45, y)
+    field('Term:', invoice.termName, 14)
+    field('Issued:', formatDate(invoice.issuedAt), 120)
 
     autoTable(doc, {
-      startY: y + 12,
-      head: [['Fee Item', 'Amount (GHS)', 'Paid (GHS)', 'Balance (GHS)']],
-      body: [[
-        payment.feeType,
-        payment.amount.toFixed(2),
-        payment.paid.toFixed(2),
-        payment.balance.toFixed(2),
-      ]],
+      startY: y + 10,
+      head: [['Fee', 'Amount (GHS)']],
+      body: [
+        ...invoice.lines.map(l => [l.description, formatAmount(l.amountMinor)]),
+        [{ content: 'Total', styles: { fontStyle: 'bold' } }, { content: formatAmount(invoice.totalMinor), styles: { fontStyle: 'bold' } }],
+      ],
       theme: 'grid',
       headStyles: { fillColor: [22, 163, 74], textColor: 255, fontSize: 9 },
       bodyStyles: { fontSize: 9 },
       margin: { left: 14, right: 14 },
     })
 
-    doc.save(`invoice-${payment.id}.pdf`)
+    const paidRows = invoice.payments.filter(p => p.status === 'success')
+    if (paidRows.length > 0) {
+      // @ts-expect-error lastAutoTable is added by jspdf-autotable
+      const afterLines = doc.lastAutoTable.finalY as number
+      autoTable(doc, {
+        startY: afterLines + 8,
+        head: [['Receipt', 'Date', 'Method', 'Paid (GHS)']],
+        body: paidRows.map(p => [p.receiptNo ?? '', formatDate(p.paidAt), METHOD_LABELS[p.method] ?? p.method, formatAmount(p.amountMinor)]),
+        theme: 'grid',
+        headStyles: { fillColor: [22, 163, 74], textColor: 255, fontSize: 9 },
+        bodyStyles: { fontSize: 9 },
+        margin: { left: 14, right: 14 },
+      })
+    }
+
+    // @ts-expect-error lastAutoTable is added by jspdf-autotable
+    const end = (doc.lastAutoTable.finalY as number) + 10
+    doc.setFont('helvetica', 'bold')
+    doc.text(`Paid: GHS ${formatAmount(invoice.paidMinor)}     Balance: GHS ${formatAmount(invoice.balanceMinor)}`, 14, end)
+
+    doc.save(`${invoice.invoiceNo}.pdf`)
   }
 
   if (loading) {
+    return <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100vh', fontFamily: 'system-ui', color: 'var(--text-muted)' }}>Loading…</div>
+  }
+
+  if (!invoice) {
     return (
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100vh', fontFamily: 'system-ui', color: 'var(--text-muted)' }}>
-        Loading…
+      <div style={{ minHeight: '100vh', background: 'var(--cream)', padding: 40 }}>
+        <div style={{ fontFamily: 'system-ui', color: 'var(--text-muted)' }}>Invoice not found.</div>
       </div>
     )
   }
 
-  if (!payment) {
-    return (
-      <div style={{ minHeight: '100vh', background: 'var(--cream)', padding: 40 }}>
-        <div style={{ fontFamily: 'system-ui', color: 'var(--text-muted)' }}>Payment not found.</div>
-      </div>
-    )
-  }
+  const voided = invoice.status === 'void'
 
   return (
     <div style={{ minHeight: '100vh', background: 'var(--cream)' }}>
@@ -99,27 +141,38 @@ export default function InvoicePage() {
               <div style={{ width: 24, height: 3, background: 'var(--gold)', borderRadius: 2 }} />
               <span style={{ fontFamily: 'system-ui', fontSize: 10, letterSpacing: '0.12em', textTransform: 'uppercase', color: 'var(--gold)', fontWeight: 700 }}>Billing</span>
             </div>
-            <h1 style={{ fontFamily: 'Georgia, serif', fontSize: 'clamp(18px,4vw,24px)', fontWeight: 700, color: 'var(--navy)', letterSpacing: '-0.02em' }}>Invoice #{payment.id}</h1>
+            <h1 style={{ fontFamily: 'Georgia, serif', fontSize: 'clamp(18px,4vw,24px)', fontWeight: 700, color: 'var(--navy)', letterSpacing: '-0.02em' }}>
+              Invoice {invoice.invoiceNo}{voided && <span style={{ marginLeft: 10, fontSize: 13, color: '#b91c1c' }}>Cancelled</span>}
+            </h1>
           </div>
         </div>
-        <button onClick={handleDownload} style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '10px 20px', background: 'var(--navy)', color: 'var(--gold-pale)', border: 'none', borderRadius: 10, fontFamily: 'system-ui', fontSize: 13, fontWeight: 600, cursor: 'pointer', boxShadow: '0 2px 10px rgba(139,26,26,0.2)', whiteSpace: 'nowrap' }}>
-          <Download size={15} /> Download PDF
-        </button>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          {!voided && invoice.balanceMinor > 0 && (
+            <Link href={`/billing/new?studentId=${invoice.studentId}&invoiceId=${invoice.id}`} style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '10px 18px', background: 'var(--surface)', color: 'var(--navy)', border: '1px solid var(--border)', borderRadius: 10, fontFamily: 'system-ui', fontSize: 13, fontWeight: 600, textDecoration: 'none', whiteSpace: 'nowrap' }}>
+              <Plus size={15} /> Record payment
+            </Link>
+          )}
+          <button onClick={handleDownload} style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '10px 20px', background: 'var(--navy)', color: 'var(--gold-pale)', border: 'none', borderRadius: 10, fontFamily: 'system-ui', fontSize: 13, fontWeight: 600, cursor: 'pointer', boxShadow: '0 2px 10px rgba(139,26,26,0.2)', whiteSpace: 'nowrap' }}>
+            <Download size={15} /> Download PDF
+          </button>
+        </div>
       </div>
 
-      <div style={{ padding: 'clamp(12px,3vw,28px) clamp(16px,4vw,32px)', maxWidth: 680 }}>
+      <div style={{ padding: 'clamp(12px,3vw,28px) clamp(16px,4vw,32px)', maxWidth: 720, display: 'flex', flexDirection: 'column', gap: 16 }}>
+        {error && <div style={{ padding: '12px 16px', borderRadius: 10, background: '#fef2f2', border: '1px solid #fecaca', fontFamily: 'system-ui', fontSize: 13, color: '#b91c1c' }}>{error}</div>}
+
         <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 14, overflow: 'hidden' }}>
           <div style={{ padding: '14px 22px', borderBottom: '1px solid var(--border-soft)', background: 'var(--gold-pale)', display: 'flex', alignItems: 'center', gap: 10 }}>
             <Receipt size={16} color="#15803d" />
             <span style={{ fontFamily: 'Georgia, serif', fontSize: 14, fontWeight: 700, color: 'var(--navy)' }}>Fee Invoice</span>
           </div>
           <div style={{ padding: 'clamp(16px,3vw,24px)' }}>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(140px,1fr))', gap: 16, marginBottom: 24 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(140px,1fr))', gap: 16, marginBottom: 20 }}>
               {[
-                ['Student', payment.student?.name ?? '—'],
-                ['Class', payment.student?.class?.name ?? '—'],
-                ['Fee Type', payment.feeType],
-                ['Term', `${payment.term} / ${payment.year}`],
+                ['Student', `${invoice.studentName} (${invoice.studentNo})`],
+                ['Class', invoice.className],
+                ['Term', invoice.termName],
+                ['Issued', formatDate(invoice.issuedAt)],
               ].map(([label, value]) => (
                 <div key={label}>
                   <div style={{ fontFamily: 'system-ui', fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 4 }}>{label}</div>
@@ -127,6 +180,16 @@ export default function InvoicePage() {
                 </div>
               ))}
             </div>
+
+            <div style={{ borderRadius: 10, border: '1px solid var(--border)', overflow: 'hidden', marginBottom: 16 }}>
+              {invoice.lines.map((l, i) => (
+                <div key={l.id} style={{ display: 'flex', justifyContent: 'space-between', padding: '10px 16px', borderBottom: i < invoice.lines.length - 1 ? '1px solid var(--border-soft)' : 'none', fontFamily: 'system-ui', fontSize: 13 }}>
+                  <span style={{ color: 'var(--navy)' }}>{l.description}</span>
+                  <span style={{ fontFamily: 'Georgia, serif', fontWeight: 600 }}>GHS {formatAmount(l.amountMinor)}</span>
+                </div>
+              ))}
+            </div>
+
             <div style={{ borderRadius: 10, overflow: 'hidden', border: '1px solid var(--border)' }}>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', background: 'var(--navy)', padding: '10px 16px' }}>
                 {['Total Billed (GHS)', 'Paid (GHS)', 'Balance (GHS)'].map(h => (
@@ -134,23 +197,51 @@ export default function InvoicePage() {
                 ))}
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', padding: '14px 16px', background: 'var(--surface-2)' }}>
-                <div style={{ fontFamily: 'Georgia, serif', fontSize: 20, fontWeight: 700, color: 'var(--navy)' }}>{payment.amount.toFixed(2)}</div>
-                <div style={{ fontFamily: 'Georgia, serif', fontSize: 20, fontWeight: 700, color: '#15803d' }}>{payment.paid.toFixed(2)}</div>
-                <div style={{ fontFamily: 'Georgia, serif', fontSize: 20, fontWeight: 700, color: payment.balance > 0 ? '#b91c1c' : '#15803d' }}>{payment.balance.toFixed(2)}</div>
+                <div style={{ fontFamily: 'Georgia, serif', fontSize: 20, fontWeight: 700, color: 'var(--navy)' }}>{formatAmount(invoice.totalMinor)}</div>
+                <div style={{ fontFamily: 'Georgia, serif', fontSize: 20, fontWeight: 700, color: '#15803d' }}>{formatAmount(invoice.paidMinor)}</div>
+                <div style={{ fontFamily: 'Georgia, serif', fontSize: 20, fontWeight: 700, color: invoice.balanceMinor > 0 ? '#b91c1c' : '#15803d' }}>{formatAmount(invoice.balanceMinor)}</div>
               </div>
             </div>
-            {payment.balance === 0 && (
+            {!voided && invoice.balanceMinor <= 0 && (
               <div style={{ marginTop: 16, padding: '10px 16px', borderRadius: 8, background: 'rgba(22,163,74,0.07)', border: '1px solid rgba(22,163,74,0.2)', fontFamily: 'system-ui', fontSize: 13, fontWeight: 600, color: '#15803d' }}>
                 ✅ Fully Paid — No outstanding balance
               </div>
             )}
-            {payment.balance > 0 && (
+            {!voided && invoice.balanceMinor > 0 && (
               <div style={{ marginTop: 16, padding: '10px 16px', borderRadius: 8, background: 'rgba(185,28,28,0.07)', border: '1px solid rgba(185,28,28,0.2)', fontFamily: 'system-ui', fontSize: 13, fontWeight: 600, color: '#b91c1c' }}>
-                ⚠️ Outstanding balance of GHS {payment.balance.toFixed(2)} remaining
+                ⚠️ Outstanding balance of GHS {formatAmount(invoice.balanceMinor)} remaining
               </div>
             )}
           </div>
         </div>
+
+        <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 14, overflow: 'hidden' }}>
+          <div style={{ padding: '14px 22px', borderBottom: '1px solid var(--border-soft)', background: 'var(--gold-pale)', fontFamily: 'Georgia, serif', fontSize: 14, fontWeight: 700, color: 'var(--navy)' }}>Payments</div>
+          {invoice.payments.length === 0
+            ? <div style={{ padding: '24px 22px', fontFamily: 'system-ui', fontSize: 13, color: 'var(--text-muted)' }}>No payments yet.</div>
+            : invoice.payments.map((p, i) => (
+              <div key={p.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, padding: '12px 22px', borderBottom: i < invoice.payments.length - 1 ? '1px solid var(--border-soft)' : 'none', fontFamily: 'system-ui', fontSize: 13 }}>
+                <div>
+                  <div style={{ fontWeight: 600, color: 'var(--navy)' }}>{p.receiptNo} · {METHOD_LABELS[p.method] ?? p.method}</div>
+                  <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{formatDate(p.paidAt)}{p.notes ? ` · ${p.notes}` : ''}</div>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <span style={{ fontFamily: 'Georgia, serif', fontWeight: 700, color: p.status === 'reversed' ? 'var(--text-muted)' : '#15803d', textDecoration: p.status === 'reversed' ? 'line-through' : 'none' }}>GHS {formatAmount(p.amountMinor)}</span>
+                  {p.status === 'reversed'
+                    ? <span style={{ fontSize: 11, fontWeight: 600, color: '#b91c1c' }}>Reversed</span>
+                    : <button type="button" onClick={() => reverse(p.id, p.receiptNo)} disabled={busy !== ''} style={{ ...small, color: '#b91c1c' }}>{busy === p.id ? '…' : 'Reverse'}</button>}
+                </div>
+              </div>
+            ))}
+        </div>
+
+        {!voided && invoice.paidMinor === 0 && (
+          <div>
+            <button type="button" onClick={voidInvoice} disabled={busy !== ''} style={{ ...small, color: '#b91c1c', padding: '8px 14px', fontSize: 12 }}>
+              {busy === 'void' ? 'Cancelling…' : 'Cancel this invoice'}
+            </button>
+          </div>
+        )}
       </div>
     </div>
   )

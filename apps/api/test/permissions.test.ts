@@ -24,14 +24,9 @@ describe.skipIf(!hasDatabase)('role permissions', () => {
   afterAll(async () => ctx?.close())
 
   it('lets every role read the basics', async () => {
-    for (const api of [admin, teacher, accountant]) {
-      expect((await api.get('/school')).status).toBe(200)
-      expect((await api.get('/classes')).status).toBe(200)
-      expect((await api.get('/subjects')).status).toBe(200)
-      expect((await api.get('/students')).status).toBe(200)
-      expect((await api.get('/dashboard')).status).toBe(200)
-      expect((await api.get(`/students/${studentId}/report-card`)).status).toBe(200)
-    }
+    const paths = ['/school', '/classes', '/subjects', '/students', '/dashboard', `/students/${studentId}/report-card`]
+    const checks = [admin, teacher, accountant].flatMap((api) => paths.map(async (path) => [path, (await api.get(path)).status]))
+    for (const [path, status] of await Promise.all(checks)) expect(status, String(path)).toBe(200)
   })
 
   it('lets only admins manage students, staff, users, classes, settings and promotion', async () => {

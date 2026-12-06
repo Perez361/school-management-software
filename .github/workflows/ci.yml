@@ -31,7 +31,7 @@ jobs:
         run: pnpm test
 
       - name: Build desktop UI (static export for Tauri)
-        run: pnpm --filter @sms/desktop build:tauri
+        run: pnpm --filter @sms/desktop build
 
       # Lint reports 75 errors that existed before the monorepo move
       # (mostly `any` types and setState-in-effect). Reported, not blocking,

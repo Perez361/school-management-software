@@ -22,7 +22,7 @@ export default function ClassesPage() {
   }, [version])
 
   const activeNames = new Set(classes.map(c => c.name))
-  const totalStudents = classes.reduce((s, c) => s + (c.student_count ?? 0), 0)
+  const totalStudents = classes.reduce((s, c) => s + (c.studentCount ?? 0), 0)
 
   async function activate(name: string, level: string) {
     setWorking(name)
@@ -37,8 +37,8 @@ export default function ClassesPage() {
   async function deactivate(name: string) {
     const cls = classes.find(c => c.name === name)
     if (!cls) return
-    if ((cls.student_count ?? 0) > 0) {
-      alert(`Cannot remove ${name} — it has ${cls.student_count} enrolled student(s). Reassign them first.`)
+    if ((cls.studentCount ?? 0) > 0) {
+      alert(`Cannot remove ${name} — it has ${cls.studentCount} enrolled student(s). Reassign them first.`)
       return
     }
     if (!confirm(`Remove ${name} from your school?`)) return
@@ -105,7 +105,7 @@ export default function ClassesPage() {
                   const active = activeNames.has(gc.name)
                   const cls = classes.find(c => c.name === gc.name)
                   const busy = working === gc.name
-                  const studentCount = cls?.student_count ?? 0
+                  const studentCount = cls?.studentCount ?? 0
 
                   return (
                     <div key={gc.name} style={{

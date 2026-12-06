@@ -31,18 +31,22 @@ Run from the repository root.
 | Command | What it does |
 |---|---|
 | `pnpm install` | install everything |
-| `pnpm dev` | Next.js dev server for the desktop UI |
+| `pnpm dev` | API (http://localhost:4000) and desktop UI (http://localhost:3000) together |
 | `pnpm tauri:dev` | run the desktop app |
 | `pnpm api:dev` | run the API locally on http://localhost:4000 (restarts on changes) |
+
+To work on the desktop UI, run `pnpm dev` and open http://localhost:3000 (sign up
+a school, or sign in to one). The UI talks only to the API; there is no local
+database any more.
 | `pnpm tauri:build` | build the Windows installer |
 | `pnpm test` | run all tests |
 | `pnpm typecheck` | TypeScript checks |
 | `pnpm lint` | ESLint |
 | `pnpm build` | build all apps |
 
-`pnpm build` on the desktop app follows `.env.production`, which turns on demo
-mode for the Vercel demo (no static export). The Tauri build uses
-`pnpm --filter @sms/desktop build:tauri`, which turns demo mode off.
+The desktop UI calls the API at `NEXT_PUBLIC_API_URL` (default
+`http://localhost:4000`). Set it to the Render address when building the
+installer, e.g. `$env:NEXT_PUBLIC_API_URL='https://sms-api.onrender.com'; pnpm tauri:build`.
 
 ## Database
 

@@ -1,7 +1,8 @@
 'use client'
 import { useState, useEffect, useCallback } from 'react'
 import { Save, CheckCircle, BookOpen, Users, ClipboardList } from 'lucide-react'
-import { api, Student, Subject, Class, CAScore } from '@/lib/api'
+import { api, Student, Subject, Class } from '@/lib/api'
+import { TermSelect, useSelectedTerm } from '@/lib/terms'
 import { toTitleCase } from '@/lib/utils'
 import { useLiveData } from '@/lib/live-data'
 import { useAuth } from '@/lib/auth-context'
@@ -27,53 +28,47 @@ export default function ExamRecordsPage() {
   const [students,  setStudents]  = useState<Student[]>([])
   const [subjects,  setSubjects]  = useState<Subject[]>([])
   const [classId,   setClassId]   = useState('')
-  const [term,      setTerm]      = useState('Term 1')
-  const [year,      setYear]      = useState('')
+  const [termId,    setTermId]    = useSelectedTerm()
   const [subjectId, setSubjectId] = useState('')
-  const [caScores,  setCAScores]  = useState<Record<number, number | null>>({})
-  const [scores,    setScores]    = useState<Record<number, string>>({})
+  const [caScores,  setCAScores]  = useState<Record<string, number | null>>({})
+  const [scores,    setScores]    = useState<Record<string, string>>({})
   const [saving,    setSaving]    = useState(false)
   const [saved,     setSaved]     = useState(false)
   const [error,     setError]     = useState('')
 
   useEffect(() => {
-    Promise.all([api.getClasses(), api.getSubjects(), api.getSettings()]).then(([c, s, settings]) => {
+    Promise.all([api.getClasses(), api.getSubjects()]).then(([c, s]) => {
       setClasses(c); setSubjects(s)
-      if (settings) { setTerm(settings.currentTerm); setYear(settings.currentYear) }
-    })
+    }).catch(() => {})
   }, [version])
 
   useEffect(() => {
     if (!classId) { setStudents([]); setScores({}); setCAScores({}); return }
-    api.getStudents({ classId: parseInt(classId) }).then(data => {
+    api.getStudents({ classId }).then(data => {
       setStudents(data)
-      const init: Record<number, string> = {}
+      const init: Record<string, string> = {}
       data.forEach(s => { init[s.id] = '' })
       setScores(init)
     })
   }, [classId])
 
   const loadData = useCallback(() => {
-    if (!classId || !subjectId) return
-    const cid = parseInt(classId)
-    const sid = parseInt(subjectId)
+    if (!classId || !subjectId || !termId) return
     Promise.all([
-      api.getCAScores({ classId: cid, subjectId: sid, term, year }),
-      api.getResults({ classId: cid, term, year }),
+      api.getCAScores({ classId, subjectId, termId }),
+      api.getResults({ classId, subjectId, termId }),
     ]).then(([caRows, resultRows]) => {
-      const caMap: Record<number, number | null> = {}
-      caRows.forEach(ca => { caMap[ca.studentId] = ca.computedCA ?? null })
+      const caMap: Record<string, number | null> = {}
+      caRows.forEach(ca => { caMap[ca.studentId] = ca.caTotal ?? null })
       setCAScores(caMap)
 
       // Pre-fill existing exam scores (stored at 100-point scale); always start fresh per subject
-      const updated: Record<number, string> = {}
+      const updated: Record<string, string> = {}
       students.forEach(s => { updated[s.id] = '' })
-      resultRows
-        .filter(r => r.subjectId === sid)
-        .forEach(r => { updated[r.studentId] = String(r.exam) })
+      resultRows.forEach(r => { updated[r.studentId] = String(r.exam) })
       setScores(updated)
-    })
-  }, [classId, subjectId, term, year, students])
+    }).catch(() => {})
+  }, [classId, subjectId, termId, students])
 
   useEffect(() => { loadData() }, [loadData])
 
@@ -83,15 +78,19 @@ export default function ExamRecordsPage() {
       // Save students who have an exam score OR have a CA record (absent students get exam=0)
       const entries = Object.entries(scores).filter(([sid, v]) => {
         const hasExam = v.trim() !== ''
-        const hasCA = caScores[parseInt(sid)] !== null && caScores[parseInt(sid)] !== undefined
+        const hasCA = caScores[sid] !== null && caScores[sid] !== undefined
         return hasExam || hasCA
       })
-      await Promise.all(entries.map(([sid, examStr]) => {
-        const studentId = parseInt(sid)
-        const ca = caScores[studentId] ?? 0
-        const exam = examStr.trim() !== '' ? parseFloat(examStr) : 0
-        return api.upsertResult({ studentId, subjectId: parseInt(subjectId), term, year, ca, exam })
-      }))
+      if (entries.length === 0) { setSaving(false); return }
+      await api.saveResults({
+        subjectId,
+        termId: termId || undefined,
+        entries: entries.map(([studentId, examStr]) => ({
+          studentId,
+          ca: caScores[studentId] ?? 0,
+          exam: examStr.trim() !== '' ? parseFloat(examStr) : 0,
+        })),
+      })
       setSaved(true)
       bump()
       setTimeout(() => setSaved(false), 3000)
@@ -104,7 +103,7 @@ export default function ExamRecordsPage() {
 
   const filledCount = Object.entries(scores).filter(([sid, v]) => {
     const hasExam = v.trim() !== ''
-    const hasCA = caScores[parseInt(sid)] !== null && caScores[parseInt(sid)] !== undefined
+    const hasCA = caScores[sid] !== null && caScores[sid] !== undefined
     return hasExam || hasCA
   }).length
   const caLoadedCount = Object.values(caScores).filter(v => v !== null).length
@@ -133,8 +132,7 @@ export default function ExamRecordsPage() {
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(140px,1fr))', gap: 14 }}>
             <div><label style={labelStyle}>Class *</label><select style={selectStyle} value={classId} onChange={e => setClassId(e.target.value)}><option value="">Select class</option>{classes.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></div>
             <div><label style={labelStyle}>Subject *</label><select style={selectStyle} value={subjectId} onChange={e => setSubjectId(e.target.value)}><option value="">Select subject</option>{subjects.map(s => <option key={s.id} value={s.id}>{s.name} ({s.code})</option>)}</select></div>
-            <div><label style={labelStyle}>Term *</label><select style={selectStyle} value={term} onChange={e => setTerm(e.target.value)}><option>Term 1</option><option>Term 2</option><option>Term 3</option></select></div>
-            <div><label style={labelStyle}>Year *</label><input style={selectStyle} value={year} onChange={e => setYear(e.target.value)} placeholder="e.g. 2024/2025" /></div>
+            <div><label style={labelStyle}>Term *</label><TermSelect value={termId} onChange={setTermId} style={selectStyle} /></div>
           </div>
         </div>
 
@@ -208,7 +206,7 @@ export default function ExamRecordsPage() {
                     <div key={s.id} style={{ display: 'grid', gridTemplateColumns: '36px 1fr 110px 110px 130px 80px', gap: 10, padding: '10px 20px', alignItems: 'center', borderBottom: i < students.length - 1 ? '1px solid var(--border-soft)' : 'none' }}>
                       <div style={{ fontFamily: 'system-ui', fontSize: 12, color: 'var(--text-muted)', fontWeight: 500 }}>{i + 1}</div>
                       <div style={{ fontFamily: 'system-ui', fontSize: 13, fontWeight: 600, color: 'var(--navy)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{toTitleCase(s.name)}</div>
-                      <div style={{ fontFamily: 'monospace', fontSize: 11, color: 'var(--text-muted)', background: 'var(--surface-2)', padding: '2px 8px', borderRadius: 5, width: 'fit-content' }}>{s.studentId}</div>
+                      <div style={{ fontFamily: 'monospace', fontSize: 11, color: 'var(--text-muted)', background: 'var(--surface-2)', padding: '2px 8px', borderRadius: 5, width: 'fit-content' }}>{s.studentNo}</div>
 
                       {/* CA — read-only */}
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
