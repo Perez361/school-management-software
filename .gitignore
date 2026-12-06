@@ -18,6 +18,8 @@ next-env.d.ts
 .env*
 # .env.production is safe to commit: it only holds the public demo flag
 !.env.production
+# the template with every variable name and no values
+!.env.example
 
 # Tauri / Rust
 **/src-tauri/target/

@@ -13,7 +13,12 @@
     "typecheck": "turbo run typecheck",
     "desktop": "pnpm --filter @sms/desktop",
     "tauri:dev": "pnpm --filter @sms/desktop tauri:dev",
-    "tauri:build": "pnpm --filter @sms/desktop tauri:build"
+    "tauri:build": "pnpm --filter @sms/desktop tauri:build",
+    "migrate": "pnpm --filter @sms/db migrate",
+    "db:types": "pnpm --filter @sms/db codegen",
+    "db:seed": "pnpm --filter @sms/db seed",
+    "db:ping": "pnpm --filter @sms/db ping",
+    "db:inspect": "pnpm --filter @sms/db inspect"
   },
   "devDependencies": {
     "turbo": "^2.5.0"

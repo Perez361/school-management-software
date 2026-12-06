@@ -9,11 +9,12 @@ platform. The full plan is in [docs/PLAN-saas.md](docs/PLAN-saas.md).
 apps/
   desktop/        Next.js UI (static export) + src-tauri (Rust shell)
 packages/
-  shared/         code shared by every app: grading, permissions
+  shared/         code shared by every app: grading, permissions, subjects
+  db/             Postgres (Neon) migrations, typed client, seed, isolation tests
 docs/             plans and decisions
 ```
 
-Planned in later phases: `apps/api`, `apps/worker`, `apps/mobile`, `packages/db`,
+Planned in later phases: `apps/api`, `apps/worker`, `apps/mobile`,
 `packages/sync`, `packages/reports`.
 
 ## Requirements
@@ -40,3 +41,23 @@ Run from the repository root.
 `pnpm build` on the desktop app follows `.env.production`, which turns on demo
 mode for the Vercel demo (no static export). The Tauri build uses
 `pnpm --filter @sms/desktop build:tauri`, which turns demo mode off.
+
+## Database
+
+Copy `.env.example` to `.env` and fill in the Neon **dev** branch connection
+strings (see the comments in that file).
+
+| Command | What it does |
+|---|---|
+| `pnpm migrate up` | apply pending migrations |
+| `pnpm migrate down` | undo the last migration |
+| `pnpm migrate create <name>` | new SQL migration in `packages/db/migrations` |
+| `pnpm db:types` | regenerate TypeScript types from the database (run after every migration) |
+| `pnpm db:seed` | add two demo schools (`--reset` replaces them) |
+| `pnpm db:inspect` | list tables, security state, migrations and schools |
+| `pnpm db:ping` | check both connection strings work |
+
+Every school-owned table has row-level security. The app reaches the database
+only through `db.withSchool(schoolId, …)` or `db.withBypass(…)` from
+`@sms/db`, which run each transaction as the restricted `sms_app` role. Neon's
+owner role bypasses row-level security, so never query as it directly.

@@ -5,7 +5,8 @@
   "type": "module",
   "exports": {
     "./grades": "./src/grades.ts",
-    "./permissions": "./src/permissions.ts"
+    "./permissions": "./src/permissions.ts",
+    "./subjects": "./src/subjects.ts"
   },
   "scripts": {
     "test": "vitest run",

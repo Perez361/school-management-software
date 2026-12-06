@@ -46,14 +46,14 @@ online-first with offline support, bulk reports in the background.
 
 | # | Phase | Type | Time (1 dev) | Your blocking decisions |
 |---|---|---|---|---|
-| 0 | Monorepo and tooling | Technical | 1 wk | none |
-| 1 | Online database | Technical | 1–2 wk | ✅ D1, D2 decided |
-| 2 | API server | Technical | 3–4 wk | D3, D4 |
+| 0 | Monorepo and tooling ✅ done | Technical | 1 wk | none |
+| 1 | Online database ✅ done | Technical | 1–2 wk | ✅ D1, D2 decided |
+| 2 | API server | Technical | 3–4 wk | ✅ D3, D4 decided |
 | 3 | Desktop app goes online | Technical | 2–3 wk | D5 |
 | 4 | Offline mode | Technical | 2–3 wk | D6, D7 |
 | 5 | Subscriptions and seats | Business + technical | 1–2 wk | D8, D9, D10, D11 |
 | 6 | School fee collection | Business + technical | 2–3 wk | D12, D13, D14 |
-| 7 | Bulk reports | Technical | 1–2 wk | D15 |
+| 7 | Bulk reports | Technical | 1–2 wk | ✅ D15 decided |
 | 8 | Parents mobile app | Product | 3–4 wk | D16, D17 |
 | 9 | Release and first school live | Launch | 2 wk | D18, D19, D20 |
 | 10 | Owner console | Business tooling | 1–2 wk | D21 |
@@ -109,13 +109,26 @@ Total: about 5–7 months for one developer. Phases 7, 8 and 10 can run in paral
   - `version` and `change_seq` (used by sync to detect conflicts and find changes)
   - money as whole pesewas (`amount_minor bigint`), never decimals
 - Tables ported from today: classes, parents, staff, students, subjects, class_subjects, results,
-  ca_scores, ca_score_entries, attendance, users, school_settings.
-- New tables: schools, academic_years, terms, plans, subscriptions, devices, fee_items,
-  student_invoices, invoice_lines, payments, school_payout_accounts, paystack_events,
-  sync_operations, report_jobs, notifications, audit_log.
+  ca_score_entries, attendance, users. (`CAScore` is not a table any more: the CA total is
+  calculated from `ca_score_entries`, as the old app already did. School settings moved onto
+  `schools`; current term/year onto `academic_years` and `terms`.)
+- New tables now: schools, academic_years, terms, plans, subscriptions, devices, refresh_tokens,
+  fee_items, student_invoices, invoice_lines, payments, audit_log, plus the `invoice_balances` view.
+- New tables added later, by a migration in the phase that uses them (so they are designed with
+  the code): sync_operations (Phase 4), school_payout_accounts and paystack_events (Phases 5–6),
+  report_jobs (Phase 7), notifications (Phase 8).
 - Row-Level Security on every school table, so a query can never return another school's rows
   even if the code forgets to filter.
-- Seed script that creates two demo schools.
+  **Found while building:** Neon's owner role (`neondb_owner`) bypasses row-level security. So
+  every transaction runs as a restricted role, `sms_app`, and `@sms/db` only offers
+  `db.withSchool(…)` and `db.withBypass(…)`. There is no way to query outside them.
+- References between school tables use `(school_id, id)` pairs, so even code with security
+  bypassed can't link one school's student to another school's class.
+- Seed script that creates two demo schools; automated isolation tests against the dev branch.
+
+**Status (2026-12-06): done on the `dev` branch.** 5 migrations applied, types generated, seed
+and 10 isolation tests pass. Production (`main`) gets the same migrations when the API is first
+deployed in Phase 2.
 
 **Done when:** `pnpm migrate up` on an empty Neon branch builds the whole schema; types generate;
 seed runs.
@@ -124,7 +137,8 @@ seed runs.
 - ✅ **D1. Keep or drop Supabase?** **Decided 2026-12-06: drop Supabase.**
   Options: (a) drop it, Neon + your own API replace it; (b) keep Supabase instead of Neon.
   *Recommendation:* (a) drop it. You chose Neon; running both adds cost and confusion.
-  The `supabase/` folder and the Supabase sync in `sync.rs` are retired in Phase 3.
+  The `supabase/` folder was deleted in Phase 0. The Supabase sync in `sync.rs` and the
+  Supabase fields on the settings and setup screens are removed in Phase 3.
 - ✅ **D2. Neon region.** **Decided 2026-12-06: Frankfurt (`aws-eu-central-1`).**
   Neon has no Africa region; the nearest are in Europe (about 100–150 ms from Ghana, fine for this app).
   *Recommendation:* Frankfurt (`aws-eu-central-1`). The API server must be hosted in the same region.
@@ -147,15 +161,15 @@ seed runs.
 - Audit log for grades, money and user changes.
 - Rate limiting on login; structured logs; error tracking (e.g. Sentry).
 - Tests: every endpoint run as school A must never see or change school B's data.
-- Hosting: one always-on Node service (Railway, Render or Fly.io) in the same region as Neon.
+- Hosting: Render, Frankfurt region (same region as Neon). API as a web service, worker as a background worker.
 
 **Done when:** two test schools can be fully operated through the API, and the isolation tests pass.
 
 **Your decisions**
-- ⛔ **D3. Hosting provider for the API and worker.**
+- ✅ **D3. Hosting provider for the API and worker.** **Decided 2026-12-06: Render, Frankfurt region.**
   Options: Railway (simplest), Render (simple, predictable pricing), Fly.io (more control).
   *Recommendation:* Railway or Render to start; both deploy from GitHub with no server management.
-- ⛔ **D4. How staff sign in.**
+- ✅ **D4. How staff sign in.** **Decided 2026-12-06: both. Admins use email + password; teachers and other staff use school code + staff ID + password (e.g. `ACS` + `T001`).**
   Options: (a) email + password; (b) staff ID + password; (c) both.
   *Recommendation:* (c). Admins use email; teachers often only have a staff ID.
   Note: login now needs a school code or email domain to know which school the staff ID belongs to,
@@ -325,7 +339,7 @@ receipt, and reconciliation report are all correct.
 **Done when:** a full school's term report cards are generated in the background and downloadable.
 
 **Your decisions**
-- ⛔ **D15. File storage provider** (PDFs, logos, student photos).
+- ✅ **D15. File storage provider** (PDFs, logos, student photos). **Decided 2026-12-06: Cloudflare R2.**
   Options: Cloudflare R2 (no download fees), AWS S3, Backblaze B2.
   *Recommendation:* Cloudflare R2.
 
@@ -403,8 +417,8 @@ receipt, and reconciliation report are all correct.
 |---|---|---|---|
 | D1 | Keep or drop Supabase | Phase 1 | ✅ Decided: drop |
 | D2 | Neon region | Phase 1 | ✅ Decided: Frankfurt |
-| D3 | API hosting provider | Phase 2 | Railway or Render |
-| D4 | Staff sign-in method | Phase 2 | Email or school code + staff ID |
+| D3 | API hosting provider | Phase 2 | ✅ Decided: Render (Frankfurt) |
+| D4 | Staff sign-in method | Phase 2 | ✅ Decided: email, or school code + staff ID |
 | D5 | Product name + app identifier | Phase 3 | Your brand, decided once |
 | D6 | What works offline | Phase 4 | Accept proposed list |
 | D7 | Offline grace period | Phase 4 | 7 days |
@@ -415,7 +429,7 @@ receipt, and reconciliation report are all correct.
 | D12 | Where school money goes | Phase 6 | Paystack subaccounts |
 | D13 | Your commission on fees | Phase 6 | You decide |
 | D14 | Who pays Paystack's fee | Phase 6 | You decide |
-| D15 | File storage | Phase 7 | Cloudflare R2 |
+| D15 | File storage | Phase 7 | ✅ Decided: Cloudflare R2 |
 | D16 | SMS provider | Phase 8 | You choose |
 | D17 | Mobile platforms | Phase 8 | Android first |
 | D18 | Data protection registration | Phase 9 | Get legal advice |
