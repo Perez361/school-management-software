@@ -44,9 +44,9 @@ database any more.
 | `pnpm lint` | ESLint |
 | `pnpm build` | build all apps |
 
-The desktop UI calls the API at `NEXT_PUBLIC_API_URL` (default
-`http://localhost:4000`). Set it to the Render address when building the
-installer, e.g. `$env:NEXT_PUBLIC_API_URL='https://sms-api.onrender.com'; pnpm tauri:build`.
+The desktop UI calls the API at `NEXT_PUBLIC_API_URL`: `http://localhost:4000`
+during `pnpm dev`, and the Render address from `apps/desktop/.env.production`
+for builds (`pnpm build`, `pnpm tauri:build`).
 
 ## Database
 
@@ -89,9 +89,10 @@ endpoint is listed in [docs/api.md](docs/api.md).
 
 1. Create the environment group `sms-production` with the production values
    from `.env.example` (Neon **main** branch, new JWT secrets).
-2. Render → New → Blueprint → this repository. It reads `render.yaml`:
-   Frankfurt, Starter plan, health check `/health`, and `pnpm migrate up` as
-   the pre-deploy step.
+2. Render → New → Blueprint → this repository, or create the Web Service by
+   hand with the same settings as `render.yaml`: Frankfurt, free plan, health
+   check `/health`, and `pnpm migrate up` run before the API starts. Move to a
+   paid plan before Paystack goes live (free instances sleep).
 3. After the first deploy, set `API_PUBLIC_URL` in the group to the service's
    address.
 

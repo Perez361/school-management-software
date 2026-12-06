@@ -7,12 +7,16 @@ services:
     name: sms-api
     runtime: node
     region: frankfurt          # same region as the Neon database; cannot be changed later
-    plan: starter              # paid: free instances sleep, which breaks payment webhooks
+    # Free for now. Upgrade to a paid plan (starter) before Paystack goes live
+    # (Phase 5–6): free instances sleep after ~15 minutes and can miss
+    # payment webhooks. On a paid plan, move `pnpm migrate up` from the start
+    # command to `preDeployCommand`, so a failing migration cancels the deploy.
+    plan: free
     buildCommand: corepack enable && pnpm install --frozen-lockfile
-    # Brings the database up to date before the new version goes live; a
-    # failing migration cancels the deploy and the old version keeps running.
-    preDeployCommand: pnpm migrate up
-    startCommand: pnpm --filter @sms/api start
+    # Free instances have no pre-deploy step, so the database is brought up
+    # to date at every start (a no-op when nothing changed; node-pg-migrate
+    # takes a lock, so two starts can't migrate at once).
+    startCommand: pnpm migrate up && pnpm --filter @sms/api start
     healthCheckPath: /health
     # Only redeploy when the API or the code it uses changes.
     buildFilter:
