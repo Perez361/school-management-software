@@ -277,33 +277,21 @@ export default function WelcomePage() {
               </button>
 
               {/* New school */}
-              <button
-                onClick={() => router.push("/setup")}
-                style={{
-                  width: "100%", padding: "12px 20px",
-                  background: "transparent",
-                  color: "#a07840",
-                  border: "1.5px dashed rgba(201,168,76,0.4)",
-                  borderRadius: 12,
-                  fontSize: "clamp(12px,2vw,14px)", fontWeight: 600, cursor: "pointer",
-                  display: "flex", alignItems: "center", justifyContent: "center", gap: 8,
-                  fontFamily: "system-ui, sans-serif",
-                  transition: "all 0.2s ease",
-                  letterSpacing: "0.01em",
-                }}
-                onMouseEnter={e => {
-                  (e.currentTarget as HTMLButtonElement).style.background = "rgba(201,168,76,0.06)";
-                  (e.currentTarget as HTMLButtonElement).style.borderColor = "rgba(201,168,76,0.7)";
-                }}
-                onMouseLeave={e => {
-                  (e.currentTarget as HTMLButtonElement).style.background = "transparent";
-                  (e.currentTarget as HTMLButtonElement).style.borderColor = "rgba(201,168,76,0.4)";
-                }}
-              >
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
-                  <path d="M12 5v14M5 12h14" />
+              <button className="welcome-btn-secondary" onClick={() => router.push("/setup")}>
+                <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+                  <div style={{ width: 40, height: 40, borderRadius: 8, background: "rgba(201,168,76,0.12)", border: "1px solid rgba(201,168,76,0.3)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#a07840" strokeWidth="1.8" strokeLinecap="round">
+                      <path d="M12 5v14M5 12h14" />
+                    </svg>
+                  </div>
+                  <div style={{ textAlign: "left" }}>
+                    <div style={{ fontWeight: 700 }}>Set up a new school</div>
+                    <div style={{ fontSize: 12, color: "#a07840", marginTop: 1 }}>Free for 30 days</div>
+                  </div>
+                </div>
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#8B1A1A" strokeWidth="2" strokeLinecap="round">
+                  <path d="M5 12h14M12 5l7 7-7 7" />
                 </svg>
-                Set up a new school
               </button>
             </div>
 

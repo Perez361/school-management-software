@@ -42,6 +42,8 @@
 
 /* ── Reset / Base ───────────────────────────────────── */
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+/* The Windows web view adds its own eye button to password fields; the app has its own. */
+input::-ms-reveal, input::-ms-clear { display: none; }
 html {
   height: 100%;
   overscroll-behavior: none;

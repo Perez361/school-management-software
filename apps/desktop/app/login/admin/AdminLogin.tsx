@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useAuth } from "@/lib/auth-context";
 import { ApiError } from "@/lib/api";
 import { formatDate } from "@/lib/format";
+import { PasswordToggle } from "@/components/PasswordToggle";
 
 /** A computer the admin can remove when the plan has no room for this one. */
 interface SchoolComputer { id: string; name: string; lastSeenAt: string | null }
@@ -227,12 +228,7 @@ export default function AdminLogin() {
                     onFocus={() => setPassFocused(true)} onBlur={() => setPassFocused(false)}
                     style={{ ...inputStyle(passFocused), paddingRight: 48 }}
                   />
-                  <button type="button" onClick={() => setShowPass(p => !p)} style={{
-                    position: "absolute", right: 14, top: "50%", transform: "translateY(-50%)",
-                    background: "none", border: "none", cursor: "pointer", padding: 4, color: "#B08080",
-                  }}>
-                    {showPass ? "🙈" : "👁"}
-                  </button>
+                  <PasswordToggle shown={showPass} onToggle={() => setShowPass(p => !p)} color="#B08080" />
                 </div>
               </div>
 

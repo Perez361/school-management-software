@@ -1,12 +1,16 @@
 'use client'
 // Sign up a new school: creates the school on the platform (30-day trial),
 // its first admin account, the current academic year and the GES subjects,
-// then signs the admin in.
+// signs the admin in, then shows what was set up and what to do next.
 import Link from 'next/link'
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
+import { CheckCircle2 } from 'lucide-react'
 import { useAuth } from '@/lib/auth-context'
 import { ApiError } from '@/lib/api'
+import { useBilling } from '@/lib/billing'
+import { formatDate } from '@/lib/format'
+import { PasswordToggle } from '@/components/PasswordToggle'
 
 export default function SetupPage() {
   const router = useRouter()
@@ -22,6 +26,7 @@ export default function SetupPage() {
   const [showPass, setShowPass] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  const [created, setCreated] = useState<{ name: string; code: string } | null>(null)
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
@@ -32,11 +37,11 @@ export default function SetupPage() {
     if (password !== confirm) { setError('The passwords do not match.'); return }
     setLoading(true)
     try {
-      await signUp({
+      const session = await signUp({
         school: { name: schoolName.trim(), code: schoolCode, phone: schoolPhone.trim() || undefined },
         admin: { name: adminName.trim(), email: email.trim(), password },
       })
-      router.push('/dashboard')
+      setCreated({ name: session.school.name, code: session.school.code })
     } catch (err: unknown) {
       if (err instanceof ApiError && err.code === 'validation' && Array.isArray(err.details)) {
         setError((err.details as { field: string; message: string }[]).map((d) => `${d.field}: ${d.message}`).join('. '))
@@ -82,13 +87,16 @@ export default function SetupPage() {
             <p style={{ color:'rgba(243,232,232,0.7)', fontSize:12, margin:0, lineHeight:1.7, maxWidth:220 }}>
               Free for 30 days. Your records are kept online, so every computer in the school sees the same data.
             </p>
-            <Link href="/" style={{ display:'inline-block', marginTop:20, background:'rgba(255,255,255,0.08)', border:'1px solid rgba(255,255,255,0.15)', color:'rgba(243,232,232,0.8)', borderRadius:7, padding:'7px 16px', fontSize:12, textDecoration:'none' }}>
-              ← Back
-            </Link>
+            {!created && (
+              <Link href="/" style={{ display:'inline-block', marginTop:20, background:'rgba(255,255,255,0.08)', border:'1px solid rgba(255,255,255,0.15)', color:'rgba(243,232,232,0.8)', borderRadius:7, padding:'7px 16px', fontSize:12, textDecoration:'none' }}>
+                ← Back
+              </Link>
+            )}
           </div>
         </div>
 
         <div className="setup-panel">
+          {created ? <SchoolReady school={created} onContinue={() => router.push('/dashboard')} /> : (
           <div style={{ width:'100%', maxWidth:480 }}>
             <div style={{ marginBottom:24 }}>
               <h1 style={{ fontSize:'clamp(20px,4vw,26px)', fontWeight:700, color:'#2C0A0A', margin:'0 0 4px' }}>New school</h1>
@@ -120,7 +128,7 @@ export default function SetupPage() {
                 <label style={lbl}>Password * <span style={hint}>(min. 8 characters)</span></label>
                 <div style={{ position:'relative' }}>
                   <input type={showPass ? 'text' : 'password'} value={password} onChange={e => setPassword(e.target.value)} placeholder="••••••••" style={{ ...inp, paddingRight:46 }} />
-                  <button type="button" onClick={() => setShowPass(p => !p)} style={{ position:'absolute', right:12, top:'50%', transform:'translateY(-50%)', background:'none', border:'none', cursor:'pointer', color:'#B08080', fontSize:13 }}>{showPass ? '🙈' : '👁'}</button>
+                  <PasswordToggle shown={showPass} onToggle={() => setShowPass(p => !p)} color="#B08080" />
                 </div>
               </div>
               <div>
@@ -138,8 +146,45 @@ export default function SetupPage() {
               Add teachers, accountants and other staff from <strong>Users</strong> after you sign in.
             </p>
           </div>
+          )}
         </div>
       </div>
     </>
+  )
+}
+
+/** Shown once the school has been created: what was set up and what to do next. */
+function SchoolReady({ school, onContinue }: { school: { name: string; code: string }; onContinue: () => void }) {
+  const billing = useBilling()
+  const step: React.CSSProperties = { display:'flex', gap:12, alignItems:'flex-start', fontSize:13, color:'#4a3a3a', lineHeight:1.6 }
+  const num: React.CSSProperties = { width:22, height:22, borderRadius:'50%', background:'#8B1A1A', color:'#fdf5e6', fontSize:12, fontWeight:700, display:'flex', alignItems:'center', justifyContent:'center', flexShrink:0, marginTop:1 }
+
+  return (
+    <div style={{ width:'100%', maxWidth:480 }} role="status">
+      <CheckCircle2 size={44} color="#15803d" strokeWidth={1.8} style={{ marginBottom:14 }} />
+      <h1 style={{ fontSize:'clamp(20px,4vw,26px)', fontWeight:700, color:'#2C0A0A', margin:'0 0 6px' }}>{school.name} is ready</h1>
+      <p style={{ color:'#666', fontSize:14, margin:'0 0 22px', lineHeight:1.6 }}>
+        {billing?.plan.isTrial && billing.endsAt
+          ? <>Your free trial runs until <strong>{formatDate(billing.endsAt)}</strong>. You are signed in as the administrator.</>
+          : <>Your 30-day free trial has started. You are signed in as the administrator.</>}
+      </p>
+
+      <div style={{ padding:'14px 16px', borderRadius:10, background:'#fffbeb', border:'1px solid #f5e1a4', marginBottom:22 }}>
+        <div style={{ fontSize:12, color:'#78350f', marginBottom:4 }}>Your school code</div>
+        <div style={{ fontSize:22, fontWeight:700, letterSpacing:'0.08em', color:'#2C0A0A' }}>{school.code}</div>
+        <div style={{ fontSize:12, color:'#78350f', marginTop:4 }}>Staff type this code, their staff ID and their password to sign in.</div>
+      </div>
+
+      <div style={{ fontSize:13, fontWeight:700, color:'#2C0A0A', marginBottom:10 }}>What to do next</div>
+      <div style={{ display:'flex', flexDirection:'column', gap:10, marginBottom:26 }}>
+        <div style={step}><span style={num}>1</span><span>Check the school’s details and logo in <strong>Settings</strong>.</span></div>
+        <div style={step}><span style={num}>2</span><span>Add your classes in <strong>Classes</strong>, then your students in <strong>Students</strong>.</span></div>
+        <div style={step}><span style={num}>3</span><span>Give each teacher a login in <strong>Users</strong>.</span></div>
+      </div>
+
+      <button type="button" onClick={onContinue} style={{ width:'100%', padding:'14px', background:'linear-gradient(135deg,#8B1A1A 0%,#B52424 100%)', color:'#fdf5e6', border:'none', borderRadius:10, fontSize:14, fontWeight:700, cursor:'pointer', fontFamily:'system-ui' }}>
+        Go to the dashboard
+      </button>
+    </div>
   )
 }
