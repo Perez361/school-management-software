@@ -4,8 +4,15 @@
 //   pnpm db:seed --reset   delete the demo schools first, then add them again
 //
 // Only touches schools whose code starts with DEMO. Refuses to run when
-// NODE_ENV=production. No login accounts are created: sign-in arrives with the
-// API in Phase 2.
+// NODE_ENV=production.
+//
+// Each demo school gets an admin, a teacher and an accountant login, all with
+// one password made fresh on every run. The logins are written to
+// demo-logins.txt at the repo root (git ignores it), never printed.
+import { randomBytes } from 'node:crypto'
+import { writeFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { hash } from '@node-rs/argon2'
 import { GES_SUBJECTS } from '@sms/shared/subjects'
 import { createDb, type Database, type Tx } from '../src/index.js'
 import { purgeSchool } from '../src/admin.js'
@@ -23,6 +30,14 @@ const DEMO_SCHOOLS = [
   { code: 'DEMO2', name: 'Sample Academy', motto: 'Excellence in all things' },
 ]
 
+const LOGINS_FILE = fileURLToPath(new URL('../../../demo-logins.txt', import.meta.url))
+const TRIAL_DAYS = 30
+
+/** Same Argon2id settings as the API (apps/api/src/lib/passwords.ts). */
+const hashPassword = (password: string) => hash(password, { memoryCost: 19_456, timeCost: 2, parallelism: 1 })
+
+const adminEmail = (code: string) => `admin.${code.toLowerCase()}@example.com`
+
 async function deleteDemoSchools(db: Database) {
   const demo = await db.withBypass((tx) =>
     tx.selectFrom('schools').select('id').where('code', 'like', 'DEMO%').execute())
@@ -30,11 +45,17 @@ async function deleteDemoSchools(db: Database) {
   if (demo.length > 0) console.log(`Deleted ${demo.length} demo school(s).`)
 }
 
-async function seedSchool(tx: Tx, def: (typeof DEMO_SCHOOLS)[number], index: number) {
+async function seedSchool(tx: Tx, def: (typeof DEMO_SCHOOLS)[number], index: number, passwordHash: string) {
+  const trialEndsAt = new Date(Date.now() + TRIAL_DAYS * 86_400_000)
   const school = await tx.insertInto('schools')
-    .values({ ...def, status: 'trial', reportNextTermName: 'Term 2', reportNextTermFeeMinor: 150000 })
+    .values({ ...def, status: 'trial', trialEndsAt, reportNextTermName: 'Term 2', reportNextTermFeeMinor: 150000 })
     .returning('id').executeTakeFirstOrThrow()
   const schoolId = school.id
+
+  const trialPlan = await tx.selectFrom('plans').select('id').where('isTrial', '=', true).executeTakeFirstOrThrow()
+  await tx.insertInto('subscriptions')
+    .values({ schoolId, planId: trialPlan.id, status: 'trialing', currentPeriodEnd: trialEndsAt })
+    .execute()
 
   const year = await tx.insertInto('academicYears')
     .values({ schoolId, name: '2026/2027', startsOn: '2026-09-01', endsOn: '2027-07-31' })
@@ -72,13 +93,25 @@ async function seedSchool(tx: Tx, def: (typeof DEMO_SCHOOLS)[number], index: num
     ])
     .returning('id').execute()
 
-  await tx.insertInto('staff')
+  const staff = await tx.insertInto('staff')
     .values([
       { schoolId, staffNo: 'T001', name: 'Ama Owusu', jobTitle: 'Teacher', subject: 'Mathematics', classId: classes[0].id },
       { schoolId, staffNo: 'T002', name: 'Yaw Asante', jobTitle: 'Teacher', subject: 'English Language', classId: classes[1].id },
       { schoolId, staffNo: 'A001', name: 'Efua Darko', jobTitle: 'Bursar' },
     ])
+    .returning(['id', 'staffNo', 'name']).execute()
+
+  // Logins: the admin signs in by email; the teacher and bursar with school code + staff ID.
+  await tx.insertInto('users')
+    .values({ schoolId, role: 'school_admin', name: 'Demo Admin', email: adminEmail(def.code), passwordHash })
     .execute()
+  for (const [staffNo, role] of [['T001', 'teacher'], ['A001', 'accountant']] as const) {
+    const member = staff.find((s) => s.staffNo === staffNo)!
+    const user = await tx.insertInto('users')
+      .values({ schoolId, role, name: member.name, passwordHash })
+      .returning('id').executeTakeFirstOrThrow()
+    await tx.updateTable('staff').set({ userId: user.id }).where('id', '=', member.id).execute()
+  }
 
   const students = await tx.insertInto('students')
     .values([
@@ -137,12 +170,34 @@ async function seedSchool(tx: Tx, def: (typeof DEMO_SCHOOLS)[number], index: num
   console.log(`Seeded ${def.name} (${def.code}).`)
 }
 
+function writeLogins(password: string) {
+  const lines = [
+    'Demo logins for the DEV database only (made by `pnpm db:seed`; a new password every run).',
+    'Run the API locally against dev (`pnpm --filter @sms/api dev`), then the app (`pnpm tauri:dev`).',
+    '',
+    `Password for every account below: ${password}`,
+    '',
+    ...DEMO_SCHOOLS.flatMap((s) => [
+      `${s.name} (school code ${s.code})`,
+      `  Admin Login:  email ${adminEmail(s.code)}`,
+      `  Staff Login:  school code ${s.code}, staff ID T001 (teacher, Ama Owusu)`,
+      `  Staff Login:  school code ${s.code}, staff ID A001 (accountant, Efua Darko)`,
+      '',
+    ]),
+  ]
+  writeFileSync(LOGINS_FILE, lines.join('\n'), 'utf8')
+}
+
+const password = `Demo-${randomBytes(9).toString('base64url')}`
+const passwordHash = await hashPassword(password)
 const db = createDb({ connectionString: process.env.DATABASE_URL_UNPOOLED!, max: 1 })
 try {
   if (reset) await deleteDemoSchools(db)
   await db.withBypass(async (tx) => {
-    for (const [i, def] of DEMO_SCHOOLS.entries()) await seedSchool(tx, def, i + 1)
+    for (const [i, def] of DEMO_SCHOOLS.entries()) await seedSchool(tx, def, i + 1, passwordHash)
   })
+  writeLogins(password)
+  console.log(`Logins written to ${LOGINS_FILE}`)
 } finally {
   await db.destroy()
 }

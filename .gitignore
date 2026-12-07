@@ -20,6 +20,8 @@ next-env.d.ts
 !.env.production
 # the template with every variable name and no values
 !.env.example
+# demo-school passwords written by `pnpm db:seed`
+demo-logins.txt
 
 # Tauri / Rust
 **/src-tauri/target/
