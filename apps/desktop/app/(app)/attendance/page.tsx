@@ -7,6 +7,8 @@ import { useAuth } from '@/lib/auth-context'
 import { useLiveData } from '@/lib/live-data'
 import { TermSelect, useSelectedTerm } from '@/lib/terms'
 import { today } from '@/lib/format'
+import { errorMessage } from '@/lib/utils'
+import { useLoad } from '@/lib/use-load'
 
 type Status = 'present' | 'absent' | 'late' | 'excused'
 type Tab = 'daily' | 'summary'
@@ -21,7 +23,7 @@ const STATUS_OPTIONS: { value: Status; label: string; color: string; bg: string;
 const inp: React.CSSProperties = { padding: '9px 13px', background: 'var(--surface-2)', border: '1.5px solid var(--border)', borderRadius: 8, fontFamily: 'system-ui', fontSize: 13, color: 'var(--text-primary)', outline: 'none' }
 
 export default function AttendancePage() {
-  const { can, user } = useAuth()
+  const { can } = useAuth()
   const { bump } = useLiveData()
   const router = useRouter()
   useEffect(() => { if (!can('attendance')) router.replace('/dashboard') }, [can, router])
@@ -33,7 +35,6 @@ export default function AttendancePage() {
   const [termId, setTermId]       = useSelectedTerm()
   const [students, setStudents]   = useState<AttendanceRow[]>([])
   const [statuses, setStatuses]   = useState<Record<string, Status>>({})
-  const [loading, setLoading]     = useState(false)
   const [saving, setSaving]       = useState(false)
   const [saved, setSaved]         = useState(false)
   const [error, setError]         = useState('')
@@ -42,23 +43,23 @@ export default function AttendancePage() {
   const [sumClassId, setSumClassId] = useState('')
   const [sumTermId, setSumTermId]   = useSelectedTerm()
   const [summaryRows, setSummaryRows] = useState<ClassAttendanceRow[]>([])
-  const [sumLoading, setSumLoading] = useState(false)
 
   useEffect(() => { api.getClasses().then(setClasses).catch(() => {}) }, [])
 
-  // Load students + existing attendance when class/date changes
-  useEffect(() => {
+  // Load students + existing attendance when class/date changes.
+  // Not refreshed in the background: that would undo marks being entered.
+  const register = useLoad(async () => {
     if (!classId || !date) return
-    setLoading(true)
     // The register lists the class's active students, with today's status where taken.
-    api.getAttendance(classId, date).then((rows) => {
+    try {
+      const rows = await api.getAttendance(classId, date)
       setStudents(rows)
       const map: Record<string, Status> = {}
       rows.forEach(r => { map[r.studentId] = r.status ?? 'present' })
       setStatuses(map)
-    }).catch(() => {})
-    .finally(() => setLoading(false))
+    } catch { /* the register stays as it was */ }
   }, [classId, date])
+  const loading = register.loading && !!classId && !!date
 
   async function handleSave() {
     if (!classId || !date || !termId) { setError('Please fill in all fields.'); return }
@@ -73,22 +74,20 @@ export default function AttendancePage() {
       setSaved(true)
       bump()
       setTimeout(() => setSaved(false), 3000)
-    } catch (e: any) {
-      setError(e.message || String(e))
+    } catch (e: unknown) {
+      setError(errorMessage(e))
     } finally {
       setSaving(false)
     }
   }
 
   // Load class attendance summary
-  useEffect(() => {
+  const summary = useLoad(async () => {
     if (!sumClassId || !sumTermId) return
-    setSumLoading(true)
-    api.getClassAttendanceSummary(sumClassId, sumTermId)
-      .then(setSummaryRows)
-      .catch(() => {})
-      .finally(() => setSumLoading(false))
+    try { setSummaryRows(await api.getClassAttendanceSummary(sumClassId, sumTermId)) }
+    catch { /* keeps the last summary */ }
   }, [sumClassId, sumTermId])
+  const sumLoading = summary.loading && !!sumClassId && !!sumTermId
 
   const dailySummary = Object.values(statuses).reduce((acc, s) => { acc[s] = (acc[s] || 0) + 1; return acc }, {} as Record<string, number>)
 

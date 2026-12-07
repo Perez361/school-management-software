@@ -9,7 +9,7 @@ vi.mock('next/navigation', () => ({
 }))
 
 vi.mock('next/link', () => ({
-  default: ({ href, children, style }: any) =>
+  default: ({ href, children, style }: { href: string; children: React.ReactNode; style?: React.CSSProperties }) =>
     React.createElement('a', { href, style }, children),
 }))
 

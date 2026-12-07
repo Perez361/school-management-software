@@ -49,15 +49,14 @@ function saveDismissed(ids: Set<string>) {
 
 export function NotificationsProvider({ children }: { children: ReactNode }) {
   const [all, setAll]               = useState<AppNotification[]>([])
-  const [dismissed, setDismissed]   = useState<Set<string>>(new Set())
-  const [loading, setLoading]       = useState(false)
+  // Read once from this computer (empty while pre-rendering, when nothing is shown yet).
+  const [dismissed, setDismissed]   = useState<Set<string>>(getDismissed)
+  const [loading, setLoading]       = useState(true)
   const [panelOpen, setPanelOpen]   = useState(false)
   const timerRef                    = useRef<ReturnType<typeof setInterval> | null>(null)
 
-  const fetchNotifs = useCallback(async () => {
-    setLoading(true)
-    try {
-      const data = await api.getNotifications()
+  // Fetches without touching `loading`, which only the first load and refresh() set.
+  const fetchNotifs = useCallback(() => api.getNotifications().then((data) => {
       setAll(data)
       // Prune dismissed IDs that no longer appear in fresh data
       // (keeps localStorage from growing unbounded)
@@ -67,13 +66,11 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
         if (pruned.size !== prev.size) saveDismissed(pruned)
         return pruned
       })
-    } catch { /* silent — network may be offline */ }
-    finally { setLoading(false) }
-  }, [])
+    }, () => { /* silent: the network may be offline */ })
+    .then(() => setLoading(false)), [])
 
-  // Load dismissed from localStorage on mount and start polling
+  // Load now and keep polling
   useEffect(() => {
-    setDismissed(getDismissed())
     fetchNotifs()
     timerRef.current = setInterval(fetchNotifs, POLL_MS)
     return () => { if (timerRef.current) clearInterval(timerRef.current) }
@@ -108,7 +105,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
       closePanel: () => setPanelOpen(false),
       dismiss,
       dismissAll,
-      refresh:    fetchNotifs,
+      refresh:    () => { setLoading(true); void fetchNotifs() },
       loading,
     }}>
       {children}

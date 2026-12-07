@@ -2,7 +2,7 @@
 import { Bar, Doughnut } from 'react-chartjs-2'
 import {
   Chart as ChartJS, CategoryScale, LinearScale, BarElement,
-  Title, Tooltip, Legend, ArcElement,
+  Title, Tooltip, Legend, ArcElement, type TooltipItem,
 } from 'chart.js'
 // Chart data, already converted for display (fees in GHS, not pesewas).
 export interface ClassFeeStats { class: string; collected: number; outstanding: number }
@@ -123,7 +123,7 @@ export default function DashboardCharts({ feeByClass, enrolmentByClass, genderSt
       legend: legendBase,
       tooltip: {
         ...tooltipBase,
-        callbacks: { label: (ctx: any) => ` GH₵ ${ctx.parsed.y.toLocaleString()}` },
+        callbacks: { label: (ctx: TooltipItem<'bar'>) => ` GH₵ ${(ctx.parsed.y ?? 0).toLocaleString()}` },
       },
     },
     scales: {
@@ -132,7 +132,7 @@ export default function DashboardCharts({ feeByClass, enrolmentByClass, genderSt
         ...axisBase.y,
         ticks: {
           ...axisBase.y.ticks,
-          callback: (v: any) => `${(v / 1000).toFixed(0)}k`,
+          callback: (v: string | number) => `${(Number(v) / 1000).toFixed(0)}k`,
         },
       },
     },
@@ -145,7 +145,7 @@ export default function DashboardCharts({ feeByClass, enrolmentByClass, genderSt
       legend: { display: false },
       tooltip: {
         ...tooltipBase,
-        callbacks: { label: (ctx: any) => ` ${ctx.parsed.y} students` },
+        callbacks: { label: (ctx: TooltipItem<'bar'>) => ` ${ctx.parsed.y} students` },
       },
     },
     scales: axisBase,
@@ -159,7 +159,7 @@ export default function DashboardCharts({ feeByClass, enrolmentByClass, genderSt
       legend: legendBase,
       tooltip: {
         ...tooltipBase,
-        callbacks: { label: (ctx: any) => ` ${ctx.parsed} students` },
+        callbacks: { label: (ctx: TooltipItem<'doughnut'>) => ` ${ctx.parsed} students` },
       },
     },
   }

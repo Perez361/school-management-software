@@ -3,9 +3,10 @@ import { useRouter } from 'next/navigation'
 import { useForm } from 'react-hook-form'
 import { useState, useEffect, useRef } from 'react'
 import Link from 'next/link'
+import Image from 'next/image'
 import { ArrowLeft, Save, UserPlus, Camera, X } from 'lucide-react'
 import { api, Class, Parent } from '@/lib/api'
-import { toTitleCase } from '@/lib/utils'
+import { toTitleCase, errorMessage } from '@/lib/utils'
 
 interface StudentForm {
   name: string; gender: string; dob: string
@@ -43,7 +44,7 @@ export default function NewStudentPage() {
     try {
       await api.createStudent({ name: toTitleCase(data.name), gender: data.gender.toLowerCase() as 'male' | 'female', dateOfBirth: data.dob, classId: data.classId, parentId: data.parentId || undefined, phone: data.phone || undefined, address: data.address || undefined, photoUrl: photo || undefined })
       router.push('/students')
-    } catch (e: any) { setError(e.message || String(e)) }
+    } catch (e: unknown) { setError(errorMessage(e)) }
     finally { setLoading(false) }
   }
 
@@ -83,7 +84,7 @@ export default function NewStudentPage() {
                   style={{ width: 80, height: 80, borderRadius: '50%', border: '2px dashed var(--border)', background: 'var(--surface-2)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', overflow: 'hidden', flexShrink: 0 }}
                 >
                   {photo
-                    ? <img src={photo} alt="preview" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                    ? <Image src={photo} alt="Photo preview" width={80} height={80} unoptimized style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                     : <><Camera size={20} color="var(--text-muted)" /><span style={{ fontSize: 10, color: 'var(--text-muted)', marginTop: 4, fontFamily: 'system-ui' }}>Photo</span></>
                   }
                 </div>

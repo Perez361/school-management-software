@@ -1,11 +1,12 @@
 'use client'
 import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
-import { BookOpen, Users, Plus, Minus } from 'lucide-react'
+import { Users, Plus, Minus } from 'lucide-react'
 import { api, Class } from '@/lib/api'
 import { useAuth } from '@/lib/auth-context'
 import { useLiveData } from '@/lib/live-data'
 import { GHANA_CLASSES, LEVEL_GROUPS } from '@/lib/school-data'
+import { errorMessage } from '@/lib/utils'
 
 export default function ClassesPage() {
   const { can } = useAuth()
@@ -29,8 +30,8 @@ export default function ClassesPage() {
     try {
       await api.createClass({ name, level })
       bump()
-    } catch (e: any) {
-      alert(e.message || String(e))
+    } catch (e: unknown) {
+      alert(errorMessage(e))
     } finally { setWorking(null) }
   }
 
@@ -46,8 +47,8 @@ export default function ClassesPage() {
     try {
       await api.deleteClass(cls.id)
       bump()
-    } catch (e: any) {
-      alert(e.message || String(e))
+    } catch (e: unknown) {
+      alert(errorMessage(e))
     } finally { setWorking(null) }
   }
 

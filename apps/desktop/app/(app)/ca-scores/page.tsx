@@ -1,8 +1,9 @@
 'use client'
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect } from 'react'
 import { CheckCircle, ClipboardList, Users, Plus, Trash2, ChevronDown, ChevronUp } from 'lucide-react'
 import { api, Student, Subject, Class, CAEntry as CAScoreEntry } from '@/lib/api'
-import { toTitleCase } from '@/lib/utils'
+import { toTitleCase, errorMessage } from '@/lib/utils'
+import { useLoad } from '@/lib/use-load'
 import { useLiveData } from '@/lib/live-data'
 import { TermSelect, useSelectedTerm } from '@/lib/terms'
 
@@ -71,8 +72,7 @@ export default function CAScoresPage() {
   const [batchError,   setBatchError]  = useState('')
 
   // Summary state
-  const [entries,      setEntries]     = useState<CAScoreEntry[]>([])
-  const [loadingSum,   setLoadingSum]  = useState(false)
+  const [loadedEntries, setEntries]   = useState<CAScoreEntry[]>([])
   const [expanded,     setExpanded]    = useState<Record<string, boolean>>({})
   const [deleting,     setDeleting]    = useState<string | null>(null)
 
@@ -83,7 +83,7 @@ export default function CAScoresPage() {
   }, [version])
 
   useEffect(() => {
-    if (!classId) { setStudents([]); setBatchScores({}); return }
+    if (!classId) return
     api.getStudents({ classId }).then(data => {
       setStudents(data)
       const init: Record<string, string> = {}
@@ -92,17 +92,16 @@ export default function CAScoresPage() {
     })
   }, [classId])
 
-  const loadEntries = useCallback(() => {
-    if (!classId || !subjectId || !termId) { setEntries([]); return }
-    setLoadingSum(true)
-    api.getCAEntries({ classId, subjectId, termId }).then(data => {
-      setEntries(data)
-    }).finally(() => setLoadingSum(false))
-  }, [classId, subjectId, termId, version])
-
-  useEffect(() => {
-    if (tab === 'summary') loadEntries()
-  }, [tab, loadEntries])
+  // The summary tab's entries, loaded while that tab is open.
+  const summaryReady = tab === 'summary' && !!classId && !!subjectId && !!termId
+  const summary = useLoad(async () => {
+    if (!summaryReady) return
+    try { setEntries(await api.getCAEntries({ classId, subjectId, termId })) }
+    catch { /* keeps the last entries */ }
+  }, [summaryReady, classId, subjectId, termId], { live: true })
+  const loadingSum = summary.loading && summaryReady
+  const loadEntries = summary.reload
+  const entries = classId && subjectId && termId ? loadedEntries : []
 
   async function saveBatch() {
     if (!subjectId) return
@@ -130,8 +129,8 @@ export default function CAScoresPage() {
       setBatchScores(prev => { const r = { ...prev }; Object.keys(r).forEach(k => { r[k] = '' }); return r })
       bump()
       setTimeout(() => setSaved(false), 3000)
-    } catch (e: any) {
-      setBatchError(e.message || String(e))
+    } catch (e: unknown) {
+      setBatchError(errorMessage(e))
     } finally {
       setSaving(false)
     }
@@ -187,7 +186,7 @@ export default function CAScoresPage() {
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(140px,1fr))', gap: 14 }}>
             <div>
               <label style={labelStyle}>Class *</label>
-              <select style={selectStyle} value={classId} onChange={e => { setClassId(e.target.value); setSubjectId('') }}>
+              <select style={selectStyle} value={classId} onChange={e => { setClassId(e.target.value); setSubjectId(''); setStudents([]); setBatchScores({}) }}>
                 <option value="">Select class</option>
                 {classes.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
               </select>

@@ -1,11 +1,11 @@
 'use client'
 import { useRouter } from 'next/navigation'
-import { useForm } from 'react-hook-form'
+import { useForm, useWatch } from 'react-hook-form'
 import { useState, useEffect } from 'react'
 import Link from 'next/link'
 import { ArrowLeft, Save } from 'lucide-react'
 import { api, Class } from '@/lib/api'
-import { toTitleCase } from '@/lib/utils'
+import { toTitleCase, errorMessage } from '@/lib/utils'
 import { GHANA_SUBJECTS } from '@/lib/school-data'
 
 interface StaffForm { name: string; role: string; phone?: string; email?: string; subject?: string; classId?: string }
@@ -15,11 +15,11 @@ const lbl = (t: string, req = false) => <label style={{ display: 'block', fontFa
 
 export default function NewStaffPage() {
   const router = useRouter()
-  const { register, handleSubmit, watch, formState: { errors } } = useForm<StaffForm>({ defaultValues: { role: 'Teacher' } })
+  const { register, handleSubmit, control, formState: { errors } } = useForm<StaffForm>({ defaultValues: { role: 'Teacher' } })
   const [classes, setClasses] = useState<Class[]>([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
-  const role = watch('role')
+  const role = useWatch({ control, name: 'role' })
 
   useEffect(() => { api.getClasses().then(setClasses) }, [])
 
@@ -34,7 +34,7 @@ export default function NewStaffPage() {
         classId: data.classId || undefined,
       })
       router.push('/staff')
-    } catch (e: any) { setError(e.message || String(e)) } finally { setLoading(false) }
+    } catch (e: unknown) { setError(errorMessage(e)) } finally { setLoading(false) }
   }
 
   return (

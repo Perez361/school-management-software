@@ -1,9 +1,11 @@
 'use client'
 import { useState, useEffect } from 'react'
-import { GraduationCap, ArrowRight, ArrowUp, RotateCcw, CheckCircle, AlertCircle, AlertTriangle, Users, ChevronDown } from 'lucide-react'
+import { GraduationCap, ArrowRight, ArrowUp, RotateCcw, CheckCircle, AlertCircle, AlertTriangle, Users } from 'lucide-react'
 import { api, Student, Class, Result } from '@/lib/api'
 import { GHANA_CLASSES } from '@/lib/school-data'
 import RoleGuard from '@/components/RoleGuard'
+import { errorMessage } from '@/lib/utils'
+import { useLoad } from '@/lib/use-load'
 
 // Given a class name, return the next class name in the GES progression
 // Returns null for JHS 3 (graduation)
@@ -31,20 +33,23 @@ export default function PromotionPage() {
   const [students, setStudents] = useState<Student[]>([])
   const [avgScores, setAvgScores] = useState<Record<string, number>>({})
   const [decisions, setDecisions] = useState<Record<string, Decision>>({})
-  const [loading, setLoading] = useState(false)
   const [saving, setSaving] = useState(false)
   const [result, setResult] = useState<{ promoted: number; repeated: number; graduated: number } | null>(null)
   const [error, setError] = useState('')
   const [confirmed, setConfirmed] = useState(false)
 
   useEffect(() => {
-    api.getClasses().then(setClasses)
+    api.getClasses().then(setClasses).catch(() => {})
   }, [])
 
-  useEffect(() => {
-    if (!classId) { setStudents([]); setDecisions({}); setAvgScores({}); setResult(null); setConfirmed(false); return }
-    setLoading(true)
-    Promise.all([
+  function chooseClass(id: string) {
+    setClassId(id)
+    setStudents([]); setDecisions({}); setAvgScores({}); setResult(null); setConfirmed(false)
+  }
+
+  const loaded = useLoad(async () => {
+    if (!classId) return
+    await Promise.all([
       api.getStudents({ classId }),
       // The current term's results (at year-end, Term 3).
       api.getResults({ classId }),
@@ -63,10 +68,9 @@ export default function PromotionPage() {
         avgs[sid] = rows.reduce((s, r) => s + r.total, 0) / rows.length
       }
       setAvgScores(avgs)
-      setResult(null)
-      setConfirmed(false)
-    }).catch(() => {}).finally(() => setLoading(false))
+    }).catch(() => {})
   }, [classId])
+  const loading = loaded.loading && !!classId
 
   const selectedClass = classes.find(c => c.id === classId)
   const nextClass = selectedClass ? nextClassName(selectedClass.name) : null
@@ -103,14 +107,13 @@ export default function PromotionPage() {
       updated.forEach(s => { init[s.id] = 'promote' })
       setDecisions(init)
       setConfirmed(false)
-    } catch (e: any) {
-      setError(e.message || String(e))
+    } catch (e: unknown) {
+      setError(errorMessage(e))
     } finally {
       setSaving(false)
     }
   }
 
-  const actionLabel = isJHS3 ? 'Graduate' : `Promote to ${nextClass ?? '?'}`
   const actionColor = isJHS3 ? '#7c3aed' : '#15803d'
   const actionBg    = isJHS3 ? 'rgba(124,58,237,0.08)' : 'rgba(22,163,74,0.08)'
 
@@ -147,7 +150,7 @@ export default function PromotionPage() {
           <div style={{ fontFamily: 'system-ui', fontSize: 12, fontWeight: 700, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 14 }}>Select Class to Process</div>
           <div style={{ maxWidth: 320 }}>
             <label style={labelStyle}>Class *</label>
-            <select style={selectStyle} value={classId} onChange={e => setClassId(e.target.value)}>
+            <select style={selectStyle} value={classId} onChange={e => chooseClass(e.target.value)}>
               <option value="">Select class…</option>
               {classes.map(c => (
                 <option key={c.id} value={c.id}>

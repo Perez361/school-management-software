@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/lib/auth-context";
+import { useHydrated, useStoredValue } from "@/lib/use-hydrated";
 import { PasswordToggle } from "@/components/PasswordToggle";
 import { CalendarCheck, ClipboardList, FileText } from "lucide-react";
 
@@ -13,9 +14,12 @@ const SCHOOL_CODE_KEY = "sms_last_school_code";
 export default function StaffLoginPage() {
   const router = useRouter();
   const { loginWithStaffId } = useAuth();
-  const [schoolCode, setSchoolCode] = useState("");
+  // What was typed, or else the code remembered from last time.
+  const [typedCode, setSchoolCode] = useState<string | null>(null);
+  const savedCode = useStoredValue(SCHOOL_CODE_KEY);
+  const schoolCode = typedCode ?? savedCode;
   const [codeFocused, setCodeFocused] = useState(false);
-  const [mounted, setMounted] = useState(false);
+  const mounted = useHydrated();
   const [staffId, setStaffId] = useState("");
   const [password, setPassword] = useState("");
   const [showPass, setShowPass] = useState(false);
@@ -23,11 +27,6 @@ export default function StaffLoginPage() {
   const [error, setError] = useState("");
   const [idFocused, setIdFocused] = useState(false);
   const [passFocused, setPassFocused] = useState(false);
-
-  useEffect(() => {
-    setMounted(true);
-    setSchoolCode(localStorage.getItem(SCHOOL_CODE_KEY) ?? "");
-  }, []);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -300,7 +299,7 @@ export default function StaffLoginPage() {
 
             <div style={{ marginTop: 24, padding: "14px 16px", borderLeft: "3px solid rgba(201,168,76,0.4)", background: "rgba(201,168,76,0.04)" }}>
               <p style={{ color: "rgba(201,168,76,0.5)", fontSize: 12, fontStyle: "italic", margin: 0, lineHeight: 1.7 }}>
-                "The art of teaching is the art of assisting discovery."<br />
+                “The art of teaching is the art of assisting discovery.”<br />
                 <span style={{ fontStyle: "normal", fontWeight: 600, marginTop: 4, display: "block" }}>— Mark Van Doren</span>
               </p>
             </div>

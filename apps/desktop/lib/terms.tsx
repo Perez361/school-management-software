@@ -79,11 +79,8 @@ export function useTerms(): TermsValue {
  */
 export function useSelectedTerm(): [string, (id: string) => void] {
   const { currentTerm } = useTerms()
-  const [termId, setTermId] = useState('')
-  useEffect(() => {
-    if (!termId && currentTerm) setTermId(currentTerm.id)
-  }, [currentTerm, termId])
-  return [termId, setTermId]
+  const [picked, setTermId] = useState('')
+  return [picked || currentTerm?.id || '', setTermId]
 }
 
 /** Drop-down of every term, newest year first, current term marked. */

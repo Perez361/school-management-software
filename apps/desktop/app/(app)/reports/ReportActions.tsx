@@ -37,7 +37,6 @@ export default function ReportActions({ type, classes, schoolName }: Props) {
   useEffect(() => {
     if (type === 'transcript' && selectedClass) {
       api.getStudents({ classId: selectedClass, status: 'all' }).then(setStudents).catch(() => {})
-      setSelectedStudent('')
     }
   }, [type, selectedClass])
 
@@ -232,7 +231,7 @@ export default function ReportActions({ type, classes, schoolName }: Props) {
           margin: { left: M, right: M },
           tableWidth: pw - M * 2,
         })
-        curY = ((doc as any).lastAutoTable?.finalY ?? curY + 20) + 5
+        curY = ((doc as unknown as { lastAutoTable?: { finalY?: number } }).lastAutoTable?.finalY ?? curY + 20) + 5
       }
       curY += 3
     }
@@ -249,7 +248,7 @@ export default function ReportActions({ type, classes, schoolName }: Props) {
 
     // ── Footer ───────────────────────────────────────────────
     const ph = doc.internal.pageSize.getHeight()
-    const pages = (doc as any).internal.pages.length - 1
+    const pages = doc.getNumberOfPages()
     for (let p = 1; p <= pages; p++) {
       doc.setPage(p)
       doc.setFontSize(6.5); doc.setTextColor(160, 100, 100); doc.setFont('helvetica', 'italic')
@@ -268,7 +267,7 @@ export default function ReportActions({ type, classes, schoolName }: Props) {
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 14, alignItems: 'flex-end' }}>
         <div>
           <label style={labelStyle}>Class *</label>
-          <select style={{ ...selectStyle, width: 200 }} value={selectedClass} onChange={e => setSelectedClass(e.target.value)}>
+          <select style={{ ...selectStyle, width: 200 }} value={selectedClass} onChange={e => { setSelectedClass(e.target.value); setSelectedStudent('') }}>
             <option value="">Select class…</option>
             {classes.map(c => <option key={c.id} value={c.id}>{c.name} ({c.studentCount} students)</option>)}
           </select>

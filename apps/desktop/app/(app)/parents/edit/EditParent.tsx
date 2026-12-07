@@ -3,9 +3,10 @@ import { useRouter, useSearchParams } from 'next/navigation'
 import { useForm } from 'react-hook-form'
 import { useState, useEffect, useRef } from 'react'
 import Link from 'next/link'
+import Image from 'next/image'
 import { ArrowLeft, Save, Camera, X } from 'lucide-react'
 import { api } from '@/lib/api'
-import { toTitleCase } from '@/lib/utils'
+import { toTitleCase, errorMessage } from '@/lib/utils'
 
 interface ParentForm {
   name: string
@@ -73,8 +74,8 @@ export default function EditParent() {
         photoUrl: photo,
       })
       router.push('/parents')
-    } catch (e: any) {
-      setError(e.message || String(e))
+    } catch (e: unknown) {
+      setError(errorMessage(e))
     } finally {
       setLoading(false)
     }
@@ -111,7 +112,7 @@ export default function EditParent() {
               {/* Photo Upload */}
               <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
                 <div onClick={() => fileRef.current?.click()} style={{ width: 80, height: 80, borderRadius: '50%', border: '2px dashed var(--border)', background: 'var(--surface-2)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', overflow: 'hidden', flexShrink: 0 }}>
-                  {photo ? <img src={photo} alt="preview" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : <><Camera size={20} color="var(--text-muted)" /><span style={{ fontSize: 10, color: 'var(--text-muted)', marginTop: 4, fontFamily: 'system-ui' }}>Photo</span></>}
+                  {photo ? <Image src={photo} alt="Photo preview" width={80} height={80} unoptimized style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : <><Camera size={20} color="var(--text-muted)" /><span style={{ fontSize: 10, color: 'var(--text-muted)', marginTop: 4, fontFamily: 'system-ui' }}>Photo</span></>}
                 </div>
                 <div>
                   <button type="button" onClick={() => fileRef.current?.click()} style={{ fontSize: 12, padding: '6px 14px', background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 7, cursor: 'pointer', fontFamily: 'system-ui', color: 'var(--text-secondary)' }}>Change Photo</button>

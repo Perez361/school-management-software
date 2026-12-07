@@ -1,5 +1,5 @@
 'use client'
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect } from 'react'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import { useRouter } from 'next/navigation'
@@ -9,6 +9,7 @@ import { api, Invoice, Class, FeeSummary } from '@/lib/api'
 import { toTitleCase } from '@/lib/utils'
 import { useAuth } from '@/lib/auth-context'
 import { useLiveData } from '@/lib/live-data'
+import { useLoad } from '@/lib/use-load'
 import { TermSelect, useSelectedTerm } from '@/lib/terms'
 import { formatAmount } from '@/lib/format'
 import Pagination from '@/components/Pagination'
@@ -19,7 +20,7 @@ const PAGE_SIZE = 20
 
 export default function BillingPage() {
   const { can } = useAuth()
-  const { version, bump } = useLiveData()
+  const { bump } = useLiveData()
   const router = useRouter()
   useEffect(() => { if (!can('billing')) router.replace('/dashboard') }, [can, router])
 
@@ -28,7 +29,6 @@ export default function BillingPage() {
   const [classes, setClasses]   = useState<Class[]>([])
   const [payments, setPayments] = useState<Invoice[]>([])
   const [summary, setSummary]   = useState<FeeSummary>({ termId: '', totalMinor: 0, collectedMinor: 0, outstandingMinor: 0, invoiceCount: 0 })
-  const [loading, setLoading]   = useState(true)
   const [showFees, setShowFees] = useState(false)
 
   const [classFilter,  setClassFilter]  = useState(searchParams.get('classId') ?? '')
@@ -37,9 +37,8 @@ export default function BillingPage() {
   const [searchQuery,  setSearchQuery]  = useState('')
   const [page, setPage] = useState(1)
 
-  const load = useCallback(async () => {
+  const loaded = useLoad(async () => {
     if (!termId) return
-    setLoading(true)
     const classId = classFilter || undefined
     const status = statusFilter === 'paid' ? 'paid' : statusFilter === 'owing' ? undefined : 'all'
     await Promise.allSettled([
@@ -48,10 +47,9 @@ export default function BillingPage() {
         setPayments(statusFilter === 'owing' ? rows.filter((r) => r.balanceMinor > 0) : rows)),
       api.getFeeSummary({ termId, classId }).then(setSummary),
     ])
-    setLoading(false)
-  }, [classFilter, termId, statusFilter, version])
-
-  useEffect(() => { load() }, [load])
+  }, [classFilter, termId, statusFilter], { live: true })
+  // No term yet means the calendar is still loading.
+  const loading = loaded.loading || !termId
 
   const collectionRate = summary.totalMinor > 0 ? Math.round((summary.collectedMinor / summary.totalMinor) * 100) : 0
   const isFiltered = !!(classFilter || statusFilter || searchQuery)

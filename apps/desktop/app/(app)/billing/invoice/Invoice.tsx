@@ -2,7 +2,7 @@
 // One invoice: what was charged, every payment against it, and the balance.
 // Cash payments are corrected by reversing them; online payments are refunded
 // through Paystack (administrators). An unpaid invoice can be voided.
-import { useCallback, useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import Link from 'next/link'
 import { AlertTriangle, ArrowLeft, CheckCircle2, Download, Globe, Plus } from 'lucide-react'
@@ -10,6 +10,8 @@ import { CediReceipt } from '@/components/CediIcons'
 import { api, InvoiceDetail } from '@/lib/api'
 import { useAuth } from '@/lib/auth-context'
 import { formatAmount, formatDate } from '@/lib/format'
+import { useLoad } from '@/lib/use-load'
+import { errorMessage } from '@/lib/utils'
 import { OnlinePaymentPanel } from './OnlinePayment'
 
 const METHOD_LABELS: Record<string, string> = {
@@ -23,23 +25,21 @@ export default function InvoicePage() {
   const { school, can } = useAuth()
 
   const [invoice, setInvoice] = useState<InvoiceDetail | null>(null)
-  const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
   const [payingOnline, setPayingOnline] = useState(false)
 
-  const load = useCallback(() => {
-    if (!invoiceId) { setLoading(false); return }
-    return api.getInvoice(invoiceId).then(setInvoice).catch(() => setInvoice(null)).finally(() => setLoading(false))
-  }, [invoiceId])
-  useEffect(() => { void load() }, [load])
+  const { loading, reload: load } = useLoad(async () => {
+    if (!invoiceId) return
+    await api.getInvoice(invoiceId).then(setInvoice, () => setInvoice(null))
+  }, [invoiceId], { live: true })
 
   async function reverse(paymentId: string, receiptNo: string | null) {
     const reason = prompt(`Why is payment ${receiptNo ?? ''} being reversed? (e.g. entered twice)`)
     if (!reason || reason.trim().length < 3) return
     setBusy(paymentId); setError('')
     try { await api.reversePayment(paymentId, reason.trim()); await load() }
-    catch (e: unknown) { setError(e instanceof Error ? e.message : String(e)) }
+    catch (e: unknown) { setError(errorMessage(e)) }
     finally { setBusy('') }
   }
 
@@ -48,7 +48,7 @@ export default function InvoicePage() {
     if (!reason || reason.trim().length < 3) return
     setBusy(paymentId); setError('')
     try { await api.refundPayment(paymentId, reason.trim()); await load() }
-    catch (e: unknown) { setError(e instanceof Error ? e.message : String(e)) }
+    catch (e: unknown) { setError(errorMessage(e)) }
     finally { setBusy('') }
   }
 
@@ -58,7 +58,7 @@ export default function InvoicePage() {
     if (!reason || reason.trim().length < 3) return
     setBusy('void'); setError('')
     try { await api.voidInvoice(invoice.id, reason.trim()); await load() }
-    catch (e: unknown) { setError(e instanceof Error ? e.message : String(e)) }
+    catch (e: unknown) { setError(errorMessage(e)) }
     finally { setBusy('') }
   }
 

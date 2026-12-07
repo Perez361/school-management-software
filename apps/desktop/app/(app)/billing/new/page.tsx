@@ -34,7 +34,7 @@ export default function NewPaymentPage() {
   const [classId, setClassId] = useState('')
   const [studentId, setStudentId] = useState(searchParams.get('studentId') ?? '')
   const [termId, setTermId] = useSelectedTerm()
-  const [invoices, setInvoices] = useState<Invoice[]>([])
+  const [loadedInvoices, setInvoices] = useState<Invoice[]>([])
   const [invoiceId, setInvoiceId] = useState(searchParams.get('invoiceId') ?? '')
   const [newCharge, setNewCharge] = useState(false)
   const [feeType, setFeeType] = useState('Tuition')
@@ -52,7 +52,7 @@ export default function NewPaymentPage() {
 
   // The student's invoices for the term, newest balance first.
   useEffect(() => {
-    if (!studentId || !termId) { setInvoices([]); return }
+    if (!studentId || !termId) return
     api.getInvoices({ studentId, termId }).then((rows) => {
       setInvoices(rows)
       const owing = rows.find((r) => r.balanceMinor > 0)
@@ -60,6 +60,7 @@ export default function NewPaymentPage() {
       setNewCharge(rows.length === 0)
     }).catch(() => {})
   }, [studentId, termId])
+  const invoices = studentId && termId ? loadedInvoices : []
 
   const invoice = invoices.find((i) => i.id === invoiceId)
   const paidMinor = paid.trim() === '' ? 0 : toMinor(paid)

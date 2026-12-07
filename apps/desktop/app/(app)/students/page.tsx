@@ -1,5 +1,5 @@
 'use client'
-import { useState, useEffect, useCallback } from 'react'
+import { useState } from 'react'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import { Plus, Search, UserCircle, Trash2 } from 'lucide-react'
@@ -8,34 +8,27 @@ import { toTitleCase } from '@/lib/utils'
 import { titleCase } from '@/lib/format'
 import { useAuth } from '@/lib/auth-context'
 import { useLiveData } from '@/lib/live-data'
+import { useLoad } from '@/lib/use-load'
 import Pagination from '@/components/Pagination'
 
 const PAGE_SIZE = 15
 
 export default function StudentsPage() {
   const { can } = useAuth()
-  const { version, bump } = useLiveData()
+  const { bump } = useLiveData()
   const searchParams = useSearchParams()
   const [students, setStudents]       = useState<Student[]>([])
   const [classes, setClasses]         = useState<Class[]>([])
-  const [loading, setLoading]         = useState(true)
   const [query, setQuery]             = useState(searchParams.get('q') ?? '')
   const [classFilter, setClassFilter] = useState(searchParams.get('class') ?? '')
   const [page, setPage]               = useState(1)
   const [deleting, setDeleting]       = useState<string | null>(null)
   const [confirmId, setConfirmId]     = useState<string | null>(null)
 
-  const load = useCallback(async () => {
-    setLoading(true)
-    try {
-      await Promise.allSettled([
-        api.getStudents({ q: query || undefined, classId: classFilter || undefined }).then(setStudents),
-        api.getClasses().then(setClasses),
-      ])
-    } finally { setLoading(false) }
-  }, [query, classFilter, version])
-
-  useEffect(() => { load() }, [load])
+  const { loading } = useLoad(() => Promise.allSettled([
+    api.getStudents({ q: query || undefined, classId: classFilter || undefined }).then(setStudents),
+    api.getClasses().then(setClasses),
+  ]), [query, classFilter], { live: true })
 
   async function handleDelete(id: string) {
     setDeleting(id)

@@ -99,10 +99,11 @@ export default function Sidebar() {
     items: g.items.filter(item => allowed.has(item.href)),
   })).filter(g => g.items.length > 0)
 
-  const [open, setOpen] = useState(false)
-
-  // Close drawer on route change
-  useEffect(() => { setOpen(false) }, [pathname])
+  // The drawer stays open only on the page it was opened on, so it closes
+  // when a link is followed.
+  const [openOn, setOpenOn] = useState<string | null>(null)
+  const open = openOn === pathname
+  const setOpen = (o: boolean) => setOpenOn(o ? pathname : null)
 
   // Prevent body scroll when drawer open on mobile
   useEffect(() => {

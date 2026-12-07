@@ -5,6 +5,7 @@ import { BookOpen, Plus, Pencil, Trash2, Check, X, Search } from 'lucide-react'
 import { api, Subject } from '@/lib/api'
 import { useAuth } from '@/lib/auth-context'
 import { useLiveData } from '@/lib/live-data'
+import { errorMessage } from '@/lib/utils'
 
 const inp: React.CSSProperties = {
   padding: '8px 12px', background: 'var(--surface-2)', border: '1.5px solid var(--border)',
@@ -50,7 +51,7 @@ export default function SubjectsPage() {
       await api.createSubject({ name: newName.trim(), code: newCode.trim() })
       setNewName(''); setNewCode('')
       bump()
-    } catch (e: any) { setAddErr(e.message || String(e)) }
+    } catch (e: unknown) { setAddErr(errorMessage(e)) }
     finally { setAdding(false) }
   }
 
@@ -65,7 +66,7 @@ export default function SubjectsPage() {
     try {
       await api.updateSubject(editId!, { name: editName.trim(), code: editCode.trim() })
       setEditId(null); bump()
-    } catch (e: any) { alert(e.message || String(e)) }
+    } catch (e: unknown) { alert(errorMessage(e)) }
     finally { setSaving(false) }
   }
 
@@ -74,7 +75,7 @@ export default function SubjectsPage() {
     try {
       await api.deleteSubject(id)
       setConfirmId(null); bump()
-    } catch (e: any) { setDelErr(e.message || String(e)); setConfirmId(null) }
+    } catch (e: unknown) { setDelErr(errorMessage(e)); setConfirmId(null) }
     finally { setDeleting(null) }
   }
 

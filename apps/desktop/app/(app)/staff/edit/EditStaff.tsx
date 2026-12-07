@@ -1,12 +1,12 @@
 'use client'
 import { useRouter, useSearchParams } from 'next/navigation'
-import { useForm } from 'react-hook-form'
+import { useForm, useWatch } from 'react-hook-form'
 import { useState, useEffect } from 'react'
 import Link from 'next/link'
 import { ArrowLeft, Save } from 'lucide-react'
 import { api, Class } from '@/lib/api'
 import { GHANA_SUBJECTS } from '@/lib/school-data'
-import { toTitleCase } from '@/lib/utils'
+import { toTitleCase, errorMessage } from '@/lib/utils'
 
 interface StaffForm {
   name: string
@@ -35,12 +35,12 @@ export default function EditStaff() {
   const id = searchParams.get('id') ?? ''
   const staffId = id
 
-  const { register, handleSubmit, watch, reset, formState: { errors } } = useForm<StaffForm>({ defaultValues: { role: 'Teacher' } })
+  const { register, handleSubmit, control, reset, formState: { errors } } = useForm<StaffForm>({ defaultValues: { role: 'Teacher' } })
   const [classes, setClasses] = useState<Class[]>([])
   const [loading, setLoading] = useState(false)
   const [fetchLoading, setFetchLoading] = useState(true)
   const [error, setError] = useState('')
-  const role = watch('role')
+  const role = useWatch({ control, name: 'role' })
 
   useEffect(() => {
     Promise.all([api.getClasses(), api.getStaff()]).then(([cls, staffList]) => {
@@ -71,8 +71,8 @@ export default function EditStaff() {
         classId: data.classId || null,
       })
       router.push('/staff')
-    } catch (e: any) {
-      setError(e.message || String(e))
+    } catch (e: unknown) {
+      setError(errorMessage(e))
     } finally {
       setLoading(false)
     }

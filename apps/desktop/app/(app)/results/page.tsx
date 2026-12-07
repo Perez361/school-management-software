@@ -1,11 +1,11 @@
 'use client'
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { Trophy, BarChart2 } from 'lucide-react'
 import RankBadge from '@/components/RankBadge'
 import { api, Class, Result } from '@/lib/api'
 import { toTitleCase } from '@/lib/utils'
-import { useLiveData } from '@/lib/live-data'
+import { useLoad } from '@/lib/use-load'
 import { TermSelect, useSelectedTerm, useTerms } from '@/lib/terms'
 
 // Ties share a position (1, 2, 2, 4), the same as on report cards.
@@ -28,28 +28,24 @@ function getPositionSuffix(n: number) { const s = ['th','st','nd','rd']; const v
 const selStyle: React.CSSProperties = { padding: '9px 13px', background: 'var(--surface-2)', border: '1.5px solid var(--border)', borderRadius: 9, fontFamily: 'system-ui', fontSize: 13, color: 'var(--text-primary)', outline: 'none', width: '100%' }
 
 export default function ResultsPage() {
-  const { version } = useLiveData()
   const searchParams = useSearchParams()
   const [classes, setClasses] = useState<Class[]>([])
   const [results, setResults] = useState<Result[]>([])
-  const [loading, setLoading] = useState(false)
   const [classId, setClassId] = useState(searchParams.get('classId') ?? '')
   const [termId,  setTermId]  = useSelectedTerm()
   const { termById } = useTerms()
+  // The term in the filter form; the screen's term until another is picked.
   const [pickedTermId, setPickedTermId] = useState('')
+  const formTermId = pickedTermId || termId
 
   useEffect(() => { api.getClasses().then(setClasses).catch(() => {}) }, [])
-  useEffect(() => { if (!pickedTermId && termId) setPickedTermId(termId) }, [termId, pickedTermId])
 
-  const loadResults = useCallback(async () => {
+  const loaded = useLoad(async () => {
     if (!classId || !termId) return
-    setLoading(true)
-    try { const r = await api.getResults({ classId, termId }); setResults(r) }
+    try { setResults(await api.getResults({ classId, termId })) }
     catch { /* network / parse failures are non-fatal */ }
-    finally { setLoading(false) }
-  }, [classId, termId, version])
-
-  useEffect(() => { loadResults() }, [loadResults])
+  }, [classId, termId], { live: true })
+  const loading = loaded.loading && !!classId && !!termId
 
   const rankings = rankStudents(results)
   const gradeDistribution = results.reduce((acc, r) => { acc[r.grade] = (acc[r.grade] || 0) + 1; return acc }, {} as Record<string, number>)
@@ -59,7 +55,7 @@ export default function ResultsPage() {
     e.preventDefault()
     const fd = new FormData(e.currentTarget)
     setClassId(fd.get('classId') as string ?? '')
-    setTermId(pickedTermId)
+    setTermId(formTermId)
   }
 
   return (
@@ -85,7 +81,7 @@ export default function ResultsPage() {
             </div>
             <div>
               <label style={{ display: 'block', fontFamily: 'system-ui', fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 5, letterSpacing: '0.04em' }}>Term</label>
-              <TermSelect value={pickedTermId} onChange={setPickedTermId} style={selStyle} />
+              <TermSelect value={formTermId} onChange={setPickedTermId} style={selStyle} />
             </div>
             <button type="submit" style={{ padding: '9px 20px', background: 'var(--navy)', color: 'var(--gold-pale)', border: 'none', borderRadius: 9, fontFamily: 'system-ui', fontSize: 13, fontWeight: 600, cursor: 'pointer' }}>View Results</button>
           </form>

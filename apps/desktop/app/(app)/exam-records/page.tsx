@@ -3,7 +3,7 @@ import { useState, useEffect, useCallback } from 'react'
 import { Save, CheckCircle, BookOpen, Users, ClipboardList } from 'lucide-react'
 import { api, Student, Subject, Class } from '@/lib/api'
 import { TermSelect, useSelectedTerm } from '@/lib/terms'
-import { toTitleCase } from '@/lib/utils'
+import { toTitleCase, errorMessage } from '@/lib/utils'
 import { useLiveData } from '@/lib/live-data'
 import { useAuth } from '@/lib/auth-context'
 import { useRouter } from 'next/navigation'
@@ -43,7 +43,7 @@ export default function ExamRecordsPage() {
   }, [version])
 
   useEffect(() => {
-    if (!classId) { setStudents([]); setScores({}); setCAScores({}); return }
+    if (!classId) return
     api.getStudents({ classId }).then(data => {
       setStudents(data)
       const init: Record<string, string> = {}
@@ -94,8 +94,8 @@ export default function ExamRecordsPage() {
       setSaved(true)
       bump()
       setTimeout(() => setSaved(false), 3000)
-    } catch (e: any) {
-      setError(e.message || String(e))
+    } catch (e: unknown) {
+      setError(errorMessage(e))
     } finally {
       setSaving(false)
     }
@@ -130,7 +130,7 @@ export default function ExamRecordsPage() {
         <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 14, padding: 'clamp(14px,3vw,20px) clamp(16px,3vw,24px)' }}>
           <div style={{ fontFamily: 'system-ui', fontSize: 12, fontWeight: 700, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 16 }}>Select Class & Subject</div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(140px,1fr))', gap: 14 }}>
-            <div><label style={labelStyle}>Class *</label><select style={selectStyle} value={classId} onChange={e => setClassId(e.target.value)}><option value="">Select class</option>{classes.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></div>
+            <div><label style={labelStyle}>Class *</label><select style={selectStyle} value={classId} onChange={e => { setClassId(e.target.value); setStudents([]); setScores({}); setCAScores({}) }}><option value="">Select class</option>{classes.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></div>
             <div><label style={labelStyle}>Subject *</label><select style={selectStyle} value={subjectId} onChange={e => setSubjectId(e.target.value)}><option value="">Select subject</option>{subjects.map(s => <option key={s.id} value={s.id}>{s.name} ({s.code})</option>)}</select></div>
             <div><label style={labelStyle}>Term *</label><TermSelect value={termId} onChange={setTermId} style={selectStyle} /></div>
           </div>

@@ -1,9 +1,10 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, useEffect } from "react";
+import { useEffect } from "react";
 import { useAuth } from "@/lib/auth-context";
 import { GraduationCap } from "lucide-react";
+import { useHydrated } from "@/lib/use-hydrated";
 
 const shapes = [
   { size: 80,  x: 12, y: 15, delay: 0,   dur: 6,   opacity: 0.12, type: "hex"    },
@@ -50,8 +51,7 @@ function GridLines() {
 export default function WelcomePage() {
   const router = useRouter();
   const { user, loading } = useAuth();
-  const [mounted, setMounted] = useState(false);
-  useEffect(() => { setMounted(true); }, []);
+  const mounted = useHydrated();
 
   // Already signed in (session resumed on startup): go straight in.
   useEffect(() => {
@@ -301,7 +301,7 @@ export default function WelcomePage() {
               <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
                 <div style={{ width: 6, height: 6, borderRadius: "50%", background: "#B52424", flexShrink: 0, animation: "pulse-ring 2s ease-out infinite" }} />
                 <p style={{ color: "#B08080", fontSize: 12, fontFamily: "system-ui,sans-serif", margin: 0, fontStyle: "italic" }}>
-                  Your school's records, safely online and on every computer.
+                  Your school’s records, safely online and on every computer.
                 </p>
               </div>
             </div>

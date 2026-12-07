@@ -5,7 +5,7 @@ import Link from 'next/link'
 import { ArrowLeft, Edit, FileText, ArrowRightLeft, CheckCircle2 } from 'lucide-react'
 import { CediReceipt } from '@/components/CediIcons'
 import { api, Student, Result, Payment, Class, Invoice } from '@/lib/api'
-import { toTitleCase } from '@/lib/utils'
+import { toTitleCase, errorMessage } from '@/lib/utils'
 import { formatAmount, formatDate, formatMoney, titleCase } from '@/lib/format'
 import { useAuth } from '@/lib/auth-context'
 
@@ -29,6 +29,7 @@ export default function StudentDetail() {
   const [newClassId, setNewClassId] = useState('')
   const [transferSaving, setTransferSaving] = useState(false)
   const [transferDone, setTransferDone] = useState(false)
+  const [transferError, setTransferError] = useState('')
 
   useEffect(() => {
     if (!studentId) return
@@ -51,15 +52,16 @@ export default function StudentDetail() {
 
   async function handleTransfer() {
     if (!newClassId || !student) return
-    setTransferSaving(true)
+    setTransferSaving(true); setTransferError('')
     try {
       const updated = await api.updateStudent(student.id, { classId: newClassId })
       setStudent(updated)
       setTransferDone(true)
       setTransferring(false)
       setTimeout(() => setTransferDone(false), 3000)
-    } catch (e: any) {
-      setTransferring(false)
+    } catch (e: unknown) {
+      // Keep the panel open so the problem can be fixed and tried again.
+      setTransferError(errorMessage(e))
     } finally {
       setTransferSaving(false)
     }
@@ -134,7 +136,10 @@ export default function StudentDetail() {
                 <button onClick={handleTransfer} disabled={!newClassId || transferSaving} style={{ padding: '5px 12px', borderRadius: 8, border: 'none', background: 'var(--navy)', color: 'var(--gold-pale)', fontFamily: 'system-ui', fontSize: 12, fontWeight: 600, cursor: !newClassId || transferSaving ? 'not-allowed' : 'pointer' }}>
                   {transferSaving ? '…' : 'Confirm'}
                 </button>
-                <button onClick={() => setTransferring(false)} style={{ padding: '5px 10px', borderRadius: 8, border: '1px solid var(--border)', background: 'transparent', color: 'var(--text-secondary)', fontFamily: 'system-ui', fontSize: 12, cursor: 'pointer' }}>Cancel</button>
+                <button onClick={() => { setTransferring(false); setTransferError('') }} style={{ padding: '5px 10px', borderRadius: 8, border: '1px solid var(--border)', background: 'transparent', color: 'var(--text-secondary)', fontFamily: 'system-ui', fontSize: 12, cursor: 'pointer' }}>Cancel</button>
+                {transferError && (
+                  <div role="alert" style={{ flexBasis: '100%', textAlign: 'center', fontFamily: 'system-ui', fontSize: 12, color: '#b91c1c' }}>{transferError}</div>
+                )}
               </div>
             )}
           </div>

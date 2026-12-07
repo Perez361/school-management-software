@@ -1,9 +1,10 @@
 'use client'
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import { useAuth } from '@/lib/auth-context'
 import { api, AppUser, Staff, StaffRole } from '@/lib/api'
-import { toTitleCase } from '@/lib/utils'
+import { toTitleCase, errorMessage } from '@/lib/utils'
+import { useLoad } from '@/lib/use-load'
 import { Plus, Pencil, Trash2, KeyRound, ShieldCheck, X, Eye, EyeOff, UserSquare2, CheckCircle2 } from 'lucide-react'
 
 const ROLES = ['admin', 'teacher', 'accountant'] as const
@@ -47,12 +48,11 @@ function mapStaffRole(staffRole: string): 'admin' | 'teacher' | 'accountant' {
 // ─── Modal ────────────────────────────────────────────────────────────────────
 
 function UserModal({
-  user, onClose, onSaved, existingUsers,
+  user, onClose, onSaved,
 }: {
   user: AppUser | null
   onClose: () => void
   onSaved: () => void
-  existingUsers: AppUser[]
 }) {
   const isEdit = !!user
   const [name, setName]         = useState(user?.name ?? '')
@@ -95,7 +95,7 @@ function UserModal({
       }
       onSaved()
       onClose()
-    } catch (e: any) { setError(e.message || String(e)) }
+    } catch (e: unknown) { setError(errorMessage(e)) }
     finally { setSaving(false) }
   }
 
@@ -213,7 +213,7 @@ function PasswordModal({ user, onClose }: { user: AppUser; onClose: () => void }
       await api.resetUserPassword(user.id, password)
       setDone(true)
       setTimeout(onClose, 1500)
-    } catch (e: any) { setError(e.message || String(e)) }
+    } catch (e: unknown) { setError(errorMessage(e)) }
     finally { setSaving(false) }
   }
 
@@ -263,7 +263,6 @@ export default function UsersPage() {
   const { user: me, can } = useAuth()
   const router = useRouter()
   const [users, setUsers]         = useState<AppUser[]>([])
-  const [loading, setLoading]     = useState(true)
   const [editUser, setEditUser]   = useState<AppUser | null | 'new'>()
   const [pwUser, setPwUser]       = useState<AppUser | null>(null)
   const [delUser, setDelUser]     = useState<AppUser | null>(null)
@@ -275,14 +274,10 @@ export default function UsersPage() {
     if (!can('users')) router.replace('/dashboard')
   }, [can, router])
 
-  const load = useCallback(async () => {
-    setLoading(true)
+  const { loading, reload: load } = useLoad(async () => {
     try { setUsers(await api.getUsers()) }
-    catch (e: any) { setError(e.message || String(e)) }
-    finally { setLoading(false) }
+    catch (e: unknown) { setError(errorMessage(e)) }
   }, [])
-
-  useEffect(() => { load() }, [load])
 
   async function handleDelete() {
     if (!delUser) return
@@ -291,7 +286,7 @@ export default function UsersPage() {
       await api.deleteUser(delUser.id)
       setDelUser(null)
       load()
-    } catch (e: any) { setError(e.message || String(e)) }
+    } catch (e: unknown) { setError(errorMessage(e)) }
     finally { setDeleting(false) }
   }
 
@@ -368,7 +363,7 @@ export default function UsersPage() {
               )
             })}
             {users.length === 0 && (
-              <div style={{ padding: 40, textAlign: 'center', fontFamily: 'system-ui', fontSize: 13, color: 'var(--text-muted)' }}>No users yet. Click "Add User" to create one.</div>
+              <div style={{ padding: 40, textAlign: 'center', fontFamily: 'system-ui', fontSize: 13, color: 'var(--text-muted)' }}>No users yet. Click “Add User” to create one.</div>
             )}
           </div>
         )}
@@ -380,7 +375,6 @@ export default function UsersPage() {
           user={editUser === 'new' ? null : editUser}
           onClose={() => setEditUser(undefined)}
           onSaved={load}
-          existingUsers={users}
         />
       )}
       {pwUser && <PasswordModal user={pwUser} onClose={() => setPwUser(null)} />}
