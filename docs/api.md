@@ -234,3 +234,19 @@ otherwise from the payment.
 | GET | `/dashboard?termId` | dashboard | totals, gender, enrolment by class, fees, fees by class, top 5 students |
 | GET | `/notifications` | dashboard | worked out from the school's data: recent absences, unpaid fees, low averages, teachers without a class, empty classes, students without a parent |
 | GET | `/health` (no `/v1`) | public | `{ "status": "ok" }` |
+
+## Reports built in the background
+
+Report cards and fee statements for a class or the whole school are built by a worker (inside the
+API process for now) and kept in file storage (Cloudflare R2, or `STORAGE_DIR` when R2 is not set
+up) for 7 days. The PDFs come from `packages/reports`, the same templates the desktop uses. Each
+school has at most 2 jobs running at once.
+
+| Method | Path | Access | Notes |
+|---|---|---|---|
+| POST | `/reports/jobs` | reports | `{ kind: "report_cards" \| "fee_statements", termId?, classId? }` (no `classId`: the whole school; fee statements also need billing access) → `202` with the job (`status: "queued"`). |
+| GET | `/reports/jobs` | reports | the school's last 20 jobs: `{ id, kind, status, termId, termName, classId, className, progress, total, fileName, fileSize, error, createdAt, finishedAt }`. `status`: `queued`, `running`, `done`, `failed` (`error` says why), `expired` (file removed after 7 days). |
+| GET | `/reports/jobs/:id/file` | reports | the PDF (`Content-Disposition: attachment; filename="…"`). 400 until it is ready. |
+| GET | `/terms/:id/publication` | reports | `{ termId, publishedAt, reportCards, job }` |
+| POST | `/terms/:id/publish-results` | settings | marks the term's results published and builds every student's report card (students with results) for the parents' app (Phase 8). Publishing again rebuilds them. |
+| POST | `/terms/:id/unpublish-results` | settings | hides them from parents again; the cards are kept |

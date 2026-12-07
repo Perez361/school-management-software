@@ -8,6 +8,7 @@ import type { Config } from './config.js'
 import { SchoolAccess } from './lib/billing.js'
 import { errorHandler } from './lib/errors.js'
 import { paystackClient, type Paystack } from './lib/paystack.js'
+import { storageFromConfig, type FileStorage } from './lib/storage.js'
 import { TokenService } from './lib/tokens.js'
 import { contextPlugin } from './plugins/context.js'
 import { routes } from './routes/index.js'
@@ -22,9 +23,13 @@ export interface BuildOptions {
   paystack?: Paystack | null
   /** How long a school's subscription state is cached, in ms (tests use 0). */
   accessCacheMs?: number
+  /** Where generated files go; by default R2 or STORAGE_DIR from the config. */
+  storage?: FileStorage
+  /** Called when a report job is queued (the in-process worker starts on it). */
+  onReportQueued?: () => void
 }
 
-export async function buildApp({ config, db, authRateLimit = 10, logger, paystack, accessCacheMs }: BuildOptions) {
+export async function buildApp({ config, db, authRateLimit = 10, logger, paystack, accessCacheMs, storage, onReportQueued }: BuildOptions) {
   const app = Fastify({
     logger: logger ?? {
       level: config.LOG_LEVEL,
@@ -48,6 +53,8 @@ export async function buildApp({ config, db, authRateLimit = 10, logger, paystac
     origin: config.corsOrigins,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
     allowedHeaders: ['Authorization', 'Content-Type'],
+    // So the desktop can read a download's file name.
+    exposedHeaders: ['Content-Disposition'],
   })
   // Off by default; sign-in routes opt in with config.rateLimit.
   await app.register(rateLimit, { global: false })
@@ -58,7 +65,10 @@ export async function buildApp({ config, db, authRateLimit = 10, logger, paystac
     ? paystack
     : config.PAYSTACK_SECRET_KEY ? paystackClient(config.PAYSTACK_SECRET_KEY) : null
   await app.register(contextPlugin, { db, tokens, schoolAccess })
-  await app.register(routes, { prefix: '/v1', db, tokens, config, authRateLimit, schoolAccess, paystack: payments })
+  await app.register(routes, {
+    prefix: '/v1', db, tokens, config, authRateLimit, schoolAccess, paystack: payments,
+    storage: storage ?? storageFromConfig(config), onReportQueued: onReportQueued ?? (() => {}),
+  })
 
   app.get('/health', { config: { access: 'public' } }, async () => ({ status: 'ok' }))
 

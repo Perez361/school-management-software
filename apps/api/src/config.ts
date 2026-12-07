@@ -1,5 +1,7 @@
 import { z } from 'zod'
 
+const optionalText = z.string().trim().optional().transform((v) => (v ? v : undefined))
+
 const schema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().positive().default(4000),
@@ -19,6 +21,15 @@ const schema = z.object({
    */
   PAYSTACK_SECRET_KEY: z.string().regex(/^sk_(test|live)_[A-Za-z0-9]+$/, 'must be a Paystack secret key (sk_test_… or sk_live_…)').optional()
     .or(z.literal('').transform(() => undefined)),
+  /** Cloudflare R2 for generated files (report PDFs). All four, or none: then STORAGE_DIR is used. */
+  R2_ACCOUNT_ID: optionalText,
+  R2_ACCESS_KEY_ID: optionalText,
+  R2_SECRET_ACCESS_KEY: optionalText,
+  R2_BUCKET: optionalText,
+  /** Folder for generated files when R2 is not set up (development, tests). */
+  STORAGE_DIR: z.string().default('.storage'),
+  /** Run the background report worker in this process ('false' when a separate worker runs it). */
+  RUN_REPORT_WORKER: z.enum(['true', 'false']).default('true'),
 })
 
 export type Config = z.infer<typeof schema> & {
@@ -37,6 +48,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const c = parsed.data
   if (c.PAYSTACK_SECRET_KEY?.startsWith('sk_live_') && c.NODE_ENV !== 'production') {
     throw new Error('Invalid environment configuration: use a Paystack test key (sk_test_…) outside production')
+  }
+  const r2 = { R2_ACCOUNT_ID: c.R2_ACCOUNT_ID, R2_ACCESS_KEY_ID: c.R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY: c.R2_SECRET_ACCESS_KEY, R2_BUCKET: c.R2_BUCKET }
+  const missing = Object.entries(r2).filter(([, v]) => !v).map(([k]) => k)
+  if (missing.length > 0 && missing.length < 4) {
+    throw new Error(`Invalid environment configuration: R2 file storage needs all four R2 settings; missing ${missing.join(', ')}`)
   }
   if (c.JWT_ACCESS_SECRET === c.JWT_REFRESH_SECRET) {
     throw new Error('Invalid environment configuration: JWT_ACCESS_SECRET and JWT_REFRESH_SECRET must differ')

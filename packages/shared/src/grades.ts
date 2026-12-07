@@ -19,7 +19,8 @@ export function getRemark(total: number): string {
 }
 
 export function calculateTotal(ca: number, exam: number): number {
-  // CA is out of 30, Exam is out of 70
+  // Adds the two parts as given. The app's rule (apps/api/src/routes/assessment.ts):
+  // CA out of 50, plus the exam (entered out of 100) counted at half.
   return Math.round((ca + exam) * 10) / 10
 }
 

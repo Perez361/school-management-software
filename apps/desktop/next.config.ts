@@ -17,7 +17,7 @@ const nextConfig: NextConfig = {
   output: isDev ? undefined : 'export',
   trailingSlash: true,
   // Workspace packages ship TypeScript source, so Next must compile them.
-  transpilePackages: ['@sms/shared'],
+  transpilePackages: ['@sms/shared', '@sms/reports'],
   // Monorepo root, set explicitly so a stray lockfile in a parent folder
   // can't make Next pick the wrong root.
   turbopack: {

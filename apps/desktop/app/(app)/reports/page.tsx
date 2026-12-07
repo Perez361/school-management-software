@@ -5,6 +5,7 @@ import { CediReceipt } from '@/components/CediIcons'
 import { api, Class } from '@/lib/api'
 import { useAuth } from '@/lib/auth-context'
 import ReportActions from './ReportActions'
+import BulkReports from './BulkReports'
 
 export default function ReportsPage() {
   const [classes, setClasses] = useState<Class[]>([])
@@ -36,6 +37,7 @@ export default function ReportsPage() {
       </div>
 
       <div style={{ padding: 'clamp(12px,3vw,24px) clamp(16px,4vw,32px)', display: 'flex', flexDirection: 'column', gap: 16 }}>
+        <BulkReports classes={classes} />
         {/* Fee invoices need billing access; transcripts need results access. */}
         {reportTypes.filter(r => (r.type !== 'fee-invoice' || can('billing')) && (r.type !== 'transcript' || can('results'))).map(({ type, title, description, icon: Icon, color, bg, border, tag }) => (
           <div key={type} style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 14, overflow: 'hidden' }}>

@@ -1,15 +1,27 @@
 'use client'
 import { useState, useEffect } from 'react'
 import { Download, Loader } from 'lucide-react'
-import { api, Class, School, Student } from '@/lib/api'
+import { api, Class, Student } from '@/lib/api'
 import { toTitleCase } from '@/lib/utils'
 import { TermSelect, useSelectedTerm, useTerms } from '@/lib/terms'
-import { formatAmount, formatDate, stableIndex, titleCase } from '@/lib/format'
+import { formatDate, titleCase } from '@/lib/format'
 
 interface Props {
   type: 'report-card' | 'class-list' | 'fee-invoice' | 'transcript'
   classes: Class[]
   schoolName: string
+}
+
+/** Saves PDF bytes the way jsPDF's doc.save() does. */
+function savePdf(bytes: Uint8Array, fileName: string) {
+  const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'application/pdf' }))
+  const a = document.createElement('a')
+  a.href = url
+  a.download = fileName.replace(/[\\/:*?"<>|]+/g, '-')
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 60_000)
 }
 
 export default function ReportActions({ type, classes, schoolName }: Props) {
@@ -18,14 +30,9 @@ export default function ReportActions({ type, classes, schoolName }: Props) {
   const [students, setStudents] = useState<Student[]>([])
   const [termId, setTermId] = useSelectedTerm()
   const { termById } = useTerms()
-  const [schoolSettings, setSchoolSettings] = useState<School | null>(null)
   const selectedTerm = termById(termId)
   const term = selectedTerm?.name ?? ''
   const year = selectedTerm?.academicYearName ?? ''
-
-  useEffect(() => {
-    api.getSchool().then(setSchoolSettings).catch(() => {})
-  }, [])
 
   useEffect(() => {
     if (type === 'transcript' && selectedClass) {
@@ -43,8 +50,8 @@ export default function ReportActions({ type, classes, schoolName }: Props) {
     setLoading(true); setMsg('')
     try {
       if (type === 'class-list') await generateClassList(selectedClass)
-      else if (type === 'report-card') await generateReportCards(selectedClass, term, year, schoolSettings)
-      else if (type === 'fee-invoice') await generateFeeInvoices(selectedClass, term, year)
+      else if (type === 'report-card') await generateReportCards(selectedClass)
+      else if (type === 'fee-invoice') await generateFeeInvoices(selectedClass)
       else if (type === 'transcript') await generateTranscript(selectedStudent)
       setMsg('✅ PDF generated and downloaded!')
     } catch (e: any) {
@@ -85,368 +92,27 @@ export default function ReportActions({ type, classes, schoolName }: Props) {
     doc.save(`class-list-${cls?.name}-${year}.pdf`)
   }
 
-  async function generateReportCards(classId: string, term: string, year: string, settings: School | null) {
+  // The same templates the server uses for whole-school reports (@sms/reports).
+  async function generateReportCards(classId: string) {
     const students = await api.getStudents({ classId })
     if (students.length === 0) throw new Error('No students in this class')
-    const { jsPDF } = await import('jspdf')
-    const autoTable = (await import('jspdf-autotable')).default
-    const doc = new jsPDF()
-    const pw  = doc.internal.pageSize.getWidth()   // 210mm
-    const ph  = doc.internal.pageSize.getHeight()  // 297mm
-    const cardH = ph / 2                           // 148.5mm — half page per card
-
-    const CRIMSON:     [number, number, number] = [92,  15,  15]
-    const CRIMSON_MID: [number, number, number] = [139, 26,  26]
-    const GOLD:        [number, number, number] = [201, 168, 76]
-    const GOLD_PALE:   [number, number, number] = [253, 245, 240]
-    const TEXT:        [number, number, number] = [44,  10,  10]
-    const GREEN:       [number, number, number] = [22,  163, 74]
-
-    function pickRemark(pool: string[], studentId: string) {
-      return pool[stableIndex(studentId, pool.length)]
-    }
-    function teacherRemark(avg: number, studentId: string) {
-      if (avg >= 80) return pickRemark([
-        'Excellent performance this term. Keep it up!',
-        'Outstanding work this term. You are a model student.',
-        'Brilliant effort! Your dedication is truly commendable.',
-        'Superb results! Continue to set the standard for others.',
-        'Exceptional performance. We are very proud of your achievement.',
-      ], studentId)
-      if (avg >= 70) return pickRemark([
-        'Very good performance. Continue to put in your best.',
-        'Impressive work this term. A little more effort and you will be at the top.',
-        'You have done well this term. Keep pushing yourself higher.',
-        'Very commendable performance. Stay focused and keep it up.',
-        'Good job this term. Your hard work is clearly paying off.',
-      ], studentId)
-      if (avg >= 60) return pickRemark([
-        'Good performance. There is room for improvement.',
-        'A decent term overall. With more effort you can achieve much more.',
-        'You are on the right track. Keep working hard next term.',
-        'Satisfactory performance. Aim higher and you will get there.',
-        'Good effort this term. Focus more and results will improve.',
-      ], studentId)
-      if (avg >= 50) return pickRemark([
-        'Average performance. More effort is needed next term.',
-        'You can do better. Please spend more time on your studies.',
-        'Fair performance. Set higher targets and work towards them.',
-        'More commitment is needed. Do not give up — improvement is possible.',
-        'You have potential. Channel your energy into your studies.',
-      ], studentId)
-      return pickRemark([
-        'Poor performance. Student needs more attention and support.',
-        'Below expectation. Serious effort is required next term.',
-        'You need to work harder. Please seek help from your teacher.',
-        'Results are below standard. Extra lessons are strongly advised.',
-        'Very poor performance. Let us work together to improve next term.',
-      ], studentId)
-    }
-    function headRemark(avg: number, studentId: string, isFinalTerm: boolean) {
-      if (avg >= 80) return pickRemark(isFinalTerm ? [
-        'Outstanding student. Promoted with distinction.',
-        'Excellent results. Promoted to the next class with honours.',
-        'Remarkable achievement. Moves on with the highest commendation.',
-        'A distinguished performance. Promoted with pride.',
-        'Top of the class. Well deserved promotion.',
-      ] : [
-        'Outstanding performance. Keep up the excellent work.',
-        'A brilliant student. Maintain this standard throughout the year.',
-        'Excellent results. We expect even greater things from you.',
-        'Superb effort this term. Continue to lead by example.',
-        'Remarkable performance. The school is proud of you.',
-      ], studentId)
-      if (avg >= 70) return pickRemark(isFinalTerm ? [
-        'Good student. Promoted to the next class.',
-        'Very good performance. Continue to work hard.',
-        'Commendable results. Moves on to the next level.',
-        'Well done. Promoted on merit.',
-        'Good effort. Continue improving next year.',
-      ] : [
-        'Very good performance. Keep striving for excellence.',
-        'Good student. Maintain this effort through the year.',
-        'Commendable work. Push a little harder next term.',
-        'Well done this term. Aim for the top.',
-        'Good performance. Keep the momentum going.',
-      ], studentId)
-      if (avg >= 60) return pickRemark(isFinalTerm ? [
-        'Satisfactory performance. Promoted to the next class.',
-        'Acceptable results. Continue to improve next year.',
-        'Passes on to the next class. More effort is expected.',
-        'Moves on. Please work harder in the new academic year.',
-        'Satisfactory. Promoted — aim higher next year.',
-      ] : [
-        'Satisfactory performance. There is room to do better.',
-        'Keep improving. You are capable of more.',
-        'Decent effort. Focus more in the coming term.',
-        'Acceptable results. Raise your targets next term.',
-        'Satisfactory. Stay consistent and aim higher.',
-      ], studentId)
-      if (avg >= 50) return pickRemark(isFinalTerm ? [
-        'Borderline performance. Promoted — significant improvement expected.',
-        'Marginal pass. Must work much harder next year.',
-        'Just qualifies for promotion. Do not rest on this.',
-        'Promoted on condition. Greater commitment is required.',
-        'Passes to the next class. Please take studies more seriously.',
-      ] : [
-        'Fair performance. Extra effort is required next term.',
-        'Below potential. Work harder in the coming term.',
-        'Marginal performance. Please commit more to your studies.',
-        'More seriousness is needed. You can do much better.',
-        'Fair result. Do not settle — push for more next term.',
-      ], studentId)
-      return pickRemark(isFinalTerm ? [
-        'Below standard. Does not qualify for promotion at this time.',
-        'Poor performance. Repeating the class is recommended.',
-        'Needs significant improvement before advancing.',
-        'Results are unsatisfactory. Please see the class teacher.',
-        'Performance is below the required standard for promotion.',
-      ] : [
-        'Needs significant improvement. Please see the class teacher.',
-        'Very poor results. Urgent intervention is required.',
-        'Below standard. Student must work much harder.',
-        'Poor performance. Extra support is strongly advised.',
-        'Unsatisfactory results. Serious action must be taken next term.',
-      ], studentId)
-    }
-
-    // ── A5 layout constants (each card = half of A4 = 210mm × 148.5mm) ──────
-    // Every measurement is chosen so the worst case (14 subjects + all optional
-    // rows) still fits within cardH without overflow.
-    const MARGIN   = 7          // left/right margin
-    const HDR_H    = 12         // header band height
-    const GOLD_LN  = 0.5        // gold accent line under header
-    const INFO_Y   = HDR_H + GOLD_LN + 2   // 14.5 — top of student info box
-    const INFO_H   = 15         // student info box height
-    const TBL_Y    = INFO_Y + INFO_H + 2    // 31.5 — table start (relative to yOff)
-    const SUM_H    = 7          // summary strip height
-    const SUM_GAP  = 1          // gap before summary
-    const ROW_H    = 6.5        // attendance / billing / next-term row height
-    const ROW_GAP  = 1          // gap between rows
-    const REM_H    = 11         // remarks box height
-    const SIG_H    = 5          // signature row height
-    const FOOT_Y   = cardH - 3  // footer baseline from top of card
-
-    for (let idx = 0; idx < students.length; idx++) {
-      const s = students[idx]
-      const isSecond = idx % 2 === 1
-      const yOff = isSecond ? cardH : 0
-
-      if (idx > 0 && !isSecond) doc.addPage()
-
-      // Dashed cut line between the two cards on the same page
-      if (isSecond) {
-        doc.setDrawColor(180, 150, 150); doc.setLineWidth(0.3)
-        doc.setLineDashPattern([3, 2], 0)
-        doc.line(4, cardH, pw - 4, cardH)
-        doc.setLineDashPattern([], 0)
-      }
-
-      const data = await api.getReportCard(s.id, termId)
-
-      // ── Header band ──────────────────────────────────────
-      doc.setFillColor(...CRIMSON)
-      doc.rect(0, yOff, pw, HDR_H, 'F')
-      doc.setFillColor(...GOLD)
-      doc.rect(0, yOff + HDR_H, pw, GOLD_LN, 'F')
-      doc.setTextColor(...GOLD); doc.setFontSize(11); doc.setFont('helvetica', 'bold')
-      doc.text(schoolName.toUpperCase(), pw / 2, yOff + 7, { align: 'center' })
-      doc.setFontSize(7); doc.setFont('helvetica', 'normal'); doc.setTextColor(255, 255, 255)
-      doc.text(`TERMINAL REPORT CARD  —  ${term.toUpperCase()}  ·  ${year}`, pw / 2, yOff + 11.5, { align: 'center' })
-
-      // ── Student info box ──────────────────────────────────
-      const infoTop = yOff + INFO_Y
-      doc.setFillColor(...GOLD_PALE)
-      doc.rect(MARGIN, infoTop, pw - MARGIN * 2, INFO_H, 'F')
-      doc.setDrawColor(...GOLD); doc.setLineWidth(0.2)
-      doc.rect(MARGIN, infoTop, pw - MARGIN * 2, INFO_H, 'S')
-
-      const infoLeft: [string, string][] = [
-        ['Name:',  toTitleCase(data.student.name)],
-        ['ID:',    data.student.studentNo],
-        ['Class:', data.student.className],
-      ]
-      const infoRight: [string, string][] = [
-        ['Gender:',   titleCase(data.student.gender)],
-        ['Position:', data.position ? `${data.position} / ${data.classSize}` : 'N/A'],
-        ['Year:',     year],
-      ]
-      doc.setFontSize(7)
-      infoLeft.forEach(([k, v], i) => {
-        doc.setFont('helvetica', 'bold');   doc.setTextColor(...CRIMSON_MID); doc.text(k, MARGIN + 3, infoTop + 4 + i * 4.2)
-        doc.setFont('helvetica', 'normal'); doc.setTextColor(...TEXT);        doc.text(String(v), MARGIN + 20, infoTop + 4 + i * 4.2)
-      })
-      infoRight.forEach(([k, v], i) => {
-        doc.setFont('helvetica', 'bold');   doc.setTextColor(...CRIMSON_MID); doc.text(k, 108, infoTop + 4 + i * 4.2)
-        doc.setFont('helvetica', 'normal'); doc.setTextColor(...TEXT);        doc.text(String(v), 124, infoTop + 4 + i * 4.2)
-      })
-
-      // ── Results table ─────────────────────────────────────
-      const tblStart = yOff + TBL_Y
-      if (data.results.length > 0) {
-        autoTable(doc, {
-          startY: tblStart,
-          head: [['Subject', 'CA /50', 'Exam /50', 'Total /100', 'Grd', 'Remark']],
-          body: data.results.map(r => {
-            const grade  = r.total >= 80 ? 'A' : r.total >= 70 ? 'B' : r.total >= 60 ? 'C' : r.total >= 50 ? 'D' : 'F'
-            const remark = r.total >= 80 ? 'Excellent' : r.total >= 70 ? 'Very Good' : r.total >= 60 ? 'Good' : r.total >= 50 ? 'Average' : 'Weak'
-            return [r.subject, r.ca.toFixed(1), (r.exam / 2).toFixed(1), r.total.toFixed(1), grade, remark]
-          }),
-          theme: 'grid',
-          headStyles: { fillColor: CRIMSON, textColor: GOLD, fontSize: 7, fontStyle: 'bold', cellPadding: 1.2 },
-          bodyStyles: { fontSize: 7, textColor: TEXT, cellPadding: 1.2 },
-          alternateRowStyles: { fillColor: GOLD_PALE },
-          columnStyles: {
-            0: { cellWidth: 52 },
-            1: { cellWidth: 18, halign: 'center' },
-            2: { cellWidth: 18, halign: 'center' },
-            3: { cellWidth: 22, halign: 'center' },
-            4: { cellWidth: 10, halign: 'center' },
-            5: { cellWidth: 'auto' },
-          },
-          margin: { left: MARGIN, right: MARGIN },
-          tableWidth: pw - MARGIN * 2,
-        })
-      }
-
-      const tableEndY = (doc as any).lastAutoTable?.finalY ?? tblStart + 20
-      const avg = data.results.length > 0
-        ? data.results.reduce((sum, r) => sum + r.total, 0) / data.results.length : 0
-      const overallGrade = avg >= 80 ? 'A' : avg >= 70 ? 'B' : avg >= 60 ? 'C' : avg >= 50 ? 'D' : 'F'
-
-      // ── Summary strip ─────────────────────────────────────
-      let cy = tableEndY + SUM_GAP
-      doc.setFillColor(...CRIMSON)
-      doc.rect(MARGIN, cy, pw - MARGIN * 2, SUM_H, 'F')
-      doc.setTextColor(...GOLD); doc.setFontSize(7); doc.setFont('helvetica', 'bold')
-      doc.text(`Avg: ${avg.toFixed(1)}%`, MARGIN + 3, cy + 4.8)
-      doc.text(`Grade: ${overallGrade}`, 65, cy + 4.8)
-      doc.setTextColor(255, 255, 255); doc.setFont('helvetica', 'normal')
-      doc.text(`Subjects: ${data.results.length}`, 120, cy + 4.8)
-      cy += SUM_H + ROW_GAP
-
-      // ── Attendance ────────────────────────────────────────
-      const att = data.attendance
-      if (att && att.totalDays > 0) {
-        doc.setFillColor(240, 255, 244)
-        doc.rect(MARGIN, cy, pw - MARGIN * 2, ROW_H, 'F')
-        doc.setDrawColor(...GREEN); doc.setLineWidth(0.2)
-        doc.rect(MARGIN, cy, pw - MARGIN * 2, ROW_H, 'S')
-        doc.setFontSize(7); doc.setFont('helvetica', 'bold'); doc.setTextColor(...GREEN)
-        doc.text('Attendance:', MARGIN + 3, cy + 4.4)
-        doc.setFont('helvetica', 'normal'); doc.setTextColor(...TEXT)
-        const pct = Math.round(att.present / att.totalDays * 100)
-        doc.text(`Days: ${att.totalDays}  Present: ${att.present}  Absent: ${att.absent}  Late: ${att.late}  Rate: ${pct}%`, 38, cy + 4.4)
-        cy += ROW_H + ROW_GAP
-      }
-
-      // ── Billing ───────────────────────────────────────────
-      if (data.billing.totalMinor > 0) {
-        const b = data.billing
-        doc.setFillColor(255, 248, 230)
-        doc.rect(MARGIN, cy, pw - MARGIN * 2, ROW_H, 'F')
-        doc.setDrawColor(...GOLD); doc.setLineWidth(0.2)
-        doc.rect(MARGIN, cy, pw - MARGIN * 2, ROW_H, 'S')
-        doc.setFontSize(7); doc.setFont('helvetica', 'bold'); doc.setTextColor(...CRIMSON_MID)
-        doc.text('Term Bill:', MARGIN + 3, cy + 4.4)
-        doc.setFont('helvetica', 'normal'); doc.setTextColor(...TEXT)
-        doc.text(`Billed: GHS ${formatAmount(b.totalMinor)}  Paid: GHS ${formatAmount(b.paidMinor)}`, 33, cy + 4.4)
-        const balColor: [number, number, number] = b.balanceMinor > 0 ? [185, 28, 28] : [22, 163, 74]
-        doc.setTextColor(...balColor); doc.setFont('helvetica', 'bold')
-        doc.text(`Bal: GHS ${formatAmount(b.balanceMinor)}`, 158, cy + 4.4)
-        cy += ROW_H + ROW_GAP
-      }
-
-      // ── Next term fees ────────────────────────────────────
-      if (settings?.reportNextTermFeeMinor && settings.reportNextTermFeeMinor > 0) {
-        doc.setFillColor(240, 248, 255)
-        doc.rect(MARGIN, cy, pw - MARGIN * 2, ROW_H, 'F')
-        doc.setDrawColor(100, 140, 200); doc.setLineWidth(0.2)
-        doc.rect(MARGIN, cy, pw - MARGIN * 2, ROW_H, 'S')
-        doc.setFontSize(7); doc.setFont('helvetica', 'bold'); doc.setTextColor(30, 60, 130)
-        doc.text(`${settings.reportNextTermName ?? 'Next Term'} Fees:`, MARGIN + 3, cy + 4.4)
-        doc.setFont('helvetica', 'normal'); doc.setTextColor(...TEXT)
-        doc.text(`GHS ${formatAmount(settings.reportNextTermFeeMinor)} — Please pay at the start of term.`, 48, cy + 4.4)
-        cy += ROW_H + ROW_GAP
-      }
-
-      // ── Remarks boxes ─────────────────────────────────────
-      const remarkBoxW = (pw - MARGIN * 2 - 2) / 2
-      const box2X = MARGIN + remarkBoxW + 2
-
-      doc.setDrawColor(...GOLD); doc.setLineWidth(0.2)
-      doc.rect(MARGIN, cy, remarkBoxW, REM_H, 'S')
-      doc.setFontSize(6.5); doc.setFont('helvetica', 'bold'); doc.setTextColor(...CRIMSON_MID)
-      doc.text("Class Teacher's Remark:", MARGIN + 2, cy + 3.5)
-      doc.setFont('helvetica', 'italic'); doc.setTextColor(...TEXT)
-      doc.text(teacherRemark(avg, s.id), MARGIN + 2, cy + 7.5, { maxWidth: remarkBoxW - 4 })
-
-      doc.setDrawColor(...GOLD); doc.setLineWidth(0.2)
-      doc.rect(box2X, cy, remarkBoxW, REM_H, 'S')
-      doc.setFontSize(6.5); doc.setFont('helvetica', 'bold'); doc.setTextColor(...CRIMSON_MID)
-      doc.text("Headteacher's Remark:", box2X + 2, cy + 3.5)
-      doc.setFont('helvetica', 'italic'); doc.setTextColor(...TEXT)
-      doc.text(headRemark(avg, s.id, term === 'Term 3'), box2X + 2, cy + 7.5, { maxWidth: remarkBoxW - 4 })
-      cy += REM_H + 1
-
-      // ── Signature lines ───────────────────────────────────
-      doc.setFontSize(6.5); doc.setFont('helvetica', 'normal'); doc.setTextColor(...TEXT)
-      doc.text('Signature: ____________________', MARGIN + 2, cy + SIG_H - 1)
-      doc.text('Signature: ____________________', box2X + 2, cy + SIG_H - 1)
-
-      // ── Footer ────────────────────────────────────────────
-      doc.setFontSize(6); doc.setTextColor(160, 100, 100); doc.setFont('helvetica', 'normal')
-      doc.text(`Generated ${new Date().toLocaleDateString('en-GH')} — ${schoolName}`, pw / 2, yOff + FOOT_Y, { align: 'center' })
-    }
-    doc.save(`report-cards-${students[0]?.className || classId}-${term}-${year}.pdf`.replace(/[\\/]/g, '-'))
+    const cards = await Promise.all(students.map((s) => api.getReportCard(s.id, termId)))
+    const { reportCardsPdf } = await import('@sms/reports/report-cards')
+    savePdf(reportCardsPdf(cards), `report-cards-${students[0]?.className || classId}-${term}-${year}.pdf`)
   }
 
   // One page per invoice for the class and term.
-  async function generateFeeInvoices(classId: string, term: string, year: string) {
+  async function generateFeeInvoices(classId: string) {
     const invoices = await api.getInvoices({ classId, termId })
     if (invoices.length === 0) throw new Error('No invoices for this class and term. Bill the class from Billing first.')
     const details = await Promise.all(invoices.map(i => api.getInvoice(i.id)))
-    const { jsPDF } = await import('jspdf')
-    const autoTable = (await import('jspdf-autotable')).default
-    const doc = new jsPDF()
-    const pw = doc.internal.pageSize.getWidth()
     const cls = classes.find(c => c.id === classId)
-
-    let first = true
-    for (const inv of details) {
-      if (!first) doc.addPage(); first = false
-      doc.setFillColor(22, 163, 74); doc.rect(0, 0, pw, 28, 'F')
-      doc.setTextColor(255, 255, 255); doc.setFontSize(15); doc.setFont('helvetica', 'bold')
-      doc.text(schoolName.toUpperCase(), pw / 2, 11, { align: 'center' })
-      doc.setFontSize(9); doc.setFont('helvetica', 'normal')
-      doc.text('FEE INVOICE', pw / 2, 21, { align: 'center' })
-      doc.setTextColor(0)
-      let y = 38; doc.setFontSize(10)
-      doc.setFont('helvetica', 'bold'); doc.text('Student:', 14, y)
-      doc.setFont('helvetica', 'normal'); doc.text(`${toTitleCase(inv.studentName)} (${inv.studentNo})`, 45, y)
-      doc.setFont('helvetica', 'bold'); doc.text('Class:', 110, y)
-      doc.setFont('helvetica', 'normal'); doc.text(cls?.name || '', 130, y)
-      y += 7
-      doc.setFont('helvetica', 'bold'); doc.text('Term:', 14, y)
-      doc.setFont('helvetica', 'normal'); doc.text(`${term} / ${year}   Invoice ${inv.invoiceNo}`, 45, y)
-      autoTable(doc, {
-        startY: y + 10,
-        head: [['Fee Item', 'Amount (GHS)']],
-        body: inv.lines.map(l => [l.description, formatAmount(l.amountMinor)]),
-        theme: 'grid',
-        headStyles: { fillColor: [22, 163, 74], textColor: 255, fontSize: 9 },
-        bodyStyles: { fontSize: 9 }, alternateRowStyles: { fillColor: [240, 255, 244] },
-        margin: { left: 14, right: 14 },
-      })
-      const fy = (doc as any).lastAutoTable?.finalY ?? y + 40
-      const totalBal = inv.balanceMinor
-      doc.setFont('helvetica', 'bold'); doc.setFontSize(10); doc.setTextColor(0)
-      doc.text(`Total Billed: GHS ${formatAmount(inv.totalMinor)}`, 14, fy + 8)
-      doc.setTextColor(22, 163, 74); doc.text(`Total Paid: GHS ${formatAmount(inv.paidMinor)}`, 80, fy + 8)
-      doc.setTextColor(totalBal > 0 ? 185 : 22, totalBal > 0 ? 28 : 163, totalBal > 0 ? 28 : 74)
-      doc.text(`Outstanding: GHS ${formatAmount(totalBal)}`, 148, fy + 8)
-    }
-    doc.save(`fee-invoices-${cls?.name || classId}-${term}-${year}.pdf`.replace(/[\\/]/g, '-'))
+    const { feeStatementsPdf } = await import('@sms/reports/fee-statements')
+    const statements = details.map((inv) => ({
+      invoiceNo: inv.invoiceNo, studentName: inv.studentName, studentNo: inv.studentNo, className: cls?.name ?? inv.className,
+      termName: term, academicYear: year, lines: inv.lines, totalMinor: inv.totalMinor, paidMinor: inv.paidMinor, balanceMinor: inv.balanceMinor,
+    }))
+    savePdf(feeStatementsPdf(schoolName, statements), `fee-invoices-${cls?.name || classId}-${term}-${year}.pdf`)
   }
 
   async function generateTranscript(studentId: string) {

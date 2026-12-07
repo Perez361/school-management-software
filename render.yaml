@@ -1,4 +1,7 @@
-# Render Blueprint for the API (Phase 2). The worker is added in Phase 7.
+# Render Blueprint for the API (Phase 2). The report worker (Phase 7) runs inside
+# this service: background workers are not on Render's free plan. To split it
+# out later, add a `type: worker` service running `pnpm --filter @sms/api worker`
+# and set RUN_REPORT_WORKER=false here.
 # Use it from Render → New → Blueprint, or copy these settings into a Web
 # Service by hand. Secrets are not here: they live in the `sms-production`
 # environment group (see .env.example for the list).

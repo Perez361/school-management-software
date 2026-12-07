@@ -1,11 +1,14 @@
 // Test helpers: a real app against the Neon dev branch (DATABASE_URL_UNPOOLED),
 // plus throwaway schools that are purged afterwards.
 import { randomBytes } from 'node:crypto'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
 import { createDb, type Database } from '@sms/db'
 import { purgeSchool } from '@sms/db/admin'
 import { loadEnv } from '@sms/db/env'
 import { buildApp, type App } from '../src/app.js'
 import { loadConfig } from '../src/config.js'
+import { diskStorage, type FileStorage } from '../src/lib/storage.js'
 import type { CheckoutInput, Paystack, PaystackTransaction, SubaccountInput } from '../src/lib/paystack.js'
 
 loadEnv()
@@ -30,7 +33,7 @@ export interface TestSchool {
   refreshToken: string
 }
 
-export async function setUp(options: { authRateLimit?: number; paystack?: Paystack; accessCacheMs?: number } = {}): Promise<TestContext> {
+export async function setUp(options: { authRateLimit?: number; paystack?: Paystack; accessCacheMs?: number; storage?: FileStorage } = {}): Promise<TestContext> {
   const config = loadConfig({
     NODE_ENV: 'test',
     DATABASE_URL: databaseUrl,
@@ -44,6 +47,8 @@ export async function setUp(options: { authRateLimit?: number; paystack?: Paysta
     authRateLimit: options.authRateLimit ?? 1000,
     paystack: options.paystack ?? null,
     accessCacheMs: options.accessCacheMs,
+    // Each run keeps its generated files in a throwaway folder.
+    storage: options.storage ?? diskStorage(path.join(tmpdir(), `sms-test-files-${randomBytes(4).toString('hex')}`)),
   })
   const schools: TestSchool[] = []
   return {

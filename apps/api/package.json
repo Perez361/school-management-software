@@ -4,11 +4,13 @@
   "private": true,
   "type": "module",
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1185.0",
     "@fastify/cors": "^11.4.3",
     "@fastify/helmet": "^13.2.1",
     "@fastify/rate-limit": "^11.3.0",
     "@node-rs/argon2": "^2.2.2",
     "@sms/db": "workspace:*",
+    "@sms/reports": "workspace:*",
     "@sms/shared": "workspace:*",
     "fastify": "^5.12.8",
     "fastify-plugin": "^6.0.1",
@@ -28,6 +30,7 @@
     "dev": "tsx watch src/server.ts",
     "start": "tsx src/server.ts",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "worker": "tsx src/worker.ts"
   }
 }

@@ -292,6 +292,30 @@ export interface RefreshTokens {
   userId: string;
 }
 
+export interface ReportJobs {
+  attempts: Generated<number>;
+  changeSeq: Generated<number>;
+  classId: string | null;
+  createdAt: Generated<Timestamp>;
+  deletedAt: Timestamp | null;
+  error: string | null;
+  fileKey: string | null;
+  fileName: string | null;
+  fileSize: number | null;
+  finishedAt: Timestamp | null;
+  id: Generated<string>;
+  kind: string;
+  progress: Generated<number>;
+  requestedBy: string | null;
+  schoolId: string;
+  startedAt: Timestamp | null;
+  status: Generated<string>;
+  termId: string;
+  total: Generated<number>;
+  updatedAt: Generated<Timestamp>;
+  version: Generated<number>;
+}
+
 export interface Results {
   ca: Numeric;
   changeSeq: Generated<number>;
@@ -393,6 +417,21 @@ export interface StudentInvoices {
   version: Generated<number>;
 }
 
+export interface StudentReportCards {
+  changeSeq: Generated<number>;
+  createdAt: Generated<Timestamp>;
+  deletedAt: Timestamp | null;
+  fileKey: string;
+  fileSize: number;
+  generatedAt: Generated<Timestamp>;
+  id: Generated<string>;
+  schoolId: string;
+  studentId: string;
+  termId: string;
+  updatedAt: Generated<Timestamp>;
+  version: Generated<number>;
+}
+
 export interface Students {
   address: string | null;
   admittedOn: Generated<string>;
@@ -483,6 +522,8 @@ export interface Terms {
   id: Generated<string>;
   isCurrent: Generated<boolean>;
   name: string;
+  resultsPublishedAt: Timestamp | null;
+  resultsPublishedBy: string | null;
   schoolId: string;
   sequence: number;
   startsOn: string | null;
@@ -526,12 +567,14 @@ export interface DB {
   paystackEvents: PaystackEvents;
   plans: Plans;
   refreshTokens: RefreshTokens;
+  reportJobs: ReportJobs;
   results: Results;
   schoolCounters: SchoolCounters;
   schoolPayoutAccounts: SchoolPayoutAccounts;
   schools: Schools;
   staff: Staff;
   studentInvoices: StudentInvoices;
+  studentReportCards: StudentReportCards;
   students: Students;
   subjects: Subjects;
   subscriptionPayments: SubscriptionPayments;

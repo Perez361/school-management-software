@@ -236,12 +236,13 @@ async function seedSchool(tx: Tx, def: (typeof DEMO_SCHOOLS)[number], index: num
     ])))
     .execute()
 
-  // CA is out of 30 and the exam out of 70 (packages/shared/src/grades.ts).
+  // As the app grades (apps/api/src/routes/assessment.ts): CA out of 50, the
+  // exam entered out of 100 and counted at half, total out of 100.
   await tx.insertInto('results')
     .values(students.flatMap((st) => core.map((subjectId) => {
-      const ca = Math.round(mark(st.id) * 30)
-      const exam = Math.round(mark(st.id) * 70)
-      const total = ca + exam
+      const ca = Math.round(mark(st.id) * 50)
+      const exam = Math.round(mark(st.id) * 100)
+      const total = ca + exam / 2
       return { schoolId, studentId: st.id, subjectId, termId: term1, classId: st.classId, ca, exam, total, grade: getGrade(total) }
     })))
     .execute()

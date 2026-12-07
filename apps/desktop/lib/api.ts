@@ -4,7 +4,7 @@
  * pesewas (fields ending `Minor`), dates are 'YYYY-MM-DD'. Leaving out
  * `termId` means the school's current term.
  */
-import { ApiError, cachedGet, currentSession, query, request } from './http'
+import { ApiError, cachedGet, currentSession, downloadFile, query, request } from './http'
 import { connectionStatus } from './offline/connection'
 import { enqueue } from './offline/outbox'
 import {
@@ -341,6 +341,33 @@ export interface ReportCard {
   attendance: AttendanceCounts
 }
 
+/** A report built in the background: report cards or fee statements for a class or the whole school. */
+export interface ReportJob {
+  id: string
+  kind: 'report_cards' | 'fee_statements' | 'publish_report_cards'
+  status: 'queued' | 'running' | 'done' | 'failed' | 'expired'
+  termId: string
+  termName?: string
+  classId: string | null
+  /** null: the whole school */
+  className?: string | null
+  progress: number
+  total: number
+  fileName: string | null
+  fileSize: number | null
+  error: string | null
+  createdAt: string
+  finishedAt: string | null
+}
+
+/** Whether a term's results are published to parents, and the report cards made for it. */
+export interface ResultsPublication {
+  termId: string
+  publishedAt: string | null
+  reportCards: number
+  job: Pick<ReportJob, 'id' | 'status' | 'progress' | 'total' | 'error' | 'createdAt' | 'finishedAt'> | null
+}
+
 export interface Dashboard {
   termId: string
   totals: { students: number; parents: number; staff: number; classes: number }
@@ -672,6 +699,26 @@ export const api = {
   promoteClass: (input: { classId: string; nextClassId: string | null; repeatStudentIds: string[] }) =>
     post<{ promoted: number; graduated: number; repeated: number }>('/promotions', input),
   getReportCard: (studentId: string, termId?: string) => get<ReportCard>(`/students/${studentId}/report-card${query({ termId })}`),
+
+  // Reports built in the background (online only)
+  requestReport: (input: { kind: 'report_cards' | 'fee_statements'; termId?: string; classId?: string | null }) =>
+    post<ReportJob>('/reports/jobs', input),
+  getReportJobs: () => get<ReportJob[]>('/reports/jobs'),
+  /** Downloads a finished report and saves it like any other PDF. */
+  downloadReport: async (job: Pick<ReportJob, 'id' | 'fileName'>) => {
+    const { blob, fileName } = await downloadFile(`/reports/jobs/${job.id}/file`)
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = fileName ?? job.fileName ?? 'report.pdf'
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+    setTimeout(() => URL.revokeObjectURL(url), 60_000)
+  },
+  getResultsPublication: (termId: string) => get<ResultsPublication>(`/terms/${termId}/publication`),
+  publishResults: (termId: string) => post<ReportJob>(`/terms/${termId}/publish-results`),
+  unpublishResults: (termId: string) => post<{ termId: string; publishedAt: null }>(`/terms/${termId}/unpublish-results`),
   getDashboard: (termId?: string) => get<Dashboard>(`/dashboard${query({ termId })}`),
   getNotifications: () => get<AppNotification[]>('/notifications'),
 }

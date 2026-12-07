@@ -41,3 +41,6 @@ npm-debug.log*
 .DS_Store
 *.pem
 .vercel
+
+# generated report files when R2 is not set up (STORAGE_DIR)
+.storage/

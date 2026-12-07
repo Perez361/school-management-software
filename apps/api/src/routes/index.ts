@@ -9,6 +9,7 @@ import { feePaymentRoutes } from './fee-payments.js'
 import { feeRoutes } from './fees.js'
 import { parentRoutes } from './parents.js'
 import { promotionRoutes } from './promotion.js'
+import { reportJobRoutes } from './report-jobs.js'
 import { reportRoutes } from './reports.js'
 import { schoolRoutes } from './school.js'
 import { staffRoutes } from './staff.js'
@@ -18,13 +19,16 @@ import { syncRoutes } from './sync.js'
 import { userRoutes } from './users.js'
 import type { SchoolAccess } from '../lib/billing.js'
 import type { Paystack } from '../lib/paystack.js'
+import type { FileStorage } from '../lib/storage.js'
 
 export interface RouteOptions extends AuthRouteOptions {
   schoolAccess: SchoolAccess
   paystack: Paystack | null
+  storage: FileStorage
+  onReportQueued: () => void
 }
 
-export const routes: FastifyPluginAsyncZod<RouteOptions> = async (app, { db, tokens, config, authRateLimit, schoolAccess, paystack }) => {
+export const routes: FastifyPluginAsyncZod<RouteOptions> = async (app, { db, tokens, config, authRateLimit, schoolAccess, paystack, storage, onReportQueued }) => {
   // Pass only these options on: the incoming ones also carry `prefix`, which
   // would be applied a second time (/v1/v1/…).
   const options = { db, tokens, config, authRateLimit }
@@ -42,6 +46,7 @@ export const routes: FastifyPluginAsyncZod<RouteOptions> = async (app, { db, tok
   await app.register(feePaymentRoutes, { db, paystack, publicUrl: config.API_PUBLIC_URL ?? null })
   await app.register(promotionRoutes)
   await app.register(reportRoutes)
+  await app.register(reportJobRoutes, { db, storage, onQueued: onReportQueued })
   await app.register(dashboardRoutes)
   await app.register(syncRoutes, { db })
   await app.register(billingRoutes, { db, schoolAccess, paystack, webhookSecret: config.PAYSTACK_SECRET_KEY ?? null, publicUrl: config.API_PUBLIC_URL ?? null })

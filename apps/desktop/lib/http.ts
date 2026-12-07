@@ -171,6 +171,19 @@ export function refreshSession(): Promise<boolean> {
 }
 
 /**
+ * Downloads a file (a generated PDF) as the signed-in user. Not cached: files
+ * are only available online. Returns the bytes and the server's file name.
+ */
+export async function downloadFile(path: string): Promise<{ blob: Blob; fileName: string | null }> {
+  let res = await send('GET', path, undefined, accessToken)
+  if (res.status === 401 && await refreshSession()) res = await send('GET', path, undefined, accessToken)
+  if (!res.ok) await parse(res) // throws the server's error
+  const disposition = res.headers.get('content-disposition') ?? ''
+  const fileName = /filename="([^"]+)"/.exec(disposition)?.[1] ?? null
+  return { blob: await res.blob(), fileName }
+}
+
+/**
  * Calls the API as the signed-in user, renewing the session once if needed.
  * GETs: the response is kept on this computer; when the server can't be
  * reached, the kept copy is returned instead.

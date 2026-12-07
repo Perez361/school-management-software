@@ -6,11 +6,22 @@ import { loadConfig } from './config.js'
 import { syncPlans } from './lib/billing.js'
 import { startDailyReconciliation } from './lib/fee-payments.js'
 import { paystackClient } from './lib/paystack.js'
+import { ReportWorker } from './lib/report-jobs.js'
+import { storageFromConfig } from './lib/storage.js'
 
 loadEnv()
 const config = loadConfig()
 const db = createDb({ connectionString: config.DATABASE_URL })
-const app = await buildApp({ config, db })
+const storage = storageFromConfig(config)
+// The report worker runs in this process unless a separate one does (RUN_REPORT_WORKER=false).
+let wakeWorker = () => {}
+const app = await buildApp({ config, db, storage, onReportQueued: () => wakeWorker() })
+const worker = config.RUN_REPORT_WORKER === 'true' ? new ReportWorker(db, storage, app.log).start() : null
+if (worker) wakeWorker = () => worker.wake()
+app.log.info({ storage: storage.kind, worker: worker ? 'in this process' : 'separate' }, 'report files and worker')
+if (storage.kind === 'disk' && config.NODE_ENV === 'production') {
+  app.log.warn('R2 is not set up: report files are kept on this server’s disk and are lost at the next deploy')
+}
 
 // Prices and limits come from src/plans.ts. A mistake there is logged, not
 // fatal: the API keeps serving with the plans already in the database.
@@ -29,6 +40,7 @@ if (!config.PAYSTACK_SECRET_KEY) {
 
 const shutdown = async (signal: string) => {
   app.log.info({ signal }, 'shutting down')
+  await worker?.stop()
   await app.close()
   await db.destroy()
   process.exit(0)

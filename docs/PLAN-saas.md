@@ -53,7 +53,7 @@ online-first with offline support, bulk reports in the background.
 | 4 | Offline mode ✅ done | Technical | 2–3 wk | D6, D7 (recommendations used) |
 | 5 | Subscriptions and seats ✅ built | Business + technical | 1–2 wk | D10 prices still open |
 | 6 | School fee collection ✅ built (test-mode payment pending a Paystack test key) | Business + technical | 2–3 wk | ✅ D12, D13, D14 decided |
-| 7 | Bulk reports | Technical | 1–2 wk | ✅ D15 decided |
+| 7 | Bulk reports ✅ built (R2 keys still to add) | Technical | 1–2 wk | ✅ D15 decided |
 | 8 | Parents mobile app | Product | 3–4 wk | D16, D17 |
 | 9 | Release and first school live | Launch | 2 wk | D18, D19, D20 |
 | 10 | Owner console | Business tooling | 1–2 wk | D21 |
@@ -445,6 +445,14 @@ notifications for payments received and problems found.
   (affects Neon cost).
 
 **Done when:** a full school's term report cards are generated in the background and downloadable.
+
+**Status (2026-12-07):** built. A whole school's report cards (226 students, demo school) build in
+about 8 seconds into one 3 MB PDF. Changes from the plan: the job queue is our own
+`report_jobs` table (FOR UPDATE SKIP LOCKED, at most 2 running per school) rather than pg-boss, and
+the worker runs inside the API process because Render's free plan has no background workers
+(`pnpm --filter @sms/api worker` runs it separately later). Templates live in `packages/reports`,
+shared with the desktop. Until the R2 keys are set, files go to the server's disk (lost at each deploy
+on Render). Publishing a term's results builds each student's card for the parents' app.
 
 **Your decisions**
 - ✅ **D15. File storage provider** (PDFs, logos, student photos). **Decided 2026-12-06: Cloudflare R2.**
