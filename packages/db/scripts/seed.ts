@@ -311,9 +311,23 @@ async function seedSchool(tx: Tx, def: (typeof DEMO_SCHOOLS)[number], index: num
 
   console.log(`Seeded ${def.name} (${def.code}): ${classes.length} classes, ${students.length} students, `
     + `${staff.length} staff, ${parents.length} parents, ${payments.length} payments.`)
+
+  // For trying the parents' app: the parent with the most children.
+  const kids = new Map<number, string[]>()
+  studentRows.forEach((s) => kids.set(s.parentIndex, [...(kids.get(s.parentIndex) ?? []), s.name]))
+  const [best, names] = [...kids.entries()].sort((a, b) => b[1].length - a[1].length)[0]
+  return { code: def.code, parentName: parentRows[best].name, parentPhone: parentRows[best].phone, children: names }
 }
 
-function writeLogins(password: string) {
+type DemoParent = Awaited<ReturnType<typeof seedSchool>>
+
+/** 233201000004 → "020 100 0004" */
+const localPhone = (p: string) => {
+  const d = p.replace(/\D/g, '').replace(/^233/, '0')
+  return `${d.slice(0, 3)} ${d.slice(3, 6)} ${d.slice(6)}`
+}
+
+function writeLogins(password: string, parents: DemoParent[]) {
   const lines = [
     'Demo logins for the DEV database only (made by `pnpm db:seed`; a new password every run).',
     'Run the API locally against dev (`pnpm --filter @sms/api dev`), then the app (`pnpm tauri:dev`).',
@@ -325,8 +339,14 @@ function writeLogins(password: string) {
       `  Admin Login:  email ${adminEmail(s.code)}`,
       `  Staff Login:  school code ${s.code}, staff ID T001 (teacher, Ama Owusu, class teacher of KG 1)`,
       `  Staff Login:  school code ${s.code}, staff ID A001 (accountant, Efua Darko)`,
+      ...parents.filter((p) => p.code === s.code).map((p) =>
+        `  Parents' app: phone ${localPhone(p.parentPhone)} (${p.parentName}; ${p.children.length} children: ${p.children.join(', ')})`),
       '',
     ]),
+    'Parents sign in with their phone and a code. Without an Arkesel key the code is not texted:',
+    'it is printed in the API terminal ("SMS (not sent: no Arkesel key set)"). Results show in the',
+    'app once an admin publishes them (desktop: Reports → Publish results to parents).',
+    '',
   ]
   writeFileSync(LOGINS_FILE, lines.join('\n'), 'utf8')
 }
@@ -336,10 +356,11 @@ const passwordHash = await hashPassword(password)
 const db = createDb({ connectionString: process.env.DATABASE_URL_UNPOOLED!, max: 1 })
 try {
   if (reset) await deleteDemoSchools(db)
+  const parents: DemoParent[] = []
   await db.withBypass(async (tx) => {
-    for (const [i, def] of DEMO_SCHOOLS.entries()) await seedSchool(tx, def, i + 1, passwordHash)
+    for (const [i, def] of DEMO_SCHOOLS.entries()) parents.push(await seedSchool(tx, def, i + 1, passwordHash))
   })
-  writeLogins(password)
+  writeLogins(password, parents)
   console.log(`Logins written to ${LOGINS_FILE}`)
 } finally {
   await db.destroy()
