@@ -332,19 +332,56 @@ correctly, with conflicts showing on the Conflicts screen. Automated sync tests 
 **Done when:** a test school can start a trial, subscribe, hit its seat limit, upgrade, miss a
 payment, become read-only, pay, and be restored, all in Paystack test mode.
 
+**Status (2026-12-07): built; waiting for prices (D10) and Paystack test keys.**
+- **Pay per period, not auto-renewing subscriptions.** Paystack's recurring subscriptions only
+  charge cards; mobile money can't be charged on a schedule (Paystack Ghana docs). So each
+  payment is a one-off Paystack checkout (mobile money, card or bank) for one period of a plan,
+  and it extends the school's paid-until date. The app reminds schools 7 days before the end.
+  Auto-renew by card can be added later for schools that want it.
+- **Plans** live in `apps/api/src/plans.ts` (price in GHS, period, seats, computers, students).
+  The API writes them into the `plans` table when it starts, so a price change is "edit, push,
+  Render redeploys"; no desktop update. A plan without a price is not offered. New period option:
+  **termly (4 months)**, besides monthly / quarterly / 6 months / yearly.
+- **Access** is worked out from the paid-until date: full → read-only for 14 days (look things up,
+  no changes; offline changes wait on the PC) → locked (only the Subscription page and account
+  security). Nothing is deleted. Suspended/closed schools (set by you) can't sign in.
+- **Limits:** creating or re-enabling a staff login beyond the plan's seats, adding students beyond
+  its student limit (online or synced from offline), and signing in on a new computer beyond its
+  computer limit are refused with a clear message. An admin signing in on a new computer when all
+  places are taken can pick an old computer to remove, so a school that replaced its PC is never
+  locked out. Downgrading never removes anything; it only stops adding more.
+- **Payment confirmation** comes from whichever is first: Paystack's webhook
+  (`/v1/webhooks/paystack`, signature checked, each event processed once), the payer's browser
+  landing on `/v1/billing/return`, or the app checking every 5 seconds while the admin pays. All
+  three are idempotent, so a missed webhook (e.g. the free Render instance asleep) costs nothing.
+  Paying early adds the new period after the current one; switching plans changes limits at once.
+- **Desktop:** Subscription page (status, usage, plans, pay, payment history), reminder and
+  read-only banners for everyone, lock screen, "replace a computer" at admin sign-in. Checkout
+  opens in the system browser through a Rust command that only accepts Paystack checkout links.
+- Tested: 18 API billing tests (trial → pay → seat/student/computer limits → upgrade → read-only →
+  locked → webhook restores → resent webhook ignored → underpayment refused), 9 desktop tests,
+  and in the browser: trial page, read-only banner with the change refused, lock screen, Subscription
+  page still open while locked.
+- **To go live:** fill in prices in `plans.ts`; add `PAYSTACK_SECRET_KEY` (test key) to `.env`
+  and the Render env group; in Paystack → Settings → API Keys & Webhooks set the webhook URL to
+  `https://sms-api-bidh.onrender.com/v1/webhooks/paystack`; set `API_PUBLIC_URL` on Render.
+
 **Your decisions**
-- ⛔ **D8. How you charge schools.**
+- ✅ **D8. How you charge schools.** **2026-12-07: set plans, paid one period at a time (see Status).**
   Options: (a) set plans (e.g. Basic / Standard / Premium with seat and student limits);
   (b) per seat per month; (c) per student per term.
   *Recommendation:* (a) set plans. Paystack subscriptions charge a fixed amount per interval, so
   per-seat pricing means changing the subscription every time seats change.
-- ⛔ **D9. What a seat is.**
+- ✅ **D9. What a seat is.** **2026-12-07: recommendation used.**
   *Recommendation:* one active staff login (admin, teacher, accountant). Parents are free and unlimited.
-- ⛔ **D10. Plans, prices, limits, billing interval.**
+- ⛔ **D10. Plans, prices, limits, billing interval.** Suggested limits are in `apps/api/src/plans.ts`
+  (Basic 5 staff / 2 PCs / 300 students, Standard 15 / 4 / 800, Premium 40 / 10 / unlimited, all
+  termly); **prices are blank, so nothing is on sale until you fill them in.**
   For each plan: price (GHS), monthly / termly / yearly, number of seats, number of PCs, max students.
   You fill this in; the system reads it from the `plans` table, so prices can change later
   without a new app release.
-- **D11. Trial and lapse rules.**
+- ✅ **D11. Trial and lapse rules.** **2026-12-07: recommendation used (30-day trial with 10 staff,
+  3 PCs, unlimited students; 14 days read-only; trial limits are in `plans.ts`).**
   Trial length (*recommendation:* 30 days, no card), days read-only after a missed payment before
   lock-out (*recommendation:* 14 days). Data is never deleted on lock-out.
 
@@ -487,10 +524,10 @@ receipt, and reconciliation report are all correct.
 | D5 | Product name + app identifier | Before Phase 9 | Your brand, decided once |
 | D6 | What works offline | Phase 4 | ✅ Proposed list (recommendation) |
 | D7 | Offline grace period | Phase 4 | ✅ 7 days (recommendation) |
-| D8 | How you charge schools | Phase 5 | Set plans |
-| D9 | What a seat is | Phase 5 | One active staff login |
-| D10 | Plans, prices, limits | Phase 5 | You fill in |
-| D11 | Trial and lapse rules | Phase 5 | 30-day trial, 14 days read-only |
+| D8 | How you charge schools | Phase 5 | ✅ Set plans, paid per period (MoMo can't auto-renew) |
+| D9 | What a seat is | Phase 5 | ✅ One active staff login |
+| D10 | Plans, prices, limits | Phase 5 | ⛔ Limits suggested; you fill in prices |
+| D11 | Trial and lapse rules | Phase 5 | ✅ 30-day trial, 14 days read-only |
 | D12 | Where school money goes | Phase 6 | Paystack subaccounts |
 | D13 | Your commission on fees | Phase 6 | You decide |
 | D14 | Who pays Paystack's fee | Phase 6 | You decide |

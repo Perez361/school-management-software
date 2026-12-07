@@ -40,7 +40,8 @@ export function TermsProvider({ children }: { children: ReactNode }) {
     }
   }, [])
 
-  useEffect(() => { void reload() }, [reload])
+  // Failing here (offline before anything was saved, or a locked subscription) just leaves no terms.
+  useEffect(() => { reload().catch(() => {}) }, [reload])
 
   const value = useMemo<TermsValue>(() => {
     const terms = years.flatMap((y) => y.terms.map((t) => ({

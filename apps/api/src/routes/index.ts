@@ -2,6 +2,7 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod'
 import { assessmentRoutes } from './assessment.js'
 import { attendanceRoutes } from './attendance.js'
 import { authRoutes, type AuthRouteOptions } from './auth.js'
+import { billingRoutes } from './billing.js'
 import { classRoutes } from './classes.js'
 import { dashboardRoutes } from './dashboard.js'
 import { feeRoutes } from './fees.js'
@@ -14,8 +15,15 @@ import { studentRoutes } from './students.js'
 import { subjectRoutes } from './subjects.js'
 import { syncRoutes } from './sync.js'
 import { userRoutes } from './users.js'
+import type { SchoolAccess } from '../lib/billing.js'
+import type { Paystack } from '../lib/paystack.js'
 
-export const routes: FastifyPluginAsyncZod<AuthRouteOptions> = async (app, { db, tokens, config, authRateLimit }) => {
+export interface RouteOptions extends AuthRouteOptions {
+  schoolAccess: SchoolAccess
+  paystack: Paystack | null
+}
+
+export const routes: FastifyPluginAsyncZod<RouteOptions> = async (app, { db, tokens, config, authRateLimit, schoolAccess, paystack }) => {
   // Pass only these options on: the incoming ones also carry `prefix`, which
   // would be applied a second time (/v1/v1/…).
   const options = { db, tokens, config, authRateLimit }
@@ -34,4 +42,5 @@ export const routes: FastifyPluginAsyncZod<AuthRouteOptions> = async (app, { db,
   await app.register(reportRoutes)
   await app.register(dashboardRoutes)
   await app.register(syncRoutes, { db })
+  await app.register(billingRoutes, { db, schoolAccess, paystack, webhookSecret: config.PAYSTACK_SECRET_KEY ?? null, publicUrl: config.API_PUBLIC_URL ?? null })
 }

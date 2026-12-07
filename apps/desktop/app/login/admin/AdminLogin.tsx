@@ -5,6 +5,10 @@ import { useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useAuth } from "@/lib/auth-context";
 import { ApiError } from "@/lib/api";
+import { formatDate } from "@/lib/format";
+
+/** A computer the admin can remove when the plan has no room for this one. */
+interface SchoolComputer { id: string; name: string; lastSeenAt: string | null }
 
 export default function AdminLogin() {
   const router = useRouter();
@@ -21,14 +25,21 @@ export default function AdminLogin() {
   const [emailFocused, setEmailFocused] = useState(false);
   const [passFocused, setPassFocused] = useState(false);
   const justSetUp = searchParams.get("setup") === "1";
+  // Set when every computer place on the school's plan is taken.
+  const [computers, setComputers] = useState<SchoolComputer[] | null>(null);
+  const [computerLimit, setComputerLimit] = useState(0);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!email || !password) { setError("Please fill in all fields."); return; }
     if (needsSchoolCode && !schoolCode.trim()) { setError("Enter your school code."); return; }
+    await signIn();
+  }
+
+  async function signIn(replaceDeviceId?: string) {
     setLoading(true); setError("");
     try {
-      const { user } = await loginWithEmail(email.trim(), password, schoolCode.trim().toUpperCase() || undefined);
+      const { user } = await loginWithEmail(email.trim(), password, schoolCode.trim().toUpperCase() || undefined, replaceDeviceId);
       if (user.role !== "school_admin") {
         await logout();
         throw new Error("This is not an admin account. Use Staff Login instead.");
@@ -36,6 +47,14 @@ export default function AdminLogin() {
       router.push("/dashboard");
     } catch (e: unknown) {
       if (e instanceof ApiError && e.status === 400 && /school code/i.test(e.message)) setNeedsSchoolCode(true);
+      const details = e instanceof ApiError && e.code === "plan_limit"
+        ? e.details as { canReplace?: boolean; limit?: number; devices?: SchoolComputer[] } | undefined
+        : undefined;
+      if (details?.canReplace && details.devices?.length) {
+        setComputers(details.devices);
+        setComputerLimit(details.limit ?? details.devices.length);
+        return;
+      }
       setError(e instanceof Error ? e.message : "Could not sign in");
     } finally { setLoading(false); }
   }
@@ -154,6 +173,27 @@ export default function AdminLogin() {
               {error && (
                 <div style={{ padding: "12px 16px", borderRadius: 8, background: "#fef2f2", border: "1px solid #fecaca", color: "#dc2626", fontSize: 13 }}>
                   {error}
+                </div>
+              )}
+              {computers && (
+                <div role="dialog" aria-label="Replace a computer" style={{ padding: "14px 16px", borderRadius: 10, background: "#fffbeb", border: "1px solid #fde68a", color: "#78350f", fontSize: 13, display: "flex", flexDirection: "column", gap: 10 }}>
+                  <div style={{ fontWeight: 700 }}>No room for another computer</div>
+                  <div style={{ lineHeight: 1.5 }}>
+                    Your plan allows {computerLimit} computer{computerLimit === 1 ? "" : "s"} and all are in use. Remove one to sign in
+                    on this computer; anyone signed in on it will be signed out. Or upgrade the plan from a computer already in use.
+                  </div>
+                  {computers.map((c) => (
+                    <div key={c.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, padding: "8px 10px", background: "#fff", borderRadius: 8, border: "1px solid #fde68a" }}>
+                      <span>
+                        <strong>{c.name}</strong>
+                        <span style={{ display: "block", fontSize: 11, color: "#92400e" }}>Last used {c.lastSeenAt ? formatDate(c.lastSeenAt) : "never"}</span>
+                      </span>
+                      <button type="button" disabled={loading} onClick={() => { setComputers(null); void signIn(c.id); }} style={{ padding: "7px 12px", borderRadius: 8, border: "none", background: "#8B1A1A", color: "#fff", fontSize: 12, fontWeight: 700, cursor: "pointer", whiteSpace: "nowrap" }}>
+                        Remove and sign in here
+                      </button>
+                    </div>
+                  ))}
+                  <button type="button" onClick={() => setComputers(null)} style={{ alignSelf: "flex-start", background: "none", border: "none", color: "#92400e", fontSize: 12, textDecoration: "underline", cursor: "pointer", padding: 0 }}>Cancel</button>
                 </div>
               )}
 

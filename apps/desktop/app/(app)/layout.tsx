@@ -1,17 +1,22 @@
 'use client'
 import { useEffect } from 'react'
-import { useRouter } from 'next/navigation'
+import { usePathname, useRouter } from 'next/navigation'
 import { useAuth } from '@/lib/auth-context'
+import { useBilling } from '@/lib/billing'
 import Sidebar from '@/components/layout/Sidebar'
 import { LiveDataProvider } from '@/lib/live-data'
 import { NotificationsProvider } from '@/lib/notifications-context'
 import { TermsProvider } from '@/lib/terms'
 import NotificationPanel from '@/components/layout/NotificationPanel'
 import OfflineSupport from '@/components/layout/OfflineSupport'
+import { coveredByLock, LockedScreen, SubscriptionNotice } from '@/components/layout/SubscriptionNotice'
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   const { user, loading } = useAuth()
   const router = useRouter()
+  const pathname = usePathname()
+  const billing = useBilling()
+  const locked = coveredByLock(billing, pathname)
 
   useEffect(() => {
     if (!loading && !user) router.replace('/')
@@ -39,7 +44,8 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
             <main className="main-content">
               <LiveDataProvider>
                 <OfflineSupport />
-                {children}
+                <SubscriptionNotice billing={billing} />
+                {locked && billing ? <LockedScreen billing={billing} /> : children}
               </LiveDataProvider>
             </main>
             <NotificationPanel />

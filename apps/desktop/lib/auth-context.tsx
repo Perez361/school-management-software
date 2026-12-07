@@ -17,8 +17,8 @@ interface AuthContextValue {
   user: SessionUser | null
   school: SessionSchool | null
   loading: boolean
-  loginWithEmail: (email: string, password: string, schoolCode?: string) => Promise<Session>
-  loginWithStaffId: (schoolCode: string, staffNo: string, password: string) => Promise<Session>
+  loginWithEmail: (email: string, password: string, schoolCode?: string, replaceDeviceId?: string) => Promise<Session>
+  loginWithStaffId: (schoolCode: string, staffNo: string, password: string, replaceDeviceId?: string) => Promise<Session>
   signUp: (input: SignUpInput) => Promise<Session>
   logout: () => Promise<void>
   can: (feature: Feature) => boolean

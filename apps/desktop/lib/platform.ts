@@ -39,6 +39,19 @@ export const secureStore = {
   },
 }
 
+const PAYSTACK_CHECKOUT = 'https://checkout.paystack.com/'
+
+/** Opens a Paystack checkout page in the computer's web browser (the only outside page the app opens). */
+export async function openPaymentPage(url: string): Promise<void> {
+  if (!url.startsWith(PAYSTACK_CHECKOUT)) throw new Error('Not a Paystack checkout page')
+  if (isTauri) {
+    const { invoke } = await import('@tauri-apps/api/core')
+    await invoke('open_payment_page', { url })
+    return
+  }
+  window.open(url, '_blank', 'noopener')
+}
+
 export interface DeviceInfo {
   id: string
   name: string

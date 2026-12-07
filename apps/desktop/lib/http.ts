@@ -72,6 +72,14 @@ export function currentSession(): Session | null {
   return current
 }
 
+const subscriptionListeners = new Set<() => void>()
+
+/** Called when the server refuses a request because the school's subscription has lapsed. */
+export function onSubscriptionProblem(fn: () => void): () => void {
+  subscriptionListeners.add(fn)
+  return () => subscriptionListeners.delete(fn)
+}
+
 async function adopt(res: SessionResponse): Promise<Session> {
   accessToken = res.accessToken
   await secureStore.set('refresh_token', res.refreshToken)
@@ -130,6 +138,7 @@ async function parse<T>(res: Response): Promise<T> {
   const data = text ? JSON.parse(text) : undefined
   if (!res.ok) {
     const err = data?.error
+    if (err?.code === 'subscription_inactive') subscriptionListeners.forEach((fn) => fn())
     throw new ApiError(res.status, err?.code ?? 'error', err?.message ?? `Request failed (${res.status})`, err?.details)
   }
   return data as T
@@ -201,15 +210,20 @@ export function query(params: Record<string, string | number | boolean | null | 
 
 // ── Sign-in ──────────────────────────────────────────────────────────────────
 
-export async function signInWithEmail(email: string, password: string, schoolCode?: string): Promise<Session> {
+/**
+ * `replaceDeviceId`: when the school's plan has no room for another computer,
+ * an admin can remove one of the school's computers (the server lists them in
+ * the error's details) to sign in on this one.
+ */
+export async function signInWithEmail(email: string, password: string, schoolCode?: string, replaceDeviceId?: string): Promise<Session> {
   const device = await getDevice()
-  const res = await send('POST', '/auth/login', { email, password, schoolCode: schoolCode || undefined, device })
+  const res = await send('POST', '/auth/login', { email, password, schoolCode: schoolCode || undefined, device, replaceDeviceId })
   return adopt(await parse<SessionResponse>(res))
 }
 
-export async function signInWithStaffId(schoolCode: string, staffNo: string, password: string): Promise<Session> {
+export async function signInWithStaffId(schoolCode: string, staffNo: string, password: string, replaceDeviceId?: string): Promise<Session> {
   const device = await getDevice()
-  const res = await send('POST', '/auth/login', { schoolCode, staffNo, password, device })
+  const res = await send('POST', '/auth/login', { schoolCode, staffNo, password, device, replaceDeviceId })
   return adopt(await parse<SessionResponse>(res))
 }
 

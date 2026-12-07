@@ -40,6 +40,29 @@ fn secure_delete(key: String) -> Result<(), String> {
     }
 }
 
+/// Opens a Paystack checkout page in the computer's web browser, where the
+/// school pays for its plan. Only Paystack checkout addresses with a plain
+/// access code are accepted, so the UI cannot open other sites or programs.
+#[tauri::command]
+fn open_payment_page(url: String) -> Result<(), String> {
+    const CHECKOUT: &str = "https://checkout.paystack.com/";
+    let code = url
+        .strip_prefix(CHECKOUT)
+        .ok_or("only Paystack checkout pages can be opened")?;
+    if code.is_empty() || code.len() > 100 || !code.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+        return Err("unexpected Paystack checkout address".into());
+    }
+    #[cfg(target_os = "windows")]
+    let opened = std::process::Command::new("rundll32")
+        .args(["url.dll,FileProtocolHandler", &url])
+        .spawn();
+    #[cfg(target_os = "macos")]
+    let opened = std::process::Command::new("open").arg(&url).spawn();
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let opened = std::process::Command::new("xdg-open").arg(&url).spawn();
+    opened.map(|_| ()).map_err(|e| e.to_string())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -53,7 +76,7 @@ pub fn run() {
             }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![secure_get, secure_set, secure_delete])
+        .invoke_handler(tauri::generate_handler![secure_get, secure_set, secure_delete, open_payment_page])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

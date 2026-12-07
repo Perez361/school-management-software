@@ -5,7 +5,9 @@ import type { Database } from '@sms/db'
 import Fastify, { type FastifyServerOptions } from 'fastify'
 import { serializerCompiler, validatorCompiler, type ZodTypeProvider } from 'fastify-type-provider-zod'
 import type { Config } from './config.js'
+import { SchoolAccess } from './lib/billing.js'
 import { errorHandler } from './lib/errors.js'
+import { paystackClient, type Paystack } from './lib/paystack.js'
 import { TokenService } from './lib/tokens.js'
 import { contextPlugin } from './plugins/context.js'
 import { routes } from './routes/index.js'
@@ -16,14 +18,18 @@ export interface BuildOptions {
   /** Requests allowed per minute per IP on sign-in routes. Lower in tests that check it. */
   authRateLimit?: number
   logger?: FastifyServerOptions['logger']
+  /** Paystack client; by default a real one when PAYSTACK_SECRET_KEY is set. Tests pass a fake. */
+  paystack?: Paystack | null
+  /** How long a school's subscription state is cached, in ms (tests use 0). */
+  accessCacheMs?: number
 }
 
-export async function buildApp({ config, db, authRateLimit = 10, logger }: BuildOptions) {
+export async function buildApp({ config, db, authRateLimit = 10, logger, paystack, accessCacheMs }: BuildOptions) {
   const app = Fastify({
     logger: logger ?? {
       level: config.LOG_LEVEL,
       // Never log credentials or tokens.
-      redact: ['req.headers.authorization', 'req.body.password', 'req.body.refreshToken'],
+      redact: ['req.headers.authorization', 'req.headers["x-paystack-signature"]', 'req.body.password', 'req.body.refreshToken'],
       ...(config.NODE_ENV === 'development' ? { transport: { target: 'pino-pretty' } } : {}),
     },
     // Render sits behind a proxy; trust it for the client IP (rate limiting).
@@ -47,8 +53,12 @@ export async function buildApp({ config, db, authRateLimit = 10, logger }: Build
   await app.register(rateLimit, { global: false })
 
   const tokens = new TokenService(config.JWT_ACCESS_SECRET, config.accessTokenTtlSeconds)
-  await app.register(contextPlugin, { db, tokens })
-  await app.register(routes, { prefix: '/v1', db, tokens, config, authRateLimit })
+  const schoolAccess = new SchoolAccess(db, accessCacheMs)
+  const payments = paystack !== undefined
+    ? paystack
+    : config.PAYSTACK_SECRET_KEY ? paystackClient(config.PAYSTACK_SECRET_KEY) : null
+  await app.register(contextPlugin, { db, tokens, schoolAccess })
+  await app.register(routes, { prefix: '/v1', db, tokens, config, authRateLimit, schoolAccess, paystack: payments })
 
   app.get('/health', { config: { access: 'public' } }, async () => ({ status: 'ok' }))
 

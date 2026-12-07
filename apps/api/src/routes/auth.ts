@@ -3,16 +3,18 @@ import { can, toAppRole, type Feature } from '@sms/shared/permissions'
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod'
 import { z } from 'zod'
 import type { Config } from '../config.js'
+import { limitError, room } from '../lib/billing.js'
 import { AppError, badRequest, forbidden, unauthorized } from '../lib/errors.js'
 import { burnPasswordCheck, hashPassword, MIN_PASSWORD_LENGTH, verifyPassword } from '../lib/passwords.js'
 import { setUpNewSchool } from '../lib/school-setup.js'
 import { hashRefreshToken, newRefreshToken, type TokenService } from '../lib/tokens.js'
+import { TRIAL } from '../plans.js'
 
 const STAFF_ROLES = ['school_admin', 'teacher', 'accountant'] as const
 const ALL_FEATURES: Feature[] = [
   'dashboard', 'students', 'students:write', 'parents', 'staff', 'classes', 'subjects',
   'ca-scores', 'exam-records', 'results', 'attendance', 'billing', 'reports',
-  'promotion', 'settings', 'users',
+  'promotion', 'settings', 'users', 'subscription',
 ]
 
 const password = z.string().min(MIN_PASSWORD_LENGTH, `Use at least ${MIN_PASSWORD_LENGTH} characters`).max(200)
@@ -53,10 +55,12 @@ export const authRoutes: FastifyPluginAsyncZod<AuthRouteOptions> = async (app, {
   /**
    * Records the desktop install signing in (creating it on first sign-in) and
    * returns its id, or null if the device belongs to another school. Refuses
-   * devices the school has removed.
+   * devices the school has removed, and new ones beyond the plan's limit.
    */
-  async function registerDevice(tx: Tx, user: SignedInUser, device: DeviceInfo | undefined): Promise<string | null> {
+  async function registerDevice(tx: Tx, user: SignedInUser, device: DeviceInfo | undefined, replaceDeviceId?: string): Promise<string | null> {
     if (!device) return null
+    const known = await tx.selectFrom('devices').select('id').where('id', '=', device.id).executeTakeFirst()
+    if (!known) await makeRoomForDevice(tx, user, replaceDeviceId)
     const row = await tx.insertInto('devices')
       .values({
         id: device.id, schoolId: user.schoolId, name: device.name, platform: device.platform,
@@ -74,9 +78,42 @@ export const authRoutes: FastifyPluginAsyncZod<AuthRouteOptions> = async (app, {
     return row.id
   }
 
+  /**
+   * A computer signing in for the first time takes one of the plan's places.
+   * When they are all taken, an admin can give up an old computer in the same
+   * sign-in (so a school that replaced its PC is never locked out); everyone
+   * else is refused.
+   */
+  async function makeRoomForDevice(tx: Tx, user: SignedInUser, replaceDeviceId?: string): Promise<void> {
+    const r = await room(tx, user.schoolId, 'devices')
+    if (!r.full) return
+    const isAdmin = user.role === 'school_admin'
+    if (isAdmin && replaceDeviceId) {
+      const old = await tx.updateTable('devices').set({ revokedAt: new Date() })
+        .where('id', '=', replaceDeviceId).where('schoolId', '=', user.schoolId)
+        .where('revokedAt', 'is', null).where('deletedAt', 'is', null)
+        .returning('id').executeTakeFirst()
+      if (old) {
+        await tx.updateTable('refreshTokens').set({ revokedAt: new Date() })
+          .where('deviceId', '=', old.id).where('revokedAt', 'is', null).execute()
+        await tx.insertInto('auditLog').values({
+          schoolId: user.schoolId, userId: user.id, action: 'device.revoke', entity: 'devices', entityId: old.id,
+          data: JSON.stringify({ reason: 'replaced by a new computer at sign-in' }),
+        }).execute()
+        return
+      }
+    }
+    const devices = isAdmin
+      ? await tx.selectFrom('devices').select(['id', 'name', 'lastSeenAt'])
+        .where('schoolId', '=', user.schoolId).where('revokedAt', 'is', null).where('deletedAt', 'is', null)
+        .orderBy('lastSeenAt', 'asc').execute()
+      : undefined
+    throw limitError('devices', r.limit!, r.used, { canReplace: isAdmin, ...(devices ? { devices } : {}) })
+  }
+
   /** Creates a refresh token row and returns the token pair plus profile. */
-  async function issueSession(tx: Tx, user: SignedInUser, device?: DeviceInfo, knownDeviceId?: string | null) {
-    const deviceId = knownDeviceId !== undefined ? knownDeviceId : await registerDevice(tx, user, device)
+  async function issueSession(tx: Tx, user: SignedInUser, device?: DeviceInfo, knownDeviceId?: string | null, replaceDeviceId?: string) {
+    const deviceId = knownDeviceId !== undefined ? knownDeviceId : await registerDevice(tx, user, device, replaceDeviceId)
     const refreshToken = newRefreshToken()
     await tx.insertInto('refreshTokens').values({
       userId: user.id,
@@ -146,6 +183,7 @@ export const authRoutes: FastifyPluginAsyncZod<AuthRouteOptions> = async (app, {
   }, async (request, reply) => {
     const { school, admin, device } = request.body
     const passwordHash = await hashPassword(admin.password)
+    const trialEndsAt = new Date(Date.now() + TRIAL.days * 86_400_000)
     const session = await db.withBypass(async (tx) => {
       const created = await tx.insertInto('schools').values({
         name: school.name,
@@ -154,9 +192,13 @@ export const authRoutes: FastifyPluginAsyncZod<AuthRouteOptions> = async (app, {
         email: school.email ?? null,
         address: school.address ?? null,
         status: 'trial',
-        trialEndsAt: new Date(Date.now() + 30 * 86_400_000),
+        trialEndsAt,
       }).returning(['id', 'code', 'name', 'status']).executeTakeFirstOrThrow()
       await setUpNewSchool(tx, created.id)
+      const trialPlan = await tx.selectFrom('plans').select('id').where('isTrial', '=', true).executeTakeFirstOrThrow()
+      await tx.insertInto('subscriptions').values({
+        schoolId: created.id, planId: trialPlan.id, status: 'trialing', currentPeriodEnd: trialEndsAt,
+      }).execute()
       const user = await tx.insertInto('users').values({
         schoolId: created.id,
         role: 'school_admin',
@@ -187,12 +229,14 @@ export const authRoutes: FastifyPluginAsyncZod<AuthRouteOptions> = async (app, {
         staffNo: z.string().trim().min(1).max(40).optional(),
         password: z.string().min(1).max(200),
         device: deviceInfo.optional(),
+        /** Admins only: when every computer place on the plan is taken, remove this one to make room. */
+        replaceDeviceId: z.uuid().optional(),
       }).refine((b) => b.email || (b.schoolCode && b.staffNo), {
         message: 'Give your email, or your school code and staff ID',
       }),
     },
   }, async (request) => {
-    const { email, schoolCode: code, staffNo, password: given, device } = request.body
+    const { email, schoolCode: code, staffNo, password: given, device, replaceDeviceId } = request.body
 
     return db.withBypass(async (tx) => {
       let query = userColumns(tx)
@@ -222,7 +266,7 @@ export const authRoutes: FastifyPluginAsyncZod<AuthRouteOptions> = async (app, {
       await tx.insertInto('auditLog').values({
         schoolId: user.schoolId, userId: user.id, action: 'auth.login', entity: 'users', entityId: user.id,
       }).execute()
-      return issueSession(tx, user, device)
+      return issueSession(tx, user, device, undefined, replaceDeviceId)
     })
   })
 
@@ -284,7 +328,7 @@ export const authRoutes: FastifyPluginAsyncZod<AuthRouteOptions> = async (app, {
   })
 
   // ── Who am I ─────────────────────────────────────────────────────────────
-  app.get('/me', async (request) => {
+  app.get('/me', { config: { lapsed: 'allow' } }, async (request) => {
     const auth = request.staff()
     return request.withSchool(async (tx) => {
       const user = await tx.selectFrom('users')
@@ -301,6 +345,7 @@ export const authRoutes: FastifyPluginAsyncZod<AuthRouteOptions> = async (app, {
 
   // ── Change my password (signs out other devices) ─────────────────────────
   app.put('/me/password', {
+    config: { lapsed: 'allow' },
     schema: { body: z.object({ currentPassword: z.string().min(1).max(200), newPassword: password }) },
   }, async (request, reply) => {
     const auth = request.staff()

@@ -10,6 +10,15 @@ const schema = z.object({
   JWT_REFRESH_SECRET: z.string().min(32, 'JWT_REFRESH_SECRET must be at least 32 characters'),
   /** Comma-separated extra origins allowed by CORS (the desktop app's origins are always allowed). */
   CORS_ORIGINS: z.string().default(''),
+  /** Public address of the API, for links Paystack sends the payer back to. Defaults to the request's address. */
+  API_PUBLIC_URL: z.url().optional().or(z.literal('').transform(() => undefined)),
+  /**
+   * Paystack secret key: schools pay for their plan through Paystack checkout,
+   * and webhooks are signed with this key. Without it, payment is unavailable.
+   * Test keys (sk_test_…) everywhere except production.
+   */
+  PAYSTACK_SECRET_KEY: z.string().regex(/^sk_(test|live)_[A-Za-z0-9]+$/, 'must be a Paystack secret key (sk_test_… or sk_live_…)').optional()
+    .or(z.literal('').transform(() => undefined)),
 })
 
 export type Config = z.infer<typeof schema> & {
@@ -26,6 +35,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     throw new Error(`Invalid environment configuration:\n${problems}`)
   }
   const c = parsed.data
+  if (c.PAYSTACK_SECRET_KEY?.startsWith('sk_live_') && c.NODE_ENV !== 'production') {
+    throw new Error('Invalid environment configuration: use a Paystack test key (sk_test_…) outside production')
+  }
   if (c.JWT_ACCESS_SECRET === c.JWT_REFRESH_SECRET) {
     throw new Error('Invalid environment configuration: JWT_ACCESS_SECRET and JWT_REFRESH_SECRET must differ')
   }

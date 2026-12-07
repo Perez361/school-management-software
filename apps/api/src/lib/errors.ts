@@ -12,6 +12,9 @@ export type ErrorCode =
   | 'forbidden'
   | 'not_found'
   | 'conflict'
+  | 'subscription_inactive'  // the school's subscription has lapsed (read-only or locked)
+  | 'plan_limit'             // the school's plan has no room (staff logins, computers, students)
+  | 'unavailable'
   | 'rate_limited'
   | 'internal'
 
@@ -22,6 +25,9 @@ const STATUS: Record<ErrorCode, number> = {
   forbidden: 403,
   not_found: 404,
   conflict: 409,
+  subscription_inactive: 402,
+  plan_limit: 403,
+  unavailable: 503,
   rate_limited: 429,
   internal: 500,
 }
@@ -44,6 +50,7 @@ export const forbidden = (message = 'You do not have access to this') => new App
 export const unauthorized = (message = 'Sign in required') => new AppError('unauthorized', message)
 export const conflict = (message: string, details?: unknown) => new AppError('conflict', message, details)
 export const badRequest = (message: string, details?: unknown) => new AppError('bad_request', message, details)
+export const planLimit = (message: string, details?: unknown) => new AppError('plan_limit', message, details)
 
 /** Friendly messages for unique indexes, by index/constraint name. */
 const UNIQUE_MESSAGES: Record<string, string> = {

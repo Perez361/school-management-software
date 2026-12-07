@@ -2,6 +2,7 @@ import type { Tx } from '@sms/db'
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod'
 import { z } from 'zod'
 import { writeAudit, type Actor } from '../lib/actor.js'
+import { assertRoom } from '../lib/billing.js'
 import { notFound } from '../lib/errors.js'
 import { idParams, imageUrl, isoDate, mustExist, optionalText, softDelete } from '../lib/queries.js'
 import { nextNumber, pad } from '../lib/school-setup.js'
@@ -38,6 +39,7 @@ export function selectStudents(tx: Tx) {
 export async function createStudent(tx: Tx, actor: Actor, input: z.infer<typeof studentBody> & { id?: string }) {
   const { studentNo, id, ...fields } = input
   await mustExist(tx, 'classes', fields.classId, 'Class')
+  await assertRoom(tx, actor.schoolId, 'students')
   if (fields.parentId) await mustExist(tx, 'parents', fields.parentId, 'Parent')
   let number = studentNo
   if (!number) {
@@ -54,6 +56,10 @@ export async function createStudent(tx: Tx, actor: Actor, input: z.infer<typeof 
 export async function updateStudent(tx: Tx, actor: Actor, id: string, changes: z.infer<typeof studentChanges>) {
   const { classId, parentId } = changes
   if (classId) await mustExist(tx, 'classes', classId, 'Class')
+  if (changes.status === 'active') {
+    const before = await tx.selectFrom('students').select('status').where('id', '=', id).where('deletedAt', 'is', null).executeTakeFirst()
+    if (before && before.status !== 'active') await assertRoom(tx, actor.schoolId, 'students')
+  }
   if (parentId) await mustExist(tx, 'parents', parentId, 'Parent')
   const row = await tx.updateTable('students').set(changes)
     .where('id', '=', id).where('deletedAt', 'is', null)

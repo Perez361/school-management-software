@@ -199,6 +199,14 @@ export interface Payments {
   version: Generated<number>;
 }
 
+export interface PaystackEvents {
+  event: string;
+  id: string;
+  payload: Json;
+  receivedAt: Generated<Timestamp>;
+  reference: string | null;
+}
+
 export interface Plans {
   billingInterval: string;
   code: string;
@@ -207,6 +215,7 @@ export interface Plans {
   deviceLimit: number;
   id: Generated<string>;
   isActive: Generated<boolean>;
+  isTrial: Generated<boolean>;
   name: string;
   paystackPlanCode: string | null;
   priceMinor: number;
@@ -341,6 +350,26 @@ export interface Subjects {
   version: Generated<number>;
 }
 
+export interface SubscriptionPayments {
+  amountMinor: number;
+  changeSeq: Generated<number>;
+  channel: string | null;
+  createdAt: Generated<Timestamp>;
+  createdBy: string | null;
+  currency: Generated<string>;
+  deletedAt: Timestamp | null;
+  id: Generated<string>;
+  paidAt: Timestamp | null;
+  periodEnd: Timestamp | null;
+  periodStart: Timestamp | null;
+  planId: string;
+  reference: string;
+  schoolId: string;
+  status: Generated<string>;
+  updatedAt: Generated<Timestamp>;
+  version: Generated<number>;
+}
+
 export interface Subscriptions {
   changeSeq: Generated<number>;
   createdAt: Generated<Timestamp>;
@@ -415,6 +444,7 @@ export interface DB {
   invoiceLines: InvoiceLines;
   parents: Parents;
   payments: Payments;
+  paystackEvents: PaystackEvents;
   plans: Plans;
   refreshTokens: RefreshTokens;
   results: Results;
@@ -424,6 +454,7 @@ export interface DB {
   studentInvoices: StudentInvoices;
   students: Students;
   subjects: Subjects;
+  subscriptionPayments: SubscriptionPayments;
   subscriptions: Subscriptions;
   syncOperations: SyncOperations;
   terms: Terms;

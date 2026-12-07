@@ -4,14 +4,20 @@
 //        'public'    no sign-in needed
 //        'signed-in' any signed-in school staff member (the default)
 //        <Feature>   staff whose role may use that feature (see @sms/shared/permissions)
-//   3. gives handlers request.withSchool(fn), which runs fn in a database
+//   3. enforces the school's subscription (see lib/billing.ts):
+//        read-only   only GET requests
+//        locked      only routes marked `lapsed: 'allow'` (subscription page,
+//                    account security)
+//        suspended   nothing
+//   4. gives handlers request.withSchool(fn), which runs fn in a database
 //      transaction locked to the caller's school, and request.audit(…).
 import type { Database, Tx } from '@sms/db'
 import { can, type Feature } from '@sms/shared/permissions'
 import type { FastifyRequest } from 'fastify'
 import fp from 'fastify-plugin'
 import { writeAudit, type AuditEntry } from '../lib/actor.js'
-import { forbidden, unauthorized } from '../lib/errors.js'
+import { formatDay, type SchoolAccess } from '../lib/billing.js'
+import { AppError, forbidden, unauthorized } from '../lib/errors.js'
 import type { AccessClaims, TokenService } from '../lib/tokens.js'
 
 export type Access = 'public' | 'signed-in' | Feature
@@ -24,6 +30,8 @@ export interface StaffAuth extends AccessClaims {
 declare module 'fastify' {
   interface FastifyContextConfig {
     access?: Access
+    /** 'allow': still usable when the school's subscription has lapsed. */
+    lapsed?: 'allow'
   }
   interface FastifyRequest {
     auth: AccessClaims | null
@@ -39,9 +47,10 @@ declare module 'fastify' {
 export interface ContextOptions {
   db: Database
   tokens: TokenService
+  schoolAccess: SchoolAccess
 }
 
-export const contextPlugin = fp<ContextOptions>(async (app, { db, tokens }) => {
+export const contextPlugin = fp<ContextOptions>(async (app, { db, tokens, schoolAccess }) => {
   app.decorateRequest('auth', null)
 
   app.decorateRequest('staff', function (this: FastifyRequest) {
@@ -74,5 +83,18 @@ export const contextPlugin = fp<ContextOptions>(async (app, { db, tokens }) => {
     // Only school staff use these routes; parent and platform-owner routes come later.
     if (!request.auth.schoolId) throw forbidden()
     if (access !== 'signed-in' && !can(request.auth.role, access)) throw forbidden()
+
+    const { access: state, endsAt, lockedFrom } = await schoolAccess.get(request.auth.schoolId)
+    if (state === 'full') return
+    if (state === 'suspended') throw forbidden('This school’s account is not active. Contact support.')
+    if (request.routeOptions.config.lapsed === 'allow') return
+    const details = { access: state, endsAt, lockedFrom }
+    const ended = endsAt ? ` on ${formatDay(endsAt)}` : ''
+    if (state === 'locked') {
+      throw new AppError('subscription_inactive', `The school’s subscription ended${ended} and the account is locked. An administrator can renew it on the Subscription page. No data has been deleted.`, details)
+    }
+    if (request.method !== 'GET' && request.method !== 'HEAD') {
+      throw new AppError('subscription_inactive', `The school’s subscription ended${ended}. You can still look everything up, but changes are paused until an administrator renews it on the Subscription page.`, details)
+    }
   })
 })

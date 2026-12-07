@@ -7,6 +7,7 @@ import { sql } from 'kysely'
 import { z } from 'zod'
 import { badRequest, conflict, notFound } from '../lib/errors.js'
 import { hashPassword, MIN_PASSWORD_LENGTH } from '../lib/passwords.js'
+import { assertRoom } from '../lib/billing.js'
 import { idParams, optionalEmail } from '../lib/queries.js'
 import { revokeAllSessions } from './auth.js'
 
@@ -29,7 +30,7 @@ function listUsers(tx: Tx) {
 }
 
 export const userRoutes: FastifyPluginAsyncZod<{ db: Database }> = async (app, { db }) => {
-  app.get('/users', { config: { access: 'users' } }, async (request) =>
+  app.get('/users', { config: { access: 'users', lapsed: 'allow' } }, async (request) =>
     request.withSchool(async (tx) => {
       const rows = await listUsers(tx).orderBy('u.name').execute()
       return rows.map((r) => ({ ...r, appRole: toAppRole(r.role) }))
@@ -51,6 +52,7 @@ export const userRoutes: FastifyPluginAsyncZod<{ db: Database }> = async (app, {
     const { staffId, password: plain, email, ...fields } = request.body
     const passwordHash = await hashPassword(plain)
     const created = await request.withSchool(async (tx) => {
+      await assertRoom(tx, request.staff().schoolId, 'seats')
       if (staffId) {
         const member = await tx.selectFrom('staff').select(['id', 'userId'])
           .where('id', '=', staffId).where('deletedAt', 'is', null).executeTakeFirst()
@@ -68,7 +70,7 @@ export const userRoutes: FastifyPluginAsyncZod<{ db: Database }> = async (app, {
   })
 
   app.patch('/users/:id', {
-    config: { access: 'users' },
+    config: { access: 'users', lapsed: 'allow' },
     schema: {
       params: idParams,
       body: z.object({
@@ -90,6 +92,7 @@ export const userRoutes: FastifyPluginAsyncZod<{ db: Database }> = async (app, {
       const losesAdmin = before.role === 'school_admin' && before.status === 'active'
         && ((changes.role && changes.role !== 'school_admin') || changes.status === 'disabled')
       if (losesAdmin && id === self) throw badRequest('You cannot remove your own admin access')
+      if (changes.status === 'active' && before.status !== 'active') await assertRoom(tx, request.staff().schoolId, 'seats')
       const user = await tx.updateTable('users').set(changes).where('id', '=', id)
         .returning(['id']).executeTakeFirstOrThrow()
       if (losesAdmin && await activeAdminCount(tx) === 0) throw conflict('The school must keep at least one active admin')
@@ -102,7 +105,7 @@ export const userRoutes: FastifyPluginAsyncZod<{ db: Database }> = async (app, {
     return { ...result.row, appRole: toAppRole(result.row.role) }
   })
 
-  app.delete('/users/:id', { config: { access: 'users' }, schema: { params: idParams } }, async (request, reply) => {
+  app.delete('/users/:id', { config: { access: 'users', lapsed: 'allow' }, schema: { params: idParams } }, async (request, reply) => {
     const { id } = request.params
     if (id === request.staff().userId) throw badRequest('You cannot delete your own account')
     await request.withSchool(async (tx) => {
@@ -121,7 +124,7 @@ export const userRoutes: FastifyPluginAsyncZod<{ db: Database }> = async (app, {
 
   // ── Computers (desktop installs) that have signed in for this school ────
 
-  app.get('/devices', { config: { access: 'users' } }, async (request) =>
+  app.get('/devices', { config: { access: 'users', lapsed: 'allow' } }, async (request) =>
     request.withSchool((tx) =>
       tx.selectFrom('devices as d')
         .leftJoin('users as u', 'u.id', 'd.activatedBy')
@@ -131,7 +134,7 @@ export const userRoutes: FastifyPluginAsyncZod<{ db: Database }> = async (app, {
         .orderBy('d.lastSeenAt', 'desc').execute()))
 
   // Removing a computer signs out everyone on it and stops it signing in again.
-  app.post('/devices/:id/revoke', { config: { access: 'users' }, schema: { params: idParams } }, async (request, reply) => {
+  app.post('/devices/:id/revoke', { config: { access: 'users', lapsed: 'allow' }, schema: { params: idParams } }, async (request, reply) => {
     await request.withSchool(async (tx) => {
       const device = await tx.updateTable('devices').set({ revokedAt: new Date() })
         .where('id', '=', request.params.id).where('revokedAt', 'is', null).where('deletedAt', 'is', null)
@@ -147,7 +150,7 @@ export const userRoutes: FastifyPluginAsyncZod<{ db: Database }> = async (app, {
 
   // Admin sets a new password for someone (signs them out everywhere).
   app.put('/users/:id/password', {
-    config: { access: 'users' },
+    config: { access: 'users', lapsed: 'allow' },
     schema: { params: idParams, body: z.object({ newPassword: password }) },
   }, async (request, reply) => {
     const passwordHash = await hashPassword(request.body.newPassword)

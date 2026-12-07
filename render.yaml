@@ -7,10 +7,12 @@ services:
     name: sms-api
     runtime: node
     region: frankfurt          # same region as the Neon database; cannot be changed later
-    # Free for now. Upgrade to a paid plan (starter) before Paystack goes live
-    # (Phase 5–6): free instances sleep after ~15 minutes and can miss
-    # payment webhooks. On a paid plan, move `pnpm migrate up` from the start
-    # command to `preDeployCommand`, so a failing migration cancels the deploy.
+    # Free for now. Free instances sleep after ~15 minutes; subscription
+    # payments are still confirmed (Paystack retries webhooks, and the app and
+    # the payment return page check the payment themselves), but the first
+    # request after a sleep is slow. Upgrade (starter) before many schools are
+    # live. On a paid plan, move `pnpm migrate up` from the start command to
+    # `preDeployCommand`, so a failing migration cancels the deploy.
     plan: free
     buildCommand: corepack enable && pnpm install --frozen-lockfile
     # Free instances have no pre-deploy step, so the database is brought up

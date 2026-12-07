@@ -6,10 +6,13 @@ import { purgeSchool } from '@sms/db/admin'
 import { loadEnv } from '@sms/db/env'
 import { buildApp, type App } from '../src/app.js'
 import { loadConfig } from '../src/config.js'
+import type { Paystack } from '../src/lib/paystack.js'
 
 loadEnv()
 export const databaseUrl = process.env.DATABASE_URL_UNPOOLED
 export const hasDatabase = Boolean(databaseUrl)
+/** Webhooks in tests are signed with this (a made-up test key). */
+export const TEST_PAYSTACK_KEY = 'sk_test_0123456789abcdef0123456789abcdef'
 
 export interface TestContext {
   app: App
@@ -27,15 +30,21 @@ export interface TestSchool {
   refreshToken: string
 }
 
-export async function setUp(options: { authRateLimit?: number } = {}): Promise<TestContext> {
+export async function setUp(options: { authRateLimit?: number; paystack?: Paystack; accessCacheMs?: number } = {}): Promise<TestContext> {
   const config = loadConfig({
     NODE_ENV: 'test',
     DATABASE_URL: databaseUrl,
     JWT_ACCESS_SECRET: 'test-access-secret-0123456789-abcdefghij',
     JWT_REFRESH_SECRET: 'test-refresh-secret-0123456789-abcdefghij',
+    PAYSTACK_SECRET_KEY: options.paystack ? TEST_PAYSTACK_KEY : undefined,
   })
   const db = createDb({ connectionString: databaseUrl!, max: 4 })
-  const app = await buildApp({ config, db, authRateLimit: options.authRateLimit ?? 1000, logger: false })
+  const app = await buildApp({
+    config, db, logger: false,
+    authRateLimit: options.authRateLimit ?? 1000,
+    paystack: options.paystack ?? null,
+    accessCacheMs: options.accessCacheMs,
+  })
   const schools: TestSchool[] = []
   return {
     app, db, schools,

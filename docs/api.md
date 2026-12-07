@@ -12,7 +12,7 @@ All paths below start with `/v1`. Bodies and responses are JSON in camelCase.
 
   | Role | Can use |
   |---|---|
-  | admin | everything |
+  | admin | everything, including the subscription |
   | teacher | dashboard, students (view), ca-scores, results, attendance, reports |
   | accountant | dashboard, students (view), billing, reports |
 - **Money:** whole pesewas, in fields ending `Minor` (GHS 1,500.00 = `150000`).
@@ -36,19 +36,28 @@ All paths below start with `/v1`. Bodies and responses are JSON in camelCase.
   | `forbidden` | 403 |
   | `not_found` | 404 |
   | `conflict` | 409 |
+  | `subscription_inactive` | 402 |
+  | `plan_limit` | 403 |
   | `rate_limited` | 429 |
   | `internal` | 500 |
+  | `unavailable` | 503 |
 
   For validation errors, `details` lists `{ field, message }` for each problem.
 - **Other schools:** asking for another school's record returns `404`, the same
   as a record that doesn't exist.
+- **Lapsed subscription:** when the school's paid period (or trial) has ended, requests other
+  than `GET` get `402 subscription_inactive` with `details: { access: "read_only", endsAt,
+  lockedFrom }`. From `lockedFrom` (14 days later) every request does (`access: "locked"`),
+  except the subscription routes, `/me`, user and computer management, and password changes.
+- **Plan limits:** adding a staff login, student or computer beyond the plan returns
+  `403 plan_limit` with `details: { kind: "seats" | "students" | "devices", limit, used }`.
 
 ## Sign-up and sign-in
 
 | Method | Path | Access | Notes |
 |---|---|---|---|
 | POST | `/signup` | public, rate-limited | `{ school: { name, code, phone?, email?, address? }, admin: { name, email, password } }` → session. Creates the school (30-day trial), the academic year with 3 terms (current term set from today's date) and the GES subjects. |
-| POST | `/auth/login` | public, rate-limited | `{ email, password, schoolCode? }` (admins) or `{ schoolCode, staffNo, password }` (staff) → session |
+| POST | `/auth/login` | public, rate-limited | `{ email, password, schoolCode? }` (admins) or `{ schoolCode, staffNo, password }` (staff) → session. A computer signing in for the first time when the plan's computers are all in use gets `plan_limit`; for an admin, `details` has `canReplace: true` and `devices: [{ id, name, lastSeenAt }]`, and signing in again with `replaceDeviceId` removes that computer. |
 | POST | `/auth/refresh` | public, rate-limited | `{ refreshToken }` → new session. Each refresh token works once. Reusing an old one signs that user out everywhere. |
 | POST | `/auth/logout` | public | `{ refreshToken }` → 204 |
 | GET | `/me` | signed-in | `{ user, school }` |
@@ -169,6 +178,25 @@ Change types and their payloads:
 Statuses: `applied`, `conflict` (the conflicting part was not saved), `rejected` (not allowed or
 not valid; `error` explains). Sending the same `opId` again returns the stored outcome with
 `replayed: true`.
+
+## Subscription
+
+Schools pay for one period of a plan at a time through Paystack checkout (mobile money, card or
+bank). Plans come from `apps/api/src/plans.ts`.
+
+| Method | Path | Access | Notes |
+|---|---|---|---|
+| GET | `/billing` | signed-in | `{ access, endsAt, lockedFrom, plan, usage: { seats, devices, students }, paymentsEnabled }`. `access`: `full`, `read_only`, `locked` or `suspended`. `plan.isTrial` during the free trial. |
+| GET | `/billing/plans` | subscription | plans on sale: `{ id, code, name, priceMinor, currency, billingInterval, seatLimit, deviceLimit, studentLimit }` (`studentLimit: null` = no limit). `billingInterval`: `monthly`, `quarterly`, `termly` (4 months), `biannually`, `annually`. |
+| POST | `/billing/checkout` | subscription | `{ planId }` → `{ reference, authorizationUrl }`. Open the URL for the payer. `503 unavailable` if Paystack is not set up. |
+| POST | `/billing/payments/:reference/check` | subscription | asks Paystack about the payment → `{ status: "pending" | "success" | "failed", billing }` |
+| GET | `/billing/payments` | subscription | the last 50 payments, newest first |
+| GET | `/billing/return?reference` | public | the page Paystack sends the payer's browser to; confirms the payment and says so |
+| POST | `/webhooks/paystack` | public, signed | Paystack events, checked against `x-paystack-signature` (HMAC-SHA512 of the body with the secret key). Each event body is processed once; `charge.success` for a subscription payment confirms it. |
+
+A confirmed payment moves the school onto the plan it paid for at once and extends `endsAt` by one
+period, counted from the current `endsAt` if that is still ahead (paying early loses no days),
+otherwise from the payment.
 
 ## Year-end, reports, dashboard
 

@@ -7,7 +7,7 @@ import { useAuth } from '@/lib/auth-context'
 import {
   LayoutDashboard, Users, UserCheck, UserSquare2, BookOpen,
   FileText, Receipt, BarChart3, Settings, GraduationCap, LogOut,
-  ChevronRight, Menu, X, ClipboardList, ShieldCheck, PenLine, CalendarCheck, Bell,
+  ChevronRight, Menu, X, ClipboardList, ShieldCheck, PenLine, CalendarCheck, Bell, CreditCard,
 } from 'lucide-react'
 import { allowedRoutes } from '@sms/shared/permissions'
 import { useNotifications } from '@/lib/notifications-context'
@@ -43,6 +43,7 @@ const ALL_NAV_GROUPS = [
       { label: 'Reports',          href: '/reports',    icon: FileText },
       { label: 'Year-End Promotion', href: '/promotion', icon: GraduationCap },
       { label: 'Users',            href: '/users',      icon: ShieldCheck },
+      { label: 'Subscription',     href: '/subscription', icon: CreditCard },
       { label: 'Settings',         href: '/settings',   icon: Settings },
     ],
   },
