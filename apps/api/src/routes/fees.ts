@@ -5,6 +5,7 @@ import type { Tx } from '@sms/db'
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod'
 import { sql } from 'kysely'
 import { z } from 'zod'
+import { writeAudit, type Actor } from '../lib/actor.js'
 import { badRequest, conflict, notFound } from '../lib/errors.js'
 import { idParams, isoDate, mustExist, optionalText, resolveTermId, softDelete } from '../lib/queries.js'
 import { nextNumber, pad } from '../lib/school-setup.js'
@@ -43,6 +44,52 @@ function selectInvoices(tx: Tx) {
       sql<number>`coalesce(b.balance_minor, 0)::int8`.as('balanceMinor'),
     ])
     .where('i.deletedAt', 'is', null)
+}
+
+export const paymentInput = z.object({
+  studentId: z.uuid(),
+  invoiceId: z.uuid().nullish(),
+  amountMinor: positiveMoney,
+  method: z.enum(['cash', 'mobile_money', 'bank_transfer', 'cheque', 'other']),
+  paidAt: z.iso.datetime({ offset: true }).optional(),
+  notes: optionalText(),
+})
+
+/**
+ * Records a payment taken at the school and issues the receipt number.
+ * `id` and `isProvisional` are set for cash taken on a desktop while offline.
+ */
+export async function recordPayment(
+  tx: Tx, actor: Actor,
+  input: z.infer<typeof paymentInput> & { id?: string; isProvisional?: boolean },
+) {
+  const { studentId, invoiceId, amountMinor, method, paidAt, notes, id, isProvisional } = input
+  await mustExist(tx, 'students', studentId, 'Student')
+  if (invoiceId) {
+    // Lock the invoice so two payments recorded at once can't both pass the balance check.
+    const invoice = await tx.selectFrom('studentInvoices').select(['studentId', 'status'])
+      .where('id', '=', invoiceId).where('deletedAt', 'is', null)
+      .forUpdate().executeTakeFirst()
+    if (!invoice) throw notFound('Invoice')
+    if (invoice.studentId !== studentId) throw badRequest('That invoice belongs to another student')
+    if (invoice.status === 'void') throw conflict('That invoice has been voided')
+    const { balanceMinor } = await tx.selectFrom('invoiceBalances')
+      .select(sql<number>`coalesce(balance_minor, 0)::int8`.as('balanceMinor'))
+      .where('invoiceId', '=', invoiceId).executeTakeFirstOrThrow()
+    if (amountMinor > balanceMinor) {
+      throw conflict(`The payment is more than the balance owed (${balanceMinor} pesewas)`, { balanceMinor })
+    }
+  }
+  const receiptNo = `RCT-${pad(await nextNumber(tx, actor.schoolId, 'receipt'), 6)}`
+  const row = await tx.insertInto('payments').values({
+    ...(id ? { id } : {}),
+    schoolId: actor.schoolId, studentId, invoiceId: invoiceId ?? null, amountMinor, method, status: 'success',
+    isProvisional: isProvisional ?? false,
+    receiptNo, recordedByUserId: actor.userId, paidAt: paidAt ? new Date(paidAt) : new Date(), notes: notes ?? null,
+  }).returning(['id', 'receiptNo', 'studentId', 'invoiceId', 'amountMinor', 'currency', 'method', 'status', 'isProvisional', 'paidAt', 'notes'])
+    .executeTakeFirstOrThrow()
+  await writeAudit(tx, actor, { action: 'payment.create', entity: 'payments', entityId: row.id, data: { amountMinor, method, invoiceId, offline: !!isProvisional } })
+  return row
 }
 
 export const feeRoutes: FastifyPluginAsyncZod = async (app) => {
@@ -245,47 +292,12 @@ export const feeRoutes: FastifyPluginAsyncZod = async (app) => {
 
   app.post('/payments', {
     config: billing,
-    schema: {
-      body: z.object({
-        studentId: z.uuid(),
-        invoiceId: z.uuid().nullish(),
-        amountMinor: positiveMoney,
-        method: z.enum(['cash', 'mobile_money', 'bank_transfer', 'cheque', 'other']),
-        paidAt: z.iso.datetime({ offset: true }).optional(),
-        notes: optionalText(),
-      }),
-    },
+    schema: { body: paymentInput },
   }, async (request, reply) => {
-    const created = await request.withSchool(async (tx) => {
-      const { schoolId, userId } = request.staff()
-      const { studentId, invoiceId, amountMinor, method, paidAt, notes } = request.body
-      await mustExist(tx, 'students', studentId, 'Student')
-      if (invoiceId) {
-        // Lock the invoice so two payments recorded at once can't both pass the balance check.
-        const invoice = await tx.selectFrom('studentInvoices').select(['studentId', 'status'])
-          .where('id', '=', invoiceId).where('deletedAt', 'is', null)
-          .forUpdate().executeTakeFirst()
-        if (!invoice) throw notFound('Invoice')
-        if (invoice.studentId !== studentId) throw badRequest('That invoice belongs to another student')
-        if (invoice.status === 'void') throw conflict('That invoice has been voided')
-        const { balanceMinor } = await tx.selectFrom('invoiceBalances')
-          .select(sql<number>`coalesce(balance_minor, 0)::int8`.as('balanceMinor'))
-          .where('invoiceId', '=', invoiceId).executeTakeFirstOrThrow()
-        if (amountMinor > balanceMinor) {
-          throw conflict(`The payment is more than the balance owed (${balanceMinor} pesewas)`, { balanceMinor })
-        }
-      }
-      const receiptNo = `RCT-${pad(await nextNumber(tx, schoolId, 'receipt'), 6)}`
-      const row = await tx.insertInto('payments').values({
-        schoolId, studentId, invoiceId: invoiceId ?? null, amountMinor, method, status: 'success',
-        receiptNo, recordedByUserId: userId, paidAt: paidAt ? new Date(paidAt) : new Date(), notes: notes ?? null,
-      }).returning(['id', 'receiptNo', 'studentId', 'invoiceId', 'amountMinor', 'currency', 'method', 'status', 'paidAt', 'notes'])
-        .executeTakeFirstOrThrow()
-      await request.audit(tx, { action: 'payment.create', entity: 'payments', entityId: row.id, data: { amountMinor, method, invoiceId } })
-      return row
-    })
+    const created = await request.withSchool((tx) => recordPayment(tx, request.staff(), request.body))
     return reply.status(201).send(created)
   })
+
 
   // Mistakes are corrected by reversing, never by editing or deleting.
   app.post('/payments/:id/reverse', {

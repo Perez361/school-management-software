@@ -12,6 +12,7 @@ import { schoolRoutes } from './school.js'
 import { staffRoutes } from './staff.js'
 import { studentRoutes } from './students.js'
 import { subjectRoutes } from './subjects.js'
+import { syncRoutes } from './sync.js'
 import { userRoutes } from './users.js'
 
 export const routes: FastifyPluginAsyncZod<AuthRouteOptions> = async (app, { db, tokens, config, authRateLimit }) => {
@@ -32,4 +33,5 @@ export const routes: FastifyPluginAsyncZod<AuthRouteOptions> = async (app, { db,
   await app.register(promotionRoutes)
   await app.register(reportRoutes)
   await app.register(dashboardRoutes)
+  await app.register(syncRoutes, { db })
 }

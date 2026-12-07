@@ -149,6 +149,27 @@ Grading is the same as the desktop app:
 | POST | `/payments/:id/reverse` | billing | `{ reason }`. Mistakes are reversed, never edited. |
 | GET | `/fees/summary?termId&classId` | billing | `{ totalMinor, collectedMinor, outstandingMinor, invoiceCount }` |
 
+## Offline changes
+
+| Method | Path | Access | Notes |
+|---|---|---|---|
+| POST | `/sync/push` | signed-in (each change checks its own permission) | `{ deviceId?, operations: [{ opId, type, payload, madeAt? }] }` (max 100). Returns `{ results: [{ opId, status, result?, conflicts?, error?, replayed? }] }`. |
+
+Change types and their payloads:
+
+| Type | Payload | Notes |
+|---|---|---|
+| `attendance.save` | same as `PUT /attendance` | last save wins |
+| `ca.add` | same as `POST /ca-entries`, each entry with an `id` | resending never duplicates scores |
+| `result.save` | same as `PUT /results`, each entry with `base` (the result last seen, or null) | conflict if the server's result changed since `base`; `force: true` overwrites |
+| `student.create` / `parent.create` | same as POST, plus `id` | the student number is given on arrival |
+| `student.update` / `parent.update` | `{ id, changes, before?, force? }` | field-by-field: fields changed on the server since `before` come back as conflicts, the rest are saved |
+| `payment.record` | same as `POST /payments`, plus `id` | saved as provisional; above-balance payments are rejected |
+
+Statuses: `applied`, `conflict` (the conflicting part was not saved), `rejected` (not allowed or
+not valid; `error` explains). Sending the same `opId` again returns the stored outcome with
+`replayed: true`.
+
 ## Year-end, reports, dashboard
 
 | Method | Path | Access | Notes |

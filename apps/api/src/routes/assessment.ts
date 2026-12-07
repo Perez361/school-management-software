@@ -10,6 +10,7 @@ import { getGrade, getRemark } from '@sms/shared/grades'
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod'
 import { sql } from 'kysely'
 import { z } from 'zod'
+import { writeAudit, type Actor } from '../lib/actor.js'
 import { badRequest } from '../lib/errors.js'
 import { idParams, mustExist, resolveTermId, softDelete } from '../lib/queries.js'
 
@@ -36,6 +37,111 @@ async function studentsById(tx: Tx, ids: string[]) {
   return new Map(rows.map((r) => [r.id, r.classId]))
 }
 
+const entryFields = {
+  subjectId: z.uuid(),
+  termId: z.uuid().optional(),
+  assessmentType: z.string().trim().min(1).max(60),
+  maxScore: z.number().positive().max(1000),
+}
+
+export const caEntriesInput = z.object({
+  ...entryFields,
+  /** id: set by a desktop that recorded the score offline (resending it is harmless). */
+  entries: z.array(z.object({ id: z.uuid().optional(), studentId: z.uuid(), score: z.number().min(0) })).min(1).max(500),
+})
+
+/** Records one score type (e.g. "Class Test 1") for one or many students. */
+export async function addCAEntries(tx: Tx, actor: Actor, input: z.infer<typeof caEntriesInput>) {
+  const { subjectId, assessmentType, maxScore, entries } = input
+  const termId = await resolveTermId(tx, input.termId)
+  await mustExist(tx, 'subjects', subjectId, 'Subject')
+  await studentsById(tx, entries.map((e) => e.studentId))
+  const over = entries.find((e) => e.score > maxScore)
+  if (over) throw badRequest(`A score of ${over.score} is more than the maximum of ${maxScore}`)
+  const rows = await tx.insertInto('caScoreEntries')
+    .values(entries.map((e) => ({
+      ...(e.id ? { id: e.id } : {}),
+      schoolId: actor.schoolId, studentId: e.studentId, subjectId, termId, assessmentType, maxScore, score: e.score,
+    })))
+    .onConflict((oc) => oc.column('id').doNothing())
+    .returning(['id', 'studentId', 'subjectId', 'termId', 'assessmentType', 'score', 'maxScore']).execute()
+  await writeAudit(tx, actor, {
+    action: 'ca.create', entity: 'ca_score_entries',
+    data: { subjectId, termId, assessmentType, maxScore, count: rows.length },
+  })
+  return rows
+}
+
+export const resultsInput = z.object({
+  subjectId: z.uuid(),
+  termId: z.uuid().optional(),
+  entries: z.array(z.object({
+    studentId: z.uuid(),
+    ca: z.number().min(0).max(50),
+    exam: z.number().min(0).max(100),
+    /**
+     * Offline saves send the result as the desktop last saw it (null: none
+     * yet). If it has changed on the server since, the entry is a conflict
+     * and is not saved. Online saves leave it out.
+     */
+    base: z.object({ ca: z.number(), exam: z.number() }).nullable().optional(),
+  })).min(1).max(500),
+})
+
+export interface ResultConflict {
+  studentId: string
+  base: { ca: number; exam: number } | null
+  server: { ca: number; exam: number } | null
+  mine: { ca: number; exam: number }
+}
+
+/** Saves results for one subject (creates or updates). Entries that conflict are skipped and reported. */
+export async function saveResults(tx: Tx, actor: Actor, input: z.infer<typeof resultsInput>) {
+  const { subjectId, entries } = input
+  const termId = await resolveTermId(tx, input.termId)
+  await mustExist(tx, 'subjects', subjectId, 'Subject')
+  const classOf = await studentsById(tx, entries.map((e) => e.studentId))
+
+  const conflicts: ResultConflict[] = []
+  const toSave = []
+  const withBase = entries.filter((e) => e.base !== undefined)
+  const current = withBase.length === 0 ? [] : await tx.selectFrom('results').select(['studentId', 'ca', 'exam'])
+    .where('subjectId', '=', subjectId).where('termId', '=', termId).where('deletedAt', 'is', null)
+    .where('studentId', 'in', withBase.map((e) => e.studentId)).execute()
+  for (const e of entries) {
+    if (e.base !== undefined) {
+      const now = current.find((c) => c.studentId === e.studentId) ?? null
+      const same = now === null ? e.base === null
+        : e.base !== null && now.ca === e.base.ca && now.exam === e.base.exam
+      const alreadyMine = now !== null && now.ca === e.ca && now.exam === e.exam
+      if (!same && !alreadyMine) {
+        conflicts.push({ studentId: e.studentId, base: e.base, server: now && { ca: now.ca, exam: now.exam }, mine: { ca: e.ca, exam: e.exam } })
+        continue
+      }
+    }
+    toSave.push(e)
+  }
+
+  const saved = []
+  for (const e of toSave) {
+    const values = computeResult(e.ca, e.exam)
+    const row = await tx.insertInto('results')
+      .values({ schoolId: actor.schoolId, studentId: e.studentId, subjectId, termId, classId: classOf.get(e.studentId)!, ...values })
+      .onConflict((oc) => oc.columns(['studentId', 'subjectId', 'termId']).where('deletedAt', 'is', null)
+        .doUpdateSet({ ...values, classId: classOf.get(e.studentId)! }))
+      .returning(['id', 'studentId', 'subjectId', 'termId', 'classId', 'ca', 'exam', 'total', 'grade', 'remark'])
+      .executeTakeFirstOrThrow()
+    saved.push(row)
+  }
+  if (saved.length > 0) {
+    await writeAudit(tx, actor, {
+      action: 'result.save', entity: 'results',
+      data: { subjectId, termId, entries: toSave.map((e) => ({ studentId: e.studentId, ca: e.ca, exam: e.exam })) },
+    })
+  }
+  return { saved, conflicts }
+}
+
 export const assessmentRoutes: FastifyPluginAsyncZod = async (app) => {
   // ── CA score entries ─────────────────────────────────────────────────────
 
@@ -56,41 +162,12 @@ export const assessmentRoutes: FastifyPluginAsyncZod = async (app) => {
       return query.orderBy('s.name').orderBy('e.assessmentType').orderBy('e.createdAt').execute()
     }))
 
-  const entryFields = {
-    subjectId: z.uuid(),
-    termId: z.uuid().optional(),
-    assessmentType: z.string().trim().min(1).max(60),
-    maxScore: z.number().positive().max(1000),
-  }
-
   // Record one score type (e.g. "Class Test 1") for a whole class at once.
   app.post('/ca-entries', {
     config: { access: 'ca-scores' },
-    schema: {
-      body: z.object({
-        ...entryFields,
-        entries: z.array(z.object({ studentId: z.uuid(), score: z.number().min(0) })).min(1).max(500),
-      }),
-    },
+    schema: { body: caEntriesInput },
   }, async (request, reply) => {
-    const created = await request.withSchool(async (tx) => {
-      const { subjectId, assessmentType, maxScore, entries } = request.body
-      const termId = await resolveTermId(tx, request.body.termId)
-      await mustExist(tx, 'subjects', subjectId, 'Subject')
-      await studentsById(tx, entries.map((e) => e.studentId))
-      const over = entries.find((e) => e.score > maxScore)
-      if (over) throw badRequest(`A score of ${over.score} is more than the maximum of ${maxScore}`)
-      const rows = await tx.insertInto('caScoreEntries')
-        .values(entries.map((e) => ({
-          schoolId: request.staff().schoolId, studentId: e.studentId, subjectId, termId, assessmentType, maxScore, score: e.score,
-        })))
-        .returning(['id', 'studentId', 'subjectId', 'termId', 'assessmentType', 'score', 'maxScore']).execute()
-      await request.audit(tx, {
-        action: 'ca.create', entity: 'ca_score_entries',
-        data: { subjectId, termId, assessmentType, maxScore, count: rows.length },
-      })
-      return rows
-    })
+    const created = await request.withSchool((tx) => addCAEntries(tx, request.staff(), request.body))
     return reply.status(201).send(created)
   })
 
@@ -169,41 +246,9 @@ export const assessmentRoutes: FastifyPluginAsyncZod = async (app) => {
   // Save results for one subject, for one or many students (creates or updates).
   app.put('/results', {
     config: { access: 'results' },
-    schema: {
-      body: z.object({
-        subjectId: z.uuid(),
-        termId: z.uuid().optional(),
-        entries: z.array(z.object({
-          studentId: z.uuid(),
-          ca: z.number().min(0).max(50),
-          exam: z.number().min(0).max(100),
-        })).min(1).max(500),
-      }),
-    },
+    schema: { body: resultsInput },
   }, async (request) =>
-    request.withSchool(async (tx) => {
-      const { subjectId, entries } = request.body
-      const termId = await resolveTermId(tx, request.body.termId)
-      await mustExist(tx, 'subjects', subjectId, 'Subject')
-      const classOf = await studentsById(tx, entries.map((e) => e.studentId))
-      const schoolId = request.staff().schoolId
-      const saved = []
-      for (const e of entries) {
-        const values = computeResult(e.ca, e.exam)
-        const row = await tx.insertInto('results')
-          .values({ schoolId, studentId: e.studentId, subjectId, termId, classId: classOf.get(e.studentId)!, ...values })
-          .onConflict((oc) => oc.columns(['studentId', 'subjectId', 'termId']).where('deletedAt', 'is', null)
-            .doUpdateSet({ ...values, classId: classOf.get(e.studentId)! }))
-          .returning(['id', 'studentId', 'subjectId', 'termId', 'classId', 'ca', 'exam', 'total', 'grade', 'remark'])
-          .executeTakeFirstOrThrow()
-        saved.push(row)
-      }
-      await request.audit(tx, {
-        action: 'result.save', entity: 'results',
-        data: { subjectId, termId, entries: entries.map((e) => ({ studentId: e.studentId, ca: e.ca, exam: e.exam })) },
-      })
-      return saved
-    }))
+    request.withSchool(async (tx) => (await saveResults(tx, request.staff(), request.body)).saved))
 
   app.delete('/results/:id', { config: { access: 'results' }, schema: { params: idParams } }, async (request, reply) => {
     await request.withSchool(async (tx) => {

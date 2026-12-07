@@ -357,6 +357,18 @@ export interface Subscriptions {
   version: Generated<number>;
 }
 
+export interface SyncOperations {
+  deviceId: string | null;
+  madeAt: Timestamp | null;
+  opId: string;
+  opType: string;
+  receivedAt: Generated<Timestamp>;
+  result: Generated<Json>;
+  schoolId: string;
+  status: string;
+  userId: string;
+}
+
 export interface Terms {
   academicYearId: string;
   changeSeq: Generated<number>;
@@ -413,6 +425,7 @@ export interface DB {
   students: Students;
   subjects: Subjects;
   subscriptions: Subscriptions;
+  syncOperations: SyncOperations;
   terms: Terms;
   users: Users;
 }

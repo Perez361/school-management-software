@@ -50,7 +50,7 @@ online-first with offline support, bulk reports in the background.
 | 1 | Online database ✅ done | Technical | 1–2 wk | ✅ D1, D2 decided |
 | 2 | API server ✅ built, not deployed | Technical | 3–4 wk | ✅ D3, D4 decided |
 | 3 | Desktop app goes online ✅ done | Technical | 2–3 wk | D5 (before Phase 9) |
-| 4 | Offline mode | Technical | 2–3 wk | D6, D7 |
+| 4 | Offline mode ✅ done | Technical | 2–3 wk | D6, D7 (recommendations used) |
 | 5 | Subscriptions and seats | Business + technical | 1–2 wk | D8, D9, D10, D11 |
 | 6 | School fee collection | Business + technical | 2–3 wk | D12, D13, D14 |
 | 7 | Bulk reports | Technical | 1–2 wk | ✅ D15 decided |
@@ -274,15 +274,40 @@ each seeing the other's changes.
 **Done when:** pull the network cable on two PCs, work on both, reconnect, and everything syncs
 correctly, with conflicts showing on the Conflicts screen. Automated sync tests pass.
 
+**Status (2026-12-07): done.**
+- **API:** `POST /v1/sync/push` takes a batch of offline changes (attendance, CA, exam scores,
+  students, parents, payments). Each has a desktop-made id; outcomes are stored in
+  `sync_operations`, so a resent change is answered, not applied twice. The same shared functions
+  run for normal requests and synced changes, so the rules can't drift apart.
+- **Conflicts:** an exam score someone else changed meanwhile, or a student/parent field edited on
+  both sides, is not overwritten: it comes back for review ("Use mine" resends with `force`,
+  "Keep theirs" drops it). Different fields of the same record merge. Attendance: last save wins.
+  Offline cash is recorded as provisional and gets its real receipt number on sync; anything above
+  the balance is refused and shown for review.
+- **Desktop:** every screen's data is kept on the computer (IndexedDB) and shown when the server
+  can't be reached. Student, parent and attendance lists work offline even for combinations not
+  opened before, built from the school lists refreshed every 5 minutes. Offline changes queue
+  and show on screen at once, and are sent automatically when the connection returns (checked
+  every 15 seconds). The app opens offline as the last signed-in user.
+- **Status badge** in the sidebar (Online / Offline · N waiting / Syncing / needs review) opens
+  the Connection & Changes screen. After 7 days without reaching the server, changes pause.
+- **Changed from the plan:** IndexedDB in the app window instead of a separate SQLite file. The
+  desktop only needs a cache and a queue, and IndexedDB needs no extra Rust or schema to maintain.
+  Full row-by-row replication (`/sync/pull`) was not needed for the agreed offline list.
+- **Not offline (as decided):** new charges/invoices, online payments, staff logins, settings,
+  promotion, bulk reports. CA totals on the exam screen update after CA entered offline syncs.
+- Tested: 6 API sync tests, 9 desktop offline tests, and in the browser: server stopped →
+  attendance taken → "Offline · 1 waiting" → server back → synced by itself, data correct.
+
 **Your decisions**
-- ⛔ **D6. What works offline?** Proposed:
+- ✅ **D6. What works offline?** **2026-12-07: going ahead with the recommended list below (the user asked to continue; easy to change).** Proposed:
   - ✅ offline: view all school data, mark attendance, enter CA and exam scores, add/edit students
     and parents, record **cash** payments (receipt marked "provisional" until synced), print a single
     report card or receipt
   - ❌ online only: Paystack payments, creating staff logins, settings, year-end promotion, bulk
     reports, publishing results to parents
   *Recommendation:* accept this list. Each extra offline feature adds conflict cases to handle.
-- **D7. Grace period offline.** How long can a PC work without reaching the server before the app
+- ✅ **D7. Grace period offline.** **2026-12-07: 7 days (recommendation).** How long can a PC work without reaching the server before the app
   goes read-only? *Recommendation:* 7 days.
 
 ---
@@ -460,8 +485,8 @@ receipt, and reconciliation report are all correct.
 | D3 | API hosting provider | Phase 2 | ✅ Decided: Render (Frankfurt) |
 | D4 | Staff sign-in method | Phase 2 | ✅ Decided: email, or school code + staff ID |
 | D5 | Product name + app identifier | Before Phase 9 | Your brand, decided once |
-| D6 | What works offline | Phase 4 | Accept proposed list |
-| D7 | Offline grace period | Phase 4 | 7 days |
+| D6 | What works offline | Phase 4 | ✅ Proposed list (recommendation) |
+| D7 | Offline grace period | Phase 4 | ✅ 7 days (recommendation) |
 | D8 | How you charge schools | Phase 5 | Set plans |
 | D9 | What a seat is | Phase 5 | One active staff login |
 | D10 | Plans, prices, limits | Phase 5 | You fill in |

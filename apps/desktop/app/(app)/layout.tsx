@@ -7,6 +7,7 @@ import { LiveDataProvider } from '@/lib/live-data'
 import { NotificationsProvider } from '@/lib/notifications-context'
 import { TermsProvider } from '@/lib/terms'
 import NotificationPanel from '@/components/layout/NotificationPanel'
+import OfflineSupport from '@/components/layout/OfflineSupport'
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   const { user, loading } = useAuth()
@@ -37,6 +38,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
             <Sidebar />
             <main className="main-content">
               <LiveDataProvider>
+                <OfflineSupport />
                 {children}
               </LiveDataProvider>
             </main>

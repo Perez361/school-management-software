@@ -6,10 +6,19 @@
  *   is swapped for a new pair when the access token expires or on startup.
  * - When the session can't be renewed, listeners are told (the app then shows
  *   the sign-in screen).
+ * - Offline: every GET response is kept on this computer and served when the
+ *   server can't be reached, and the last session resumes without a network.
  */
+import { API_URL } from './config'
+import { markOffline, markOnline } from './offline/connection'
+import { local } from './offline/store'
 import { getDevice, secureStore } from './platform'
 
-export const API_URL = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000').replace(/\/$/, '')
+export { API_URL }
+
+/** Who was signed in last (not secret): lets the app open offline. */
+const PROFILE_KEY = 'sms_session_profile'
+
 
 export class ApiError extends Error {
   constructor(
@@ -67,6 +76,7 @@ async function adopt(res: SessionResponse): Promise<Session> {
   accessToken = res.accessToken
   await secureStore.set('refresh_token', res.refreshToken)
   current = { user: res.user, school: res.school }
+  if (typeof localStorage !== 'undefined') localStorage.setItem(PROFILE_KEY, JSON.stringify(current))
   listeners.forEach((fn) => fn(current))
   return current
 }
@@ -75,7 +85,25 @@ async function forget(): Promise<void> {
   accessToken = null
   current = null
   await secureStore.delete('refresh_token').catch(() => {})
+  if (typeof localStorage !== 'undefined') localStorage.removeItem(PROFILE_KEY)
   listeners.forEach((fn) => fn(null))
+}
+
+/** No network at startup: carry on as the last signed-in user (data comes from this computer). */
+function resumeOffline(): boolean {
+  const saved = typeof localStorage !== 'undefined' ? localStorage.getItem(PROFILE_KEY) : null
+  if (!saved) return false
+  current = JSON.parse(saved) as Session
+  listeners.forEach((fn) => fn(current))
+  return true
+}
+
+const cacheKey = (path: string) => current ? `${current.school.id}:${current.user.id}:${path}` : null
+
+/** The last response this computer saw for a GET path (any age), or undefined. */
+export async function cachedGet<T>(path: string): Promise<T | undefined> {
+  const key = cacheKey(path)
+  return key ? local.get<T>('cache', key).catch(() => undefined) : undefined
 }
 
 async function send(method: string, path: string, body?: unknown, token?: string | null): Promise<Response> {
@@ -83,12 +111,15 @@ async function send(method: string, path: string, body?: unknown, token?: string
   if (body !== undefined) headers['Content-Type'] = 'application/json'
   if (token) headers.Authorization = `Bearer ${token}`
   try {
-    return await fetch(`${API_URL}/v1${path}`, {
+    const res = await fetch(`${API_URL}/v1${path}`, {
       method,
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
     })
+    markOnline()
+    return res
   } catch {
+    markOffline()
     throw new ApiError(0, 'offline', 'Cannot reach the server. Check your internet connection and try again.')
   }
 }
@@ -110,7 +141,13 @@ export function refreshSession(): Promise<boolean> {
     try {
       const refreshToken = await secureStore.get('refresh_token')
       if (!refreshToken) return false
-      const res = await send('POST', '/auth/refresh', { refreshToken })
+      let res: Response
+      try {
+        res = await send('POST', '/auth/refresh', { refreshToken })
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 0) return resumeOffline()
+        throw err
+      }
       if (res.status === 401 || res.status === 403) {
         await forget()
         return false
@@ -124,14 +161,32 @@ export function refreshSession(): Promise<boolean> {
   return refreshing
 }
 
-/** Calls the API as the signed-in user, renewing the session once if needed. */
+/**
+ * Calls the API as the signed-in user, renewing the session once if needed.
+ * GETs: the response is kept on this computer; when the server can't be
+ * reached, the kept copy is returned instead.
+ */
 export async function request<T>(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body?: unknown): Promise<T> {
-  let res = await send(method, path, body, accessToken)
-  if (res.status === 401 && await refreshSession()) {
-    res = await send(method, path, body, accessToken)
+  try {
+    let res = await send(method, path, body, accessToken)
+    if (res.status === 401 && await refreshSession()) {
+      res = await send(method, path, body, accessToken)
+    }
+    if (res.status === 401) await forget()
+    const data = await parse<T>(res)
+    if (method === 'GET') {
+      const key = cacheKey(path)
+      if (key) void local.set('cache', key, data).catch(() => {})
+    }
+    return data
+  } catch (err) {
+    if (method === 'GET' && err instanceof ApiError && err.status === 0) {
+      const kept = await cachedGet<T>(path)
+      if (kept !== undefined) return kept
+      throw new ApiError(0, 'offline', 'You are offline and this has not been opened on this computer yet. It will load when the connection returns.')
+    }
+    throw err
   }
-  if (res.status === 401) await forget()
-  return parse<T>(res)
 }
 
 /** Builds `?a=1&b=2`, leaving out empty values. */

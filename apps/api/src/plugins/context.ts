@@ -10,17 +10,11 @@ import type { Database, Tx } from '@sms/db'
 import { can, type Feature } from '@sms/shared/permissions'
 import type { FastifyRequest } from 'fastify'
 import fp from 'fastify-plugin'
+import { writeAudit, type AuditEntry } from '../lib/actor.js'
 import { forbidden, unauthorized } from '../lib/errors.js'
 import type { AccessClaims, TokenService } from '../lib/tokens.js'
 
 export type Access = 'public' | 'signed-in' | Feature
-
-export interface AuditEntry {
-  action: string
-  entity: string
-  entityId?: string | null
-  data?: Record<string, unknown>
-}
 
 /** The signed-in staff member, once access has been checked. */
 export interface StaffAuth extends AccessClaims {
@@ -61,15 +55,7 @@ export const contextPlugin = fp<ContextOptions>(async (app, { db, tokens }) => {
   })
 
   app.decorateRequest('audit', async function (this: FastifyRequest, tx: Tx, entry: AuditEntry) {
-    const auth = this.staff()
-    await tx.insertInto('auditLog').values({
-      schoolId: auth.schoolId,
-      userId: auth.userId,
-      action: entry.action,
-      entity: entry.entity,
-      entityId: entry.entityId ?? null,
-      data: JSON.stringify(entry.data ?? {}),
-    }).execute()
+    await writeAudit(tx, this.staff(), entry)
   })
 
   app.addHook('onRequest', async (request) => {

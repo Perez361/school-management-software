@@ -1,5 +1,6 @@
 'use client'
 import { useState, useEffect } from 'react'
+import { useSync } from '@/lib/offline/use-sync'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { useAuth } from '@/lib/auth-context'
@@ -61,10 +62,30 @@ function getPageTitle(pathname: string, groups: typeof ALL_NAV_GROUPS, fallback:
 
 const ROLE_LABELS: Record<string, string> = { school_admin: 'Administrator', teacher: 'Teacher', accountant: 'Accountant' }
 
+/** Connection and offline-changes status; opens the Changes screen. */
+function SyncBadge({ sync }: { sync: ReturnType<typeof useSync> }) {
+  const review = sync.reviews.length
+  const waiting = sync.pending.length
+  const offline = sync.connection === 'offline'
+  const [text, color] =
+    review > 0 ? [`${review} change${review === 1 ? '' : 's'} need${review === 1 ? 's' : ''} review`, '#f59e0b']
+    : sync.pushing ? ['Syncing…', '#60a5fa']
+    : offline ? [`Offline${waiting ? ` · ${waiting} waiting` : ''}`, '#f87171']
+    : waiting ? [`${waiting} waiting to sync`, '#60a5fa']
+    : ['Online', '#4ade80']
+  return (
+    <Link href="/sync" title="Connection and changes made offline" style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '0 12px 8px', padding: '7px 10px', borderRadius: 8, background: 'rgba(255,255,255,0.06)', textDecoration: 'none', fontFamily: 'system-ui', fontSize: 12, color: 'rgba(255,255,255,0.85)' }}>
+      <span style={{ width: 8, height: 8, borderRadius: '50%', background: color, flexShrink: 0 }} />
+      {text}
+    </Link>
+  )
+}
+
 export default function Sidebar() {
   const pathname = usePathname()
   const router   = useRouter()
   const { user, school, logout } = useAuth()
+  const sync = useSync()
   const schoolName = school?.name ?? 'School'
   const { unreadCount, openPanel } = useNotifications()
 
@@ -91,6 +112,7 @@ export default function Sidebar() {
   }, [open])
 
   async function handleLogout() {
+    if (sync.pending.length > 0 && !confirm(`${sync.pending.length} change(s) made offline have not reached the server yet. They will be sent the next time you sign in on this computer. Sign out anyway?`)) return
     await logout()
     router.push('/')
   }
@@ -162,6 +184,8 @@ export default function Sidebar() {
       </nav>
 
       {/* Footer */}
+      <SyncBadge sync={sync} />
+
       <div className="sidebar-footer">
         <div className="sidebar-user">
           <div className="sidebar-avatar">

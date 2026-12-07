@@ -1,10 +1,40 @@
+import type { Tx } from '@sms/db'
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod'
 import { sql } from 'kysely'
 import { z } from 'zod'
 import { badRequest } from '../lib/errors.js'
+import { writeAudit, type Actor } from '../lib/actor.js'
 import { isoDate, mustExist, resolveTermId } from '../lib/queries.js'
 
 const STATUS = z.enum(['present', 'absent', 'late', 'excused'])
+
+export const attendanceInput = z.object({
+  classId: z.uuid(),
+  date: isoDate,
+  termId: z.uuid().optional(),
+  records: z.array(z.object({ studentId: z.uuid(), status: STATUS })).min(1).max(500),
+})
+
+/** Takes (or corrects) the register for a class on one day. Last save wins per student and day. */
+export async function saveAttendance(tx: Tx, actor: Actor, input: z.infer<typeof attendanceInput>) {
+  const { classId, date, records } = input
+  await mustExist(tx, 'classes', classId, 'Class')
+  const termId = await resolveTermId(tx, input.termId)
+  const ids = [...new Set(records.map((r) => r.studentId))]
+  const inClass = await tx.selectFrom('students').select('id')
+    .where('id', 'in', ids).where('classId', '=', classId).where('deletedAt', 'is', null).execute()
+  if (inClass.length !== ids.length) throw badRequest('Some students are not in this class')
+
+  for (const r of records) {
+    await tx.insertInto('attendance')
+      .values({ schoolId: actor.schoolId, studentId: r.studentId, classId, termId, date, status: r.status })
+      .onConflict((oc) => oc.columns(['studentId', 'date']).where('deletedAt', 'is', null)
+        .doUpdateSet({ status: r.status, classId, termId }))
+      .execute()
+  }
+  await writeAudit(tx, actor, { action: 'attendance.save', entity: 'attendance', data: { classId, date, count: records.length } })
+  return { saved: records.length }
+}
 
 const countByStatus = {
   totalDays: sql<number>`count(*)::int`,
@@ -34,35 +64,9 @@ export const attendanceRoutes: FastifyPluginAsyncZod = async (app) => {
   // Take (or correct) the register for a class on one day.
   app.put('/attendance', {
     config: { access: 'attendance' },
-    schema: {
-      body: z.object({
-        classId: z.uuid(),
-        date: isoDate,
-        termId: z.uuid().optional(),
-        records: z.array(z.object({ studentId: z.uuid(), status: STATUS })).min(1).max(500),
-      }),
-    },
+    schema: { body: attendanceInput },
   }, async (request) =>
-    request.withSchool(async (tx) => {
-      const { classId, date, records } = request.body
-      await mustExist(tx, 'classes', classId, 'Class')
-      const termId = await resolveTermId(tx, request.body.termId)
-      const ids = [...new Set(records.map((r) => r.studentId))]
-      const inClass = await tx.selectFrom('students').select('id')
-        .where('id', 'in', ids).where('classId', '=', classId).where('deletedAt', 'is', null).execute()
-      if (inClass.length !== ids.length) throw badRequest('Some students are not in this class')
-
-      const schoolId = request.staff().schoolId
-      for (const r of records) {
-        await tx.insertInto('attendance')
-          .values({ schoolId, studentId: r.studentId, classId, termId, date, status: r.status })
-          .onConflict((oc) => oc.columns(['studentId', 'date']).where('deletedAt', 'is', null)
-            .doUpdateSet({ status: r.status, classId, termId }))
-          .execute()
-      }
-      await request.audit(tx, { action: 'attendance.save', entity: 'attendance', data: { classId, date, count: records.length } })
-      return { saved: records.length }
-    }))
+    request.withSchool((tx) => saveAttendance(tx, request.staff(), request.body)))
 
   app.get('/attendance/summary', {
     config: { access: 'attendance' },

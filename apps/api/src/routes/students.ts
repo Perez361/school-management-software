@@ -1,11 +1,12 @@
 import type { Tx } from '@sms/db'
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod'
 import { z } from 'zod'
+import { writeAudit, type Actor } from '../lib/actor.js'
 import { notFound } from '../lib/errors.js'
 import { idParams, imageUrl, isoDate, mustExist, optionalText, softDelete } from '../lib/queries.js'
 import { nextNumber, pad } from '../lib/school-setup.js'
 
-const studentBody = z.object({
+export const studentBody = z.object({
   name: z.string().trim().min(2).max(200),
   gender: z.string().trim().toLowerCase().pipe(z.enum(['male', 'female'])),
   dateOfBirth: isoDate,
@@ -20,8 +21,9 @@ const studentBody = z.object({
 })
 
 const STATUSES = ['active', 'graduated', 'transferred', 'withdrawn'] as const
+export const studentChanges = studentBody.partial().extend({ status: z.enum(STATUSES).optional() })
 
-function selectStudents(tx: Tx) {
+export function selectStudents(tx: Tx) {
   return tx.selectFrom('students as s')
     .innerJoin('classes as c', 'c.id', 's.classId')
     .leftJoin('parents as p', (j) => j.onRef('p.id', '=', 's.parentId').on('p.deletedAt', 'is', null))
@@ -30,6 +32,35 @@ function selectStudents(tx: Tx) {
       's.classId', 'c.name as className',
       's.parentId', 'p.name as parentName', 'p.phone as parentPhone', 'p.email as parentEmail'])
     .where('s.deletedAt', 'is', null)
+}
+
+/** Adds a student. `id` is set when the student was added on a desktop while offline. */
+export async function createStudent(tx: Tx, actor: Actor, input: z.infer<typeof studentBody> & { id?: string }) {
+  const { studentNo, id, ...fields } = input
+  await mustExist(tx, 'classes', fields.classId, 'Class')
+  if (fields.parentId) await mustExist(tx, 'parents', fields.parentId, 'Parent')
+  let number = studentNo
+  if (!number) {
+    const school = await tx.selectFrom('schools').select('code').where('id', '=', actor.schoolId).executeTakeFirstOrThrow()
+    const year = (fields.admittedOn ?? new Date().toISOString()).slice(0, 4)
+    number = `${school.code}-${year}-${pad(await nextNumber(tx, actor.schoolId, `student:${year}`), 4)}`
+  }
+  const row = await tx.insertInto('students').values({ ...(id ? { id } : {}), schoolId: actor.schoolId, studentNo: number, ...fields })
+    .returning('id').executeTakeFirstOrThrow()
+  await writeAudit(tx, actor, { action: 'student.create', entity: 'students', entityId: row.id })
+  return selectStudents(tx).where('s.id', '=', row.id).executeTakeFirstOrThrow()
+}
+
+export async function updateStudent(tx: Tx, actor: Actor, id: string, changes: z.infer<typeof studentChanges>) {
+  const { classId, parentId } = changes
+  if (classId) await mustExist(tx, 'classes', classId, 'Class')
+  if (parentId) await mustExist(tx, 'parents', parentId, 'Parent')
+  const row = await tx.updateTable('students').set(changes)
+    .where('id', '=', id).where('deletedAt', 'is', null)
+    .returning('id').executeTakeFirst()
+  if (!row) throw notFound('Student')
+  await writeAudit(tx, actor, { action: 'student.update', entity: 'students', entityId: row.id, data: changes })
+  return selectStudents(tx).where('s.id', '=', row.id).executeTakeFirstOrThrow()
 }
 
 export const studentRoutes: FastifyPluginAsyncZod = async (app) => {
@@ -67,43 +98,15 @@ export const studentRoutes: FastifyPluginAsyncZod = async (app) => {
     }))
 
   app.post('/students', { config: { access: 'students:write' }, schema: { body: studentBody } }, async (request, reply) => {
-    const created = await request.withSchool(async (tx) => {
-      const { schoolId } = request.staff()
-      const { studentNo, ...fields } = request.body
-      await mustExist(tx, 'classes', fields.classId, 'Class')
-      if (fields.parentId) await mustExist(tx, 'parents', fields.parentId, 'Parent')
-      let number = studentNo
-      if (!number) {
-        const school = await tx.selectFrom('schools').select('code').where('id', '=', schoolId).executeTakeFirstOrThrow()
-        const year = (fields.admittedOn ?? new Date().toISOString()).slice(0, 4)
-        number = `${school.code}-${year}-${pad(await nextNumber(tx, schoolId, `student:${year}`), 4)}`
-      }
-      const row = await tx.insertInto('students').values({ schoolId, studentNo: number, ...fields })
-        .returning('id').executeTakeFirstOrThrow()
-      await request.audit(tx, { action: 'student.create', entity: 'students', entityId: row.id })
-      return selectStudents(tx).where('s.id', '=', row.id).executeTakeFirstOrThrow()
-    })
+    const created = await request.withSchool((tx) => createStudent(tx, request.staff(), request.body))
     return reply.status(201).send(created)
   })
 
   app.patch('/students/:id', {
     config: { access: 'students:write' },
-    schema: {
-      params: idParams,
-      body: studentBody.partial().extend({ status: z.enum(STATUSES).optional() }),
-    },
+    schema: { params: idParams, body: studentChanges },
   }, async (request) =>
-    request.withSchool(async (tx) => {
-      const { classId, parentId } = request.body
-      if (classId) await mustExist(tx, 'classes', classId, 'Class')
-      if (parentId) await mustExist(tx, 'parents', parentId, 'Parent')
-      const row = await tx.updateTable('students').set(request.body)
-        .where('id', '=', request.params.id).where('deletedAt', 'is', null)
-        .returning('id').executeTakeFirst()
-      if (!row) throw notFound('Student')
-      await request.audit(tx, { action: 'student.update', entity: 'students', entityId: row.id, data: request.body })
-      return selectStudents(tx).where('s.id', '=', row.id).executeTakeFirstOrThrow()
-    }))
+    request.withSchool((tx) => updateStudent(tx, request.staff(), request.params.id, request.body)))
 
   app.delete('/students/:id', { config: { access: 'students:write' }, schema: { params: idParams } }, async (request, reply) => {
     await request.withSchool(async (tx) => {

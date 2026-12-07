@@ -1,16 +1,38 @@
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod'
 import { sql } from 'kysely'
 import { z } from 'zod'
+import type { Tx } from '@sms/db'
+import { writeAudit, type Actor } from '../lib/actor.js'
 import { notFound } from '../lib/errors.js'
 import { idParams, imageUrl, optionalText, softDelete, optionalEmail } from '../lib/queries.js'
 
-const parentBody = z.object({
+export const parentBody = z.object({
   name: z.string().trim().min(2).max(200),
   phone: z.string().trim().min(5).max(40),
   email: optionalEmail,
   address: optionalText(),
   photoUrl: imageUrl.nullish(),
 })
+
+const PARENT_COLUMNS = ['id', 'name', 'phone', 'email', 'address', 'photoUrl'] as const
+
+/** Adds a parent. `id` is set when the parent was added on a desktop while offline. */
+export async function createParent(tx: Tx, actor: Actor, input: z.infer<typeof parentBody> & { id?: string }) {
+  const { id, ...fields } = input
+  const row = await tx.insertInto('parents').values({ ...(id ? { id } : {}), schoolId: actor.schoolId, ...fields })
+    .returning([...PARENT_COLUMNS]).executeTakeFirstOrThrow()
+  await writeAudit(tx, actor, { action: 'parent.create', entity: 'parents', entityId: row.id })
+  return row
+}
+
+export async function updateParent(tx: Tx, actor: Actor, id: string, changes: Partial<z.infer<typeof parentBody>>) {
+  const row = await tx.updateTable('parents').set(changes)
+    .where('id', '=', id).where('deletedAt', 'is', null)
+    .returning([...PARENT_COLUMNS]).executeTakeFirst()
+  if (!row) throw notFound('Parent')
+  await writeAudit(tx, actor, { action: 'parent.update', entity: 'parents', entityId: row.id })
+  return row
+}
 
 export const parentRoutes: FastifyPluginAsyncZod = async (app) => {
   app.get('/parents', {
@@ -51,12 +73,7 @@ export const parentRoutes: FastifyPluginAsyncZod = async (app) => {
     }))
 
   app.post('/parents', { config: { access: 'parents' }, schema: { body: parentBody } }, async (request, reply) => {
-    const created = await request.withSchool(async (tx) => {
-      const row = await tx.insertInto('parents').values({ schoolId: request.staff().schoolId, ...request.body })
-        .returning(['id', 'name', 'phone', 'email', 'address', 'photoUrl']).executeTakeFirstOrThrow()
-      await request.audit(tx, { action: 'parent.create', entity: 'parents', entityId: row.id })
-      return row
-    })
+    const created = await request.withSchool((tx) => createParent(tx, request.staff(), request.body))
     return reply.status(201).send(created)
   })
 
@@ -64,14 +81,7 @@ export const parentRoutes: FastifyPluginAsyncZod = async (app) => {
     config: { access: 'parents' },
     schema: { params: idParams, body: parentBody.partial() },
   }, async (request) =>
-    request.withSchool(async (tx) => {
-      const row = await tx.updateTable('parents').set(request.body)
-        .where('id', '=', request.params.id).where('deletedAt', 'is', null)
-        .returning(['id', 'name', 'phone', 'email', 'address', 'photoUrl']).executeTakeFirst()
-      if (!row) throw notFound('Parent')
-      await request.audit(tx, { action: 'parent.update', entity: 'parents', entityId: row.id })
-      return row
-    }))
+    request.withSchool((tx) => updateParent(tx, request.staff(), request.params.id, request.body)))
 
   // Children are kept and simply lose the link to this parent.
   app.delete('/parents/:id', { config: { access: 'parents' }, schema: { params: idParams } }, async (request, reply) => {
