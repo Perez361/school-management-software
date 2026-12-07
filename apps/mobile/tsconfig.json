@@ -1,6 +1,22 @@
 {
-  "extends": "expo/tsconfig.base",
+  // Expo's settings (expo/tsconfig.base.json, SDK 58) written out here, so
+  // editors read them even when they can't follow `extends` into pnpm's
+  // linked node_modules.
   "compilerOptions": {
+    "allowJs": true,
+    "esModuleInterop": true,
+    "jsx": "react-jsx",
+    "lib": ["DOM", "ESNext"],
+    "module": "preserve",
+    "moduleDetection": "force",
+    "moduleResolution": "bundler",
+    "customConditions": ["react-native"],
+    "noEmit": true,
+    "resolveJsonModule": true,
+    "skipLibCheck": true,
+    "target": "ESNext",
     "strict": true
-  }
+  },
+  "include": ["**/*.ts", "**/*.tsx"],
+  "exclude": ["node_modules", "babel.config.js", "metro.config.js", "android", "ios"]
 }
