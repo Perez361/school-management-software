@@ -8,7 +8,7 @@ import {
   type BillingSummary, type Plan, type SubscriptionPayment,
 } from '@/lib/billing'
 import { formatDate, formatMoney } from '@/lib/format'
-import { openPaymentPage } from '@/lib/platform'
+import { onPaymentWindowFinished, openPaymentPage } from '@/lib/platform'
 
 const card: React.CSSProperties = { background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 14, overflow: 'hidden' }
 const head: React.CSSProperties = { padding: '13px 20px', borderBottom: '1px solid var(--border-soft)', background: 'var(--gold-pale)', fontFamily: 'Georgia, serif', fontSize: 14, fontWeight: 700, color: 'var(--navy)' }
@@ -99,7 +99,8 @@ export default function SubscriptionPage() {
     }
   }, [loadPayments])
 
-  // While the admin pays in the browser, ask every few seconds whether it went through.
+  // While the admin pays in the payment window, ask every few seconds whether it
+  // went through, and straight away when the window reaches its last page.
   useEffect(() => {
     if (!paying) return
     const startedAt = Date.now()
@@ -107,7 +108,8 @@ export default function SubscriptionPage() {
       if (Date.now() - startedAt > GIVE_UP_MS) clearInterval(timer)
       else void check(paying.reference, true)
     }, POLL_MS)
-    return () => clearInterval(timer)
+    const stopListening = onPaymentWindowFinished(() => void check(paying.reference, true))
+    return () => { clearInterval(timer); stopListening() }
   }, [paying, check])
 
   async function pay(plan: Plan) {
@@ -173,13 +175,13 @@ export default function SubscriptionPage() {
             <div style={{ ...head, display: 'flex', alignItems: 'center', gap: 8 }}><Clock size={15} /> Waiting for your payment</div>
             <div style={{ ...body, display: 'flex', flexDirection: 'column', gap: 12 }}>
               <div style={{ color: 'var(--text-secondary)', lineHeight: 1.6 }}>
-                The Paystack payment page for <strong>{paying.planName}</strong> is open in your web browser. Pay there by mobile
+                The Paystack payment window for <strong>{paying.planName}</strong> is open. Pay there by mobile
                 money, card or bank; this page updates by itself once Paystack confirms it.
               </div>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                 <button onClick={checkNow} disabled={busy !== ''} style={quiet}>{busy === 'check' ? 'Checking…' : 'I have paid: check now'}</button>
                 <button onClick={() => void openPaymentPage(paying.url).catch((e: Error) => setError(e.message))} style={{ ...quiet, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                  <ExternalLink size={13} /> Open the payment page again
+                  <ExternalLink size={13} /> Open the payment window again
                 </button>
                 <button onClick={() => setPaying(null)} style={{ ...quiet, color: 'var(--text-muted)' }}>Cancel</button>
               </div>

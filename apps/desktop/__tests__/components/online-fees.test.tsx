@@ -16,7 +16,12 @@ const mockApi = {
 vi.mock('../../lib/api', () => ({ api: mockApi }))
 
 const mockOpen = vi.fn().mockResolvedValue(undefined)
-vi.mock('../../lib/platform', () => ({ openPaymentPage: mockOpen }))
+/** What the panel asked to hear when the payment window finishes. */
+let windowFinished: (() => void) | null = null
+vi.mock('../../lib/platform', () => ({
+  openPaymentPage: mockOpen,
+  onPaymentWindowFinished: (fn: () => void) => { windowFinished = fn; return () => { windowFinished = null } },
+}))
 
 const pricing = { commissionPercent: 1.5, paystackPercent: 1.95 }
 
@@ -89,6 +94,20 @@ describe('taking an online payment from an invoice', () => {
     fireEvent.click(screen.getByRole('button', { name: /check now/ }))
     expect(await screen.findByText(/Payment received · receipt RCT-000042/)).toBeInTheDocument()
     expect(onPaid).toHaveBeenCalled()
+  })
+
+  it('confirms at once when the payment window reaches its last page', async () => {
+    mockApi.startOnlinePayment.mockResolvedValue({ reference: 'FEE-2', authorizationUrl: 'https://checkout.paystack.com/xyz', amountMinor: 100_000, feeMinor: 1_990, chargedMinor: 101_990 })
+    mockApi.checkOnlinePayment.mockResolvedValue({ status: 'success', receiptNo: 'RCT-000043' })
+    await renderPanel()
+    await screen.findByText(/GH₵ 1,019.90/)
+    fireEvent.click(screen.getByRole('button', { name: /Open Paystack to pay/ }))
+    await screen.findByText(/Waiting for the parent/)
+    expect(mockApi.checkOnlinePayment).not.toHaveBeenCalled()
+
+    windowFinished?.()
+    expect(await screen.findByText(/receipt RCT-000043/)).toBeInTheDocument()
+    expect(mockApi.checkOnlinePayment).toHaveBeenCalledWith('FEE-2')
   })
 
   it('will not take more than is owed', async () => {

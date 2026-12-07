@@ -13,7 +13,7 @@ const mockCan = vi.fn().mockReturnValue(true)
 vi.mock('../../lib/auth-context', () => ({ useAuth: () => ({ can: mockCan }) }))
 
 const mockOpen = vi.fn().mockResolvedValue(undefined)
-vi.mock('../../lib/platform', () => ({ openPaymentPage: mockOpen }))
+vi.mock('../../lib/platform', () => ({ openPaymentPage: mockOpen, onPaymentWindowFinished: () => () => {} }))
 
 const mockRequest = vi.fn()
 vi.mock('../../lib/http', () => ({

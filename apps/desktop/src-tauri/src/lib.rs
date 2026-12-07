@@ -40,11 +40,24 @@ fn secure_delete(key: String) -> Result<(), String> {
     }
 }
 
-/// Opens a Paystack checkout page in the computer's web browser, where the
-/// school pays for its plan. Only Paystack checkout addresses with a plain
-/// access code are accepted, so the UI cannot open other sites or programs.
+const PAYMENT_WINDOW: &str = "paystack";
+/// Where the API sends the payer back once Paystack is done (subscriptions, school fees).
+const RETURN_PATHS: &[&str] = &["/v1/billing/return", "/v1/fees/return"];
+
+/// Opens a Paystack checkout page in a window of the app, where a school pays
+/// for its plan or a parent pays fees. Only Paystack checkout addresses with a
+/// plain access code are accepted, so the UI cannot open other sites.
+///
+/// The window shows Paystack's page and nothing of the app: no capability is
+/// granted to it, so the page cannot call any app command. When Paystack sends
+/// the payer back to the API's return page, the main window is told (it then
+/// confirms the payment at once) and this window closes a moment later.
+///
+/// async: creating a window from a synchronous command can deadlock on Windows.
 #[tauri::command]
-fn open_payment_page(url: String) -> Result<(), String> {
+async fn open_payment_page(app: tauri::AppHandle, url: String) -> Result<(), String> {
+    use tauri::{Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
+
     const CHECKOUT: &str = "https://checkout.paystack.com/";
     let code = url
         .strip_prefix(CHECKOUT)
@@ -52,15 +65,41 @@ fn open_payment_page(url: String) -> Result<(), String> {
     if code.is_empty() || code.len() > 100 || !code.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
         return Err("unexpected Paystack checkout address".into());
     }
-    #[cfg(target_os = "windows")]
-    let opened = std::process::Command::new("rundll32")
-        .args(["url.dll,FileProtocolHandler", &url])
-        .spawn();
-    #[cfg(target_os = "macos")]
-    let opened = std::process::Command::new("open").arg(&url).spawn();
-    #[cfg(all(unix, not(target_os = "macos")))]
-    let opened = std::process::Command::new("xdg-open").arg(&url).spawn();
-    opened.map(|_| ()).map_err(|e| e.to_string())
+    let parsed = url.parse::<tauri::Url>().map_err(|e| e.to_string())?;
+
+    // One payment at a time: a window left open from an earlier attempt goes.
+    if let Some(old) = app.get_webview_window(PAYMENT_WINDOW) {
+        let _ = old.close();
+    }
+
+    let handle = app.clone();
+    WebviewWindowBuilder::new(&app, PAYMENT_WINDOW, WebviewUrl::External(parsed))
+        .title("Secure payment — Paystack")
+        .inner_size(480.0, 760.0)
+        .min_inner_size(380.0, 560.0)
+        .center()
+        .focused(true)
+        .on_navigation(move |next| {
+            // Card payments may pass through the bank's own pages (3-D Secure),
+            // so any https page is allowed; plain http only for a local API.
+            let local = matches!(next.host_str(), Some("localhost") | Some("127.0.0.1"));
+            let allowed = next.scheme() == "https" || (next.scheme() == "http" && local);
+            if allowed && RETURN_PATHS.iter().any(|p| next.path().ends_with(p)) {
+                let _ = handle.emit_to("main", "payment-window-finished", ());
+                let closer = handle.clone();
+                std::thread::spawn(move || {
+                    // Leave the "Payment received" page up long enough to read.
+                    std::thread::sleep(std::time::Duration::from_millis(2500));
+                    if let Some(w) = closer.get_webview_window(PAYMENT_WINDOW) {
+                        let _ = w.close();
+                    }
+                });
+            }
+            allowed
+        })
+        .build()
+        .map_err(|e| e.to_string())?;
+    Ok(())
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]

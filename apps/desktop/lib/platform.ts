@@ -41,7 +41,26 @@ export const secureStore = {
 
 const PAYSTACK_CHECKOUT = 'https://checkout.paystack.com/'
 
-/** Opens a Paystack checkout page in the computer's web browser (the only outside page the app opens). */
+/**
+ * Calls `fn` when the payer reaches the end of Paystack's page (the API's
+ * "payment received" page) in the app's payment window. Returns a function
+ * that stops listening. In a development browser it never fires.
+ */
+export function onPaymentWindowFinished(fn: () => void): () => void {
+  if (!isTauri) return () => {}
+  let stop: (() => void) | null = null
+  let stopped = false
+  import('@tauri-apps/api/event')
+    .then(({ listen }) => listen('payment-window-finished', () => fn()))
+    .then((unlisten) => { if (stopped) unlisten(); else stop = unlisten })
+    .catch(() => {})
+  return () => { stopped = true; stop?.() }
+}
+
+/**
+ * Opens a Paystack checkout page (the only outside page the app opens): in its
+ * own app window in the desktop app, in a new browser tab when developing.
+ */
 export async function openPaymentPage(url: string): Promise<void> {
   if (!url.startsWith(PAYSTACK_CHECKOUT)) throw new Error('Not a Paystack checkout page')
   if (isTauri) {

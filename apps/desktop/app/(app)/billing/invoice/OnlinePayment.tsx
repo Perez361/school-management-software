@@ -1,13 +1,13 @@
 'use client'
 // Taking a fee payment online for a parent at the school: Paystack's page opens
-// in the browser, the parent pays by mobile money or card, and this waits until
+// in a payment window, the parent pays by mobile money or card, and this waits until
 // Paystack confirms it. The parent pays Paystack's fee on top (D14). Parents
 // will pay the same way from the parents' app.
 import { useEffect, useState } from 'react'
 import { CheckCircle2, Clock, ExternalLink } from 'lucide-react'
 import { api, type OnlinePrice } from '@/lib/api'
 import { formatAmount, toMinor } from '@/lib/format'
-import { openPaymentPage } from '@/lib/platform'
+import { onPaymentWindowFinished, openPaymentPage } from '@/lib/platform'
 
 const POLL_MS = 5_000
 const label: React.CSSProperties = { display: 'block', fontFamily: 'system-ui', fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 6 }
@@ -49,7 +49,8 @@ export function OnlinePaymentPanel({ invoiceId, balanceMinor, onPaid, onClose }:
     return () => { stale = true; clearTimeout(t) }
   }, [amountMinor, amountProblem])
 
-  // While the parent pays, ask the server every few seconds.
+  // While the parent pays, ask the server every few seconds, and straight away
+  // when the payment window reaches its last page.
   useEffect(() => {
     if (!waiting) return
     let stopped = false
@@ -62,7 +63,8 @@ export function OnlinePaymentPanel({ invoiceId, balanceMinor, onPaid, onClose }:
       } catch { /* offline for a moment: try again next time */ }
     }
     const timer = setInterval(() => void check(), POLL_MS)
-    return () => { stopped = true; clearInterval(timer) }
+    const stopListening = onPaymentWindowFinished(() => void check())
+    return () => { stopped = true; clearInterval(timer); stopListening() }
   }, [waiting, onPaid])
 
   async function start() {
@@ -112,7 +114,7 @@ export function OnlinePaymentPanel({ invoiceId, balanceMinor, onPaid, onClose }:
               <Clock size={17} /> Waiting for the parent to pay GH₵ {formatAmount(waiting.chargedMinor)}
             </div>
             <div style={text}>
-              Paystack’s page is open in the browser. The parent pays there by mobile money or card; this updates by itself once Paystack confirms it.
+              Paystack’s payment window is open. The parent pays there by mobile money or card; this updates by itself once Paystack confirms it.
             </div>
             {message && <div style={{ ...text, color: '#92400e' }}>{message}</div>}
             <div style={{ display: 'flex', gap: 8 }}>
