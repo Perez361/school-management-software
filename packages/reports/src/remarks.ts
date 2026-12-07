@@ -1,6 +1,6 @@
 // Teachers' and headteachers' remarks on report cards, chosen from the
 // student's average. The same student always gets the same wording.
-import { stableIndex } from './text'
+import { stableIndex } from '@sms/reports/text'
 
 const pick = (pool: string[], studentId: string) => pool[stableIndex(studentId, pool.length)]
 

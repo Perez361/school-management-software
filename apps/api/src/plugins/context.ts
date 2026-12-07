@@ -4,6 +4,7 @@
 //        'public'    no sign-in needed
 //        'signed-in' any signed-in school staff member (the default)
 //        <Feature>   staff whose role may use that feature (see @sms/shared/permissions)
+//        'parent'    a signed-in parent (parents' app); parents can use nothing else
 //   3. enforces the school's subscription (see lib/billing.ts):
 //        read-only   only GET requests
 //        locked      only routes marked `lapsed: 'allow'` (subscription page,
@@ -20,7 +21,7 @@ import { formatDay, type SchoolAccess } from '../lib/billing.js'
 import { AppError, forbidden, unauthorized } from '../lib/errors.js'
 import type { AccessClaims, TokenService } from '../lib/tokens.js'
 
-export type Access = 'public' | 'signed-in' | Feature
+export type Access = 'public' | 'signed-in' | 'parent' | Feature
 
 /** The signed-in staff member, once access has been checked. */
 export interface StaffAuth extends AccessClaims {
@@ -37,6 +38,8 @@ declare module 'fastify' {
     auth: AccessClaims | null
     /** The signed-in staff member. Throws if the route is public and nobody signed in. */
     staff(): StaffAuth
+    /** The signed-in parent's user id (routes with access: 'parent'). */
+    parentUserId(): string
     /** Runs fn in a transaction that can only see the caller's school. */
     withSchool<T>(fn: (tx: Tx) => Promise<T>): Promise<T>
     /** Adds an audit log entry for the caller, inside the given transaction. */
@@ -57,6 +60,12 @@ export const contextPlugin = fp<ContextOptions>(async (app, { db, tokens, school
     const auth = this.auth
     if (!auth?.schoolId) throw unauthorized()
     return auth as StaffAuth
+  })
+
+  app.decorateRequest('parentUserId', function (this: FastifyRequest) {
+    const auth = this.auth
+    if (!auth || auth.role !== 'parent') throw unauthorized()
+    return auth.userId
   })
 
   app.decorateRequest('withSchool', function <T>(this: FastifyRequest, fn: (tx: Tx) => Promise<T>) {
@@ -80,7 +89,11 @@ export const contextPlugin = fp<ContextOptions>(async (app, { db, tokens, school
     if (access === 'public') return
 
     if (!request.auth) throw unauthorized()
-    // Only school staff use these routes; parent and platform-owner routes come later.
+    // Parents use only parent routes; staff never use them.
+    if (access === 'parent') {
+      if (request.auth.role !== 'parent') throw forbidden()
+      return
+    }
     if (!request.auth.schoolId) throw forbidden()
     if (access !== 'signed-in' && !can(request.auth.role, access)) throw forbidden()
 

@@ -6,6 +6,7 @@ import { loadConfig } from './config.js'
 import { syncPlans } from './lib/billing.js'
 import { startDailyReconciliation } from './lib/fee-payments.js'
 import { paystackClient } from './lib/paystack.js'
+import { expoPush } from './lib/push.js'
 import { ReportWorker } from './lib/report-jobs.js'
 import { storageFromConfig } from './lib/storage.js'
 
@@ -13,10 +14,12 @@ loadEnv()
 const config = loadConfig()
 const db = createDb({ connectionString: config.DATABASE_URL })
 const storage = storageFromConfig(config)
+const push = expoPush({ accessToken: config.EXPO_ACCESS_TOKEN })
 // The report worker runs in this process unless a separate one does (RUN_REPORT_WORKER=false).
 let wakeWorker = () => {}
-const app = await buildApp({ config, db, storage, onReportQueued: () => wakeWorker() })
-const worker = config.RUN_REPORT_WORKER === 'true' ? new ReportWorker(db, storage, app.log).start() : null
+const app = await buildApp({ config, db, storage, push, onReportQueued: () => wakeWorker() })
+const worker = config.RUN_REPORT_WORKER === 'true' ? new ReportWorker(db, storage, app.log, { push }).start() : null
+if (!config.SMS_API_KEY) app.log.warn('SMS_API_KEY is not set: parents cannot get sign-in codes and emergency notices are not texted')
 if (worker) wakeWorker = () => worker.wake()
 app.log.info({ storage: storage.kind, worker: worker ? 'in this process' : 'separate' }, 'report files and worker')
 if (storage.kind === 'disk' && config.NODE_ENV === 'production') {

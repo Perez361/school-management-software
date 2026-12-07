@@ -5,8 +5,8 @@
 import { jsPDF } from 'jspdf'
 import { autoTable } from 'jspdf-autotable'
 import { getGrade, getRemark } from '@sms/shared/grades'
-import { headRemark, teacherRemark } from './remarks'
-import { capitalise, formatAmount, printedOn, toTitleCase } from './text'
+import { headRemark, teacherRemark } from '@sms/reports/remarks'
+import { capitalise, formatAmount, printedOn, toTitleCase } from '@sms/reports/text'
 
 /** Everything one card shows: the shape of GET /students/:id/report-card. */
 export interface ReportCardData {

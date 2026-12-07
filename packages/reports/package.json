@@ -5,7 +5,9 @@
   "type": "module",
   "exports": {
     "./report-cards": "./src/report-cards.ts",
-    "./fee-statements": "./src/fee-statements.ts"
+    "./fee-statements": "./src/fee-statements.ts",
+    "./remarks": "./src/remarks.ts",
+    "./text": "./src/text.ts"
   },
   "scripts": {
     "test": "vitest run",

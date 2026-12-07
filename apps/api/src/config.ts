@@ -28,6 +28,14 @@ const schema = z.object({
   R2_BUCKET: optionalText,
   /** Folder for generated files when R2 is not set up (development, tests). */
   STORAGE_DIR: z.string().default('.storage'),
+  /** Arkesel (D16): parents' sign-in codes and emergency notices. Without a key, SMS are only logged (not in production). */
+  SMS_API_KEY: optionalText,
+  /** The approved Arkesel sender ID, up to 11 characters (e.g. the product name). */
+  SMS_SENDER_ID: z.string().trim().max(11, 'SMS_SENDER_ID can be at most 11 characters').optional().transform((v) => (v ? v : undefined)),
+  /** 'true': Arkesel's sandbox (free; messages are not delivered). */
+  SMS_SANDBOX: z.enum(['true', 'false']).default('false'),
+  /** Optional Expo access token, if push security is turned on in the Expo account. */
+  EXPO_ACCESS_TOKEN: optionalText,
   /** Run the background report worker in this process ('false' when a separate worker runs it). */
   RUN_REPORT_WORKER: z.enum(['true', 'false']).default('true'),
 })
@@ -53,6 +61,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const missing = Object.entries(r2).filter(([, v]) => !v).map(([k]) => k)
   if (missing.length > 0 && missing.length < 4) {
     throw new Error(`Invalid environment configuration: R2 file storage needs all four R2 settings; missing ${missing.join(', ')}`)
+  }
+  if (c.SMS_API_KEY && !c.SMS_SENDER_ID) {
+    throw new Error('Invalid environment configuration: SMS_SENDER_ID is needed with SMS_API_KEY (the sender name Arkesel approved)')
   }
   if (c.JWT_ACCESS_SECRET === c.JWT_REFRESH_SECRET) {
     throw new Error('Invalid environment configuration: JWT_ACCESS_SECRET and JWT_REFRESH_SECRET must differ')

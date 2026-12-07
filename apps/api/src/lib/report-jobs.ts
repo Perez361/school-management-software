@@ -12,6 +12,7 @@ import type { Database, Tx } from '@sms/db'
 import { feeStatementsPdf } from '@sms/reports/fee-statements'
 import { reportCardsPdf } from '@sms/reports/report-cards'
 import { sql } from 'kysely'
+import { noPush, pushToParentsOf, type Push } from './push.js'
 import { loadFeeStatements, loadReportCards } from './report-data.js'
 import type { FileStorage } from './storage.js'
 
@@ -69,7 +70,7 @@ const pdfKey = (schoolId: string, name: string) => `schools/${schoolId}/${name}.
 export const reportCardKey = (schoolId: string, termId: string, studentId: string) => `schools/${schoolId}/report-cards/${termId}/${studentId}.pdf`
 
 /** Builds one job's output. Errors are recorded on the job, not thrown. */
-export async function runJob(db: Database, storage: FileStorage, job: Job): Promise<void> {
+export async function runJob(db: Database, storage: FileStorage, job: Job, push: Push = noPush): Promise<void> {
   const progress = (done: number, total: number) =>
     db.withBypass((tx) => tx.updateTable('reportJobs').set({ progress: done, total }).where('id', '=', job.id).execute())
   try {
@@ -114,6 +115,16 @@ export async function runJob(db: Database, storage: FileStorage, job: Job): Prom
       await db.withBypass((tx) => tx.updateTable('reportJobs')
         .set({ status: 'done', progress: done, total: cards.length, finishedAt: new Date() })
         .where('id', '=', job.id).execute())
+      // Tell the parents (if the term is still published by now).
+      const published = await db.withSchool(job.schoolId, (tx) => tx.selectFrom('terms as t').innerJoin('schools as s', 's.id', 't.schoolId')
+        .select(['t.name', 's.name as schoolName']).where('t.id', '=', job.termId).where('t.resultsPublishedAt', 'is not', null).executeTakeFirst())
+      if (published) {
+        await pushToParentsOf(db, push, cards.map((c) => c.student.id), {
+          title: `${published.schoolName}: results are out`,
+          body: `${published.name} results and report cards are ready. Open the app to see them.`,
+          data: { screen: 'results', termId: job.termId },
+        })
+      }
     }
   } catch (err) {
     await db.withBypass((tx) => tx.updateTable('reportJobs')
@@ -146,12 +157,12 @@ export async function expireOldFiles(db: Database, storage: FileStorage): Promis
 }
 
 /** Takes and runs jobs until there are none left. Returns how many ran. */
-export async function runPendingJobs(db: Database, storage: FileStorage, options: { limit?: number; onlySchoolIds?: string[] } = {}): Promise<number> {
+export async function runPendingJobs(db: Database, storage: FileStorage, options: { limit?: number; onlySchoolIds?: string[]; push?: Push } = {}): Promise<number> {
   let ran = 0
   while (ran < (options.limit ?? Infinity)) {
     const job = await claimNextJob(db, options.onlySchoolIds)
     if (!job) break
-    await runJob(db, storage, job)
+    await runJob(db, storage, job, options.push)
     ran++
   }
   return ran
@@ -172,7 +183,7 @@ export class ReportWorker {
     private db: Database,
     private storage: FileStorage,
     private log: { error: (o: object, m: string) => void; info: (o: object, m: string) => void },
-    private options: { concurrency?: number; idleMs?: number } = {},
+    private options: { concurrency?: number; idleMs?: number; push?: Push } = {},
   ) {}
 
   start() {
@@ -201,7 +212,7 @@ export class ReportWorker {
         }
         const job = await claimNextJob(this.db)
         if (job) {
-          await runJob(this.db, this.storage, job)
+          await runJob(this.db, this.storage, job, this.options.push)
           continue
         }
       } catch (err) {

@@ -29,13 +29,14 @@ export type Feature =
   | 'settings'
   | 'users'           // user management (admin only)
   | 'subscription'    // the school's plan and paying for it (admin only)
+  | 'notices'         // notices to parents: PTA meetings, events, emergencies (admin only)
 
 const PERMISSIONS: Record<AppRole, Feature[]> = {
   admin: [
     'dashboard', 'students', 'students:write',
     'parents', 'staff', 'classes', 'subjects',
     'ca-scores', 'exam-records', 'results', 'attendance', 'billing', 'reports',
-    'promotion', 'settings', 'users', 'subscription',
+    'promotion', 'settings', 'users', 'subscription', 'notices',
   ],
   teacher: [
     'dashboard', 'students',
@@ -90,6 +91,7 @@ export function allowedRoutes(role: string | undefined | null): Set<string> {
     settings:    '/settings',
     users:       '/users',
     subscription: '/subscription',
+    notices:     '/notices',
   }
   return new Set(features.map(f => routeMap[f]).filter(Boolean) as string[])
 }

@@ -124,6 +124,8 @@ export interface FeeOutcome {
   schoolId: string
   paymentId: string | null
   receiptNo: string | null
+  /** True only for the call that recorded the payment (so the parent is told once). */
+  fresh: boolean
 }
 
 const methodFor = (channel: string | null) =>
@@ -148,7 +150,7 @@ export async function settleFeeCheckout(tx: Tx, reference: string, txn: Paystack
     const payment = checkout.paymentId
       ? await tx.selectFrom('payments').select(['id', 'receiptNo']).where('id', '=', checkout.paymentId).executeTakeFirst()
       : undefined
-    return { status, schoolId: checkout.schoolId, paymentId: payment?.id ?? null, receiptNo: payment?.receiptNo ?? null }
+    return { status, schoolId: checkout.schoolId, paymentId: payment?.id ?? null, receiptNo: payment?.receiptNo ?? null, fresh: false }
   }
   if (current === 'success' || !txn) return outcome(current)
 
@@ -186,7 +188,7 @@ export async function settleFeeCheckout(tx: Tx, reference: string, txn: Paystack
     schoolId: checkout.schoolId, action: 'payment.online', entity: 'payments', entityId: payment.id,
     data: JSON.stringify({ reference, amountMinor: checkout.amountMinor, chargedMinor: txn.amount, channel: txn.channel }),
   }).execute()
-  return { status: 'success', schoolId: checkout.schoolId, paymentId: payment.id, receiptNo }
+  return { status: 'success', schoolId: checkout.schoolId, paymentId: payment.id, receiptNo, fresh: true }
 }
 
 // ── Reconciliation ─────────────────────────────────────────────────────────

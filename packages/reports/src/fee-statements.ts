@@ -3,7 +3,7 @@
 // background jobs for the whole school.
 import { jsPDF } from 'jspdf'
 import { autoTable } from 'jspdf-autotable'
-import { formatAmount, toTitleCase } from './text'
+import { formatAmount, toTitleCase } from '@sms/reports/text'
 
 export interface FeeStatementData {
   invoiceNo: string

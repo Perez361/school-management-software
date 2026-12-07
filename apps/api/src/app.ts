@@ -8,6 +8,8 @@ import type { Config } from './config.js'
 import { SchoolAccess } from './lib/billing.js'
 import { errorHandler } from './lib/errors.js'
 import { paystackClient, type Paystack } from './lib/paystack.js'
+import { expoPush, type Push } from './lib/push.js'
+import { arkeselSms, logSms, type Sms } from './lib/sms.js'
 import { storageFromConfig, type FileStorage } from './lib/storage.js'
 import { TokenService } from './lib/tokens.js'
 import { contextPlugin } from './plugins/context.js'
@@ -27,14 +29,18 @@ export interface BuildOptions {
   storage?: FileStorage
   /** Called when a report job is queued (the in-process worker starts on it). */
   onReportQueued?: () => void
+  /** Push notifications to the parents' app; by default Expo's push service. Tests pass a fake. */
+  push?: Push
+  /** Text messages; by default Arkesel when SMS_API_KEY is set, else logged (not in production). Tests pass a fake. */
+  sms?: Sms | null
 }
 
-export async function buildApp({ config, db, authRateLimit = 10, logger, paystack, accessCacheMs, storage, onReportQueued }: BuildOptions) {
+export async function buildApp({ config, db, authRateLimit = 10, logger, paystack, accessCacheMs, storage, onReportQueued, push, sms }: BuildOptions) {
   const app = Fastify({
     logger: logger ?? {
       level: config.LOG_LEVEL,
       // Never log credentials or tokens.
-      redact: ['req.headers.authorization', 'req.headers["x-paystack-signature"]', 'req.body.password', 'req.body.refreshToken'],
+      redact: ['req.headers.authorization', 'req.headers["x-paystack-signature"]', 'req.body.password', 'req.body.refreshToken', 'req.body.code'],
       ...(config.NODE_ENV === 'development' ? { transport: { target: 'pino-pretty' } } : {}),
     },
     // Render sits behind a proxy; trust it for the client IP (rate limiting).
@@ -64,10 +70,16 @@ export async function buildApp({ config, db, authRateLimit = 10, logger, paystac
   const payments = paystack !== undefined
     ? paystack
     : config.PAYSTACK_SECRET_KEY ? paystackClient(config.PAYSTACK_SECRET_KEY) : null
+  const texts = sms !== undefined
+    ? sms
+    : config.SMS_API_KEY && config.SMS_SENDER_ID
+      ? arkeselSms({ apiKey: config.SMS_API_KEY, senderId: config.SMS_SENDER_ID, sandbox: config.SMS_SANDBOX === 'true' })
+      : config.NODE_ENV === 'production' ? null : logSms(app.log)
   await app.register(contextPlugin, { db, tokens, schoolAccess })
   await app.register(routes, {
     prefix: '/v1', db, tokens, config, authRateLimit, schoolAccess, paystack: payments,
     storage: storage ?? storageFromConfig(config), onReportQueued: onReportQueued ?? (() => {}),
+    push: push ?? expoPush({ accessToken: config.EXPO_ACCESS_TOKEN }), sms: texts,
   })
 
   app.get('/health', { config: { access: 'public' } }, async () => ({ status: 'ok' }))

@@ -7,7 +7,7 @@ import { useAuth } from '@/lib/auth-context'
 import {
   LayoutDashboard, Users, UserCheck, UserSquare2, BookOpen,
   FileText, BarChart3, Settings, GraduationCap, LogOut,
-  ChevronRight, Menu, X, ClipboardList, ShieldCheck, PenLine, CalendarCheck, Bell, CreditCard,
+  ChevronRight, Menu, X, ClipboardList, ShieldCheck, PenLine, CalendarCheck, Bell, CreditCard, Megaphone,
 } from 'lucide-react'
 import { CediReceipt } from '@/components/CediIcons'
 import { allowedRoutes } from '@sms/shared/permissions'
@@ -42,6 +42,7 @@ const ALL_NAV_GROUPS = [
     items: [
       { label: 'Billing',          href: '/billing',    icon: CediReceipt },
       { label: 'Reports',          href: '/reports',    icon: FileText },
+      { label: 'Notices',          href: '/notices',    icon: Megaphone },
       { label: 'Year-End Promotion', href: '/promotion', icon: GraduationCap },
       { label: 'Users',            href: '/users',      icon: ShieldCheck },
       { label: 'Subscription',     href: '/subscription', icon: CreditCard },

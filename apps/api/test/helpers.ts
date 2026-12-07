@@ -8,6 +8,8 @@ import { purgeSchool } from '@sms/db/admin'
 import { loadEnv } from '@sms/db/env'
 import { buildApp, type App } from '../src/app.js'
 import { loadConfig } from '../src/config.js'
+import type { Push, PushMessage } from '../src/lib/push.js'
+import type { Sms } from '../src/lib/sms.js'
 import { diskStorage, type FileStorage } from '../src/lib/storage.js'
 import type { CheckoutInput, Paystack, PaystackTransaction, SubaccountInput } from '../src/lib/paystack.js'
 
@@ -33,7 +35,7 @@ export interface TestSchool {
   refreshToken: string
 }
 
-export async function setUp(options: { authRateLimit?: number; paystack?: Paystack; accessCacheMs?: number; storage?: FileStorage } = {}): Promise<TestContext> {
+export async function setUp(options: { authRateLimit?: number; paystack?: Paystack; accessCacheMs?: number; storage?: FileStorage; push?: Push; sms?: Sms | null } = {}): Promise<TestContext> {
   const config = loadConfig({
     NODE_ENV: 'test',
     DATABASE_URL: databaseUrl,
@@ -49,6 +51,9 @@ export async function setUp(options: { authRateLimit?: number; paystack?: Paysta
     accessCacheMs: options.accessCacheMs,
     // Each run keeps its generated files in a throwaway folder.
     storage: options.storage ?? diskStorage(path.join(tmpdir(), `sms-test-files-${randomBytes(4).toString('hex')}`)),
+    // Never the real Expo push service or Arkesel from tests.
+    push: options.push ?? fakePush().push,
+    sms: options.sms !== undefined ? options.sms : fakeSms().sms,
   })
   const schools: TestSchool[] = []
   return {
@@ -173,4 +178,29 @@ export function fakePaystack() {
       return txn
     },
   }
+}
+
+/** Records push notifications instead of sending them. */
+export function fakePush() {
+  const sent: { tokens: string[]; message: PushMessage }[] = []
+  const push: Push = {
+    async send(tokens, message) {
+      sent.push({ tokens, message })
+      return { sent: tokens.length, invalid: [] }
+    },
+  }
+  return { push, sent }
+}
+
+/** Records text messages instead of sending them. */
+export function fakeSms() {
+  const sent: { recipients: string[]; message: string }[] = []
+  const sms: Sms = {
+    kind: 'arkesel',
+    async send(recipients, message) {
+      sent.push({ recipients, message })
+      return { sent: recipients.length, failed: 0 }
+    },
+  }
+  return { sms, sent }
 }

@@ -54,7 +54,7 @@ online-first with offline support, bulk reports in the background.
 | 5 | Subscriptions and seats ✅ built | Business + technical | 1–2 wk | D10 prices still open |
 | 6 | School fee collection ✅ built (test-mode payment pending a Paystack test key) | Business + technical | 2–3 wk | ✅ D12, D13, D14 decided |
 | 7 | Bulk reports ✅ built (R2 keys still to add) | Technical | 1–2 wk | ✅ D15 decided |
-| 8 | Parents mobile app | Product | 3–4 wk | D16, D17 |
+| 8 | Parents mobile app ✅ built (needs Arkesel key, Expo account) | Product | 3–4 wk | ✅ D16, D17 decided |
 | 9 | Release and first school live | Launch | 2 wk | D18, D19, D20 |
 | 10 | Owner console | Business tooling | 1–2 wk | D21 |
 
@@ -480,13 +480,19 @@ from the school, and fee payments, from their phones.
 
 **Done when:** pilot parents can sign in, see results, pay fees, and receive notifications.
 
+**Status (2026-12-07):** built. API: parent sign-in by SMS code, parent views (children across
+schools, attendance, published results and report cards, fees and paying), notices with push and
+emergency SMS, push for payments and published results. Desktop: Notices page. App: `apps/mobile`
+(see docs/mobile.md). Still needed from you: an Arkesel key and sender ID, an Expo account (EAS) for
+push-capable builds, store developer accounts, and the product name (D5).
+
 **Your decisions**
-- ⛔ **D16. SMS provider** for sign-in codes and reminders.
-  Needs reliable delivery in Ghana and a sender ID approved for your brand.
-  You choose based on price and delivery; the plan only needs an API.
-- **D17. Platforms and app store accounts.**
-  Android only first, or Android + iOS? *Recommendation:* Android first (most parents);
-  iOS when demand appears. Google Play developer account needed; Apple developer account for iOS.
+- ✅ **D16. SMS provider: Arkesel** (decided 2026-12-07), for sign-in codes and emergency notices.
+  Needs an Arkesel API key and an approved sender ID (up to 11 characters).
+- ✅ **D17. Platforms: Android and iPhone together** (decided 2026-12-07), one Expo codebase.
+  Publishing needs a Google Play developer account and an Apple developer account.
+- ✅ **Notices:** only administrators send them; every notice reaches the app, and emergencies
+  also go out by SMS.
 
 ---
 
@@ -550,8 +556,8 @@ from the school, and fee payments, from their phones.
 | D13 | Your commission on fees | Phase 6 | ✅ Decided: 1.5% of online fee payments |
 | D14 | Who pays Paystack's fee | Phase 6 | ✅ Decided: the parent, on top |
 | D15 | File storage | Phase 7 | ✅ Decided: Cloudflare R2 |
-| D16 | SMS provider | Phase 8 | You choose |
-| D17 | Mobile platforms | Phase 8 | Android first |
+| D16 | SMS provider | Phase 8 | ✅ Decided: Arkesel |
+| D17 | Mobile platforms | Phase 8 | ✅ Decided: Android and iPhone together |
 | D18 | Data protection registration | Phase 9 | Get legal advice |
 | D19 | Code-signing certificate | Phase 9 | Buy before launch |
 | D20 | Pilot school and terms | Phase 9 | You decide |

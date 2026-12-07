@@ -202,6 +202,34 @@ export interface InvoiceLines {
   version: Generated<number>;
 }
 
+export interface Notices {
+  body: string;
+  changeSeq: Generated<number>;
+  classId: string | null;
+  createdAt: Generated<Timestamp>;
+  deletedAt: Timestamp | null;
+  id: Generated<string>;
+  kind: string;
+  pushSent: Generated<number>;
+  schoolId: string;
+  sentBy: string | null;
+  smsFailed: Generated<number>;
+  smsSent: Generated<number>;
+  title: string;
+  updatedAt: Generated<Timestamp>;
+  version: Generated<number>;
+}
+
+export interface ParentLoginCodes {
+  attempts: Generated<number>;
+  codeHash: string;
+  consumedAt: Timestamp | null;
+  createdAt: Generated<Timestamp>;
+  expiresAt: Timestamp;
+  id: Generated<string>;
+  phone: string;
+}
+
 export interface Parents {
   address: string | null;
   changeSeq: Generated<number>;
@@ -279,6 +307,15 @@ export interface Plans {
   seatLimit: number;
   studentLimit: number | null;
   updatedAt: Generated<Timestamp>;
+}
+
+export interface PushTokens {
+  createdAt: Generated<Timestamp>;
+  id: Generated<string>;
+  lastUsedAt: Generated<Timestamp>;
+  platform: string;
+  token: string;
+  userId: string;
 }
 
 export interface RefreshTokens {
@@ -561,11 +598,14 @@ export interface DB {
   feeReconciliations: FeeReconciliations;
   invoiceBalances: InvoiceBalances;
   invoiceLines: InvoiceLines;
+  notices: Notices;
+  parentLoginCodes: ParentLoginCodes;
   parents: Parents;
   paymentRefunds: PaymentRefunds;
   payments: Payments;
   paystackEvents: PaystackEvents;
   plans: Plans;
+  pushTokens: PushTokens;
   refreshTokens: RefreshTokens;
   reportJobs: ReportJobs;
   results: Results;

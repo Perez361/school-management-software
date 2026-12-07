@@ -14,12 +14,15 @@ import { billingSummary, settlePayment, type SchoolAccess } from '../lib/billing
 import { AppError, badRequest, notFound, unauthorized } from '../lib/errors.js'
 import { FEE_PURPOSE, paymentIdFromRefundReference, settleFeeCheckout } from '../lib/fee-payments.js'
 import { toTransaction, validPaystackSignature, type Paystack } from '../lib/paystack.js'
+import { notifyPaymentReceived, type Push } from '../lib/push.js'
 
 export interface BillingRouteOptions {
   db: Database
   schoolAccess: SchoolAccess
   /** null when PAYSTACK_SECRET_KEY is not set: payment is unavailable. */
   paystack: Paystack | null
+  /** Tells parents when the webhook confirms a school-fee payment. */
+  push: Push
   webhookSecret: string | null
   /** e.g. https://sms-api-bidh.onrender.com; null: use the address the request came to. */
   publicUrl: string | null
@@ -31,7 +34,7 @@ const admins = { access: 'subscription' as const, lapsed: 'allow' as const }
 
 const reference = z.string().trim().min(5).max(100)
 
-export const billingRoutes: FastifyPluginAsyncZod<BillingRouteOptions> = async (app, { db, schoolAccess, paystack, webhookSecret, publicUrl }) => {
+export const billingRoutes: FastifyPluginAsyncZod<BillingRouteOptions> = async (app, { db, schoolAccess, paystack, push, webhookSecret, publicUrl }) => {
   async function summary(schoolId: string) {
     const access = await schoolAccess.get(schoolId)
     return db.withSchool(schoolId, (tx) => billingSummary(tx, schoolId, access, paystack !== null))
@@ -177,6 +180,7 @@ export const billingRoutes: FastifyPluginAsyncZod<BillingRouteOptions> = async (
         throw badRequest('Invalid JSON')
       }
       const ref = typeof event.data?.reference === 'string' ? event.data.reference : null
+      let paidFee: string | null = null
       const outcome = await db.withBypass(async (tx) => {
         // Paystack resends until it gets a 200: process each body once.
         const fresh = await tx.insertInto('paystackEvents')
@@ -192,12 +196,14 @@ export const billingRoutes: FastifyPluginAsyncZod<BillingRouteOptions> = async (
         const txn = toTransaction(event.data!)
         // School fees (Phase 6) and subscriptions share the one webhook.
         if (txn.metadata?.purpose === FEE_PURPOSE) {
-          await settleFeeCheckout(tx, ref, txn)
+          const fee = await settleFeeCheckout(tx, ref, txn)
+          if (fee?.fresh && fee.paymentId) paidFee = fee.paymentId
           return null
         }
         return settlePayment(tx, ref, txn)
       })
       if (outcome?.status === 'success') schoolAccess.forget(outcome.schoolId)
+      if (paidFee) void notifyPaymentReceived(db, push, paidFee)
       return reply.status(200).send({ received: true })
     })
   })

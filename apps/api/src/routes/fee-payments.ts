@@ -12,11 +12,13 @@ import { activePayoutAccount, feeCheckoutInput, reconcileFees, refundReference, 
 import { AppError, badRequest, conflict, notFound } from '../lib/errors.js'
 import { idParams } from '../lib/queries.js'
 import type { Paystack, PaystackBank } from '../lib/paystack.js'
+import { notifyPaymentReceived, type Push } from '../lib/push.js'
 
 export interface FeePaymentRouteOptions {
   db: Database
   /** null when PAYSTACK_SECRET_KEY is not set: online payment is unavailable. */
   paystack: Paystack | null
+  push: Push
   publicUrl: string | null
 }
 
@@ -28,7 +30,11 @@ const BANKS_CACHE_MS = 6 * 60 * 60_000
 /** Shows only the last 4 digits of an account number. */
 const masked = (n: string) => (n.length <= 4 ? n : `${'•'.repeat(Math.min(6, n.length - 4))}${n.slice(-4)}`)
 
-export const feePaymentRoutes: FastifyPluginAsyncZod<FeePaymentRouteOptions> = async (app, { db, paystack, publicUrl }) => {
+export const feePaymentRoutes: FastifyPluginAsyncZod<FeePaymentRouteOptions> = async (app, { db, paystack, push, publicUrl }) => {
+  /** Tells the parent, once, when this call is the one that recorded the payment. */
+  const told = (outcome: { fresh: boolean; paymentId: string | null } | null) => {
+    if (outcome?.fresh && outcome.paymentId) void notifyPaymentReceived(db, push, outcome.paymentId)
+  }
   const unavailable = () => new AppError('unavailable', 'Online payment is not set up on this server yet. Contact support.')
   const needPaystack = () => { if (!paystack) throw unavailable(); return paystack }
   const baseUrl = (request: { protocol: string; host: string }) => (publicUrl ?? `${request.protocol}://${request.host}`).replace(/\/+$/, '')
@@ -163,6 +169,7 @@ export const feePaymentRoutes: FastifyPluginAsyncZod<FeePaymentRouteOptions> = a
         throw new AppError('unavailable', 'Could not reach Paystack to check the payment. Try again shortly.')
       })
       const outcome = await request.withSchool((tx) => settleFeeCheckout(tx, ref, txn))
+      told(outcome)
       return { status: outcome?.status ?? known.status, receiptNo: outcome?.receiptNo ?? null }
     }
     const outcome = await request.withSchool((tx) => settleFeeCheckout(tx, ref, null))
@@ -172,7 +179,7 @@ export const feePaymentRoutes: FastifyPluginAsyncZod<FeePaymentRouteOptions> = a
   // Paystack sends the payer's browser here after paying.
   app.get('/fees/return', {
     config: { access: 'public', rateLimit: { max: 30, timeWindow: '1 minute' } },
-    schema: { querystring: z.object({ reference: reference.optional(), trxref: reference.optional() }) },
+    schema: { querystring: z.object({ reference: reference.optional(), trxref: reference.optional(), to: z.enum(['app']).optional() }) },
   }, async (request, reply) => {
     const ref = request.query.reference ?? request.query.trxref
     let status = 'unknown'
@@ -183,6 +190,7 @@ export const feePaymentRoutes: FastifyPluginAsyncZod<FeePaymentRouteOptions> = a
         if (known) {
           const txn = known.status === 'success' ? null : await paystack.verify(ref)
           const outcome = await db.withBypass((tx) => settleFeeCheckout(tx, ref, txn))
+          told(outcome)
           status = outcome?.status ?? known.status
           receiptNo = outcome?.receiptNo ?? null
         }
@@ -190,7 +198,9 @@ export const feePaymentRoutes: FastifyPluginAsyncZod<FeePaymentRouteOptions> = a
         request.log.warn({ err }, 'fee payment return: could not confirm the payment')
       }
     }
-    return reply.type('text/html; charset=utf-8').send(returnPage(status, receiptNo))
+    // Paid from the parents' app: hand back to the app, which closes its browser and checks.
+    const backToApp = request.query.to === 'app' && ref && /^[A-Za-z0-9-]+$/.test(ref) ? `${PARENT_APP_SCHEME}://payment?reference=${ref}` : null
+    return reply.type('text/html; charset=utf-8').send(returnPage(status, receiptNo, backToApp))
   })
 
   // ── Refunds (administrators; online payments only) ───────────────────────
@@ -247,16 +257,22 @@ export const feePaymentRoutes: FastifyPluginAsyncZod<FeePaymentRouteOptions> = a
   })
 }
 
-function returnPage(status: string, receiptNo: string | null): string {
+/** The parents' app's link scheme (apps/mobile/app.json "scheme"). */
+export const PARENT_APP_SCHEME = 'schoolparents'
+
+function returnPage(status: string, receiptNo: string | null, backToApp: string | null = null): string {
+  const redirect = backToApp
+    ? `<meta http-equiv="refresh" content="1;url=${backToApp}"><script>setTimeout(function(){location.href=${JSON.stringify(backToApp)}},800)</script>`
+    : ''
   const [title, text] = status === 'success'
     ? ['Payment received', `Thank you. The school has recorded the payment${receiptNo ? ` (receipt ${receiptNo})` : ''}. You can close this window.`]
     : status === 'failed' || status === 'abandoned'
       ? ['The payment did not go through', 'Nothing was charged. You can try again.']
       : ['Confirming your payment', 'Paystack is confirming the payment. The school sees it as soon as it is confirmed, usually within a minute.']
   return `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title>${redirect}
 <style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#faf7f0;font-family:system-ui,sans-serif;color:#1e2a4a}
 main{max-width:420px;padding:32px;background:#fff;border:1px solid #e8e1d0;border-radius:14px;text-align:center}
 h1{font-family:Georgia,serif;font-size:22px;margin:0 0 12px}p{font-size:15px;line-height:1.5;color:#4a5068;margin:0}</style></head>
-<body><main><h1>${title}</h1><p>${text}</p></main></body></html>`
+<body><main><h1>${title}</h1><p>${text}</p>${backToApp ? `<p style="margin-top:14px"><a href="${backToApp}">Back to the app</a></p>` : ''}</main></body></html>`
 }

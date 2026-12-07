@@ -360,6 +360,21 @@ export interface ReportJob {
   finishedAt: string | null
 }
 
+/** A notice from the school to parents (shown in the parents' app; emergencies also texted). */
+export interface Notice {
+  id: string
+  kind: 'general' | 'pta' | 'event' | 'emergency'
+  title: string
+  body: string
+  classId: string | null
+  className?: string | null
+  sentByName?: string | null
+  pushSent: number
+  smsSent: number
+  smsFailed: number
+  createdAt: string
+}
+
 /** Whether a term's results are published to parents, and the report cards made for it. */
 export interface ResultsPublication {
   termId: string
@@ -716,6 +731,11 @@ export const api = {
     a.remove()
     setTimeout(() => URL.revokeObjectURL(url), 60_000)
   },
+  // Notices to parents (online only)
+  getNotices: () => get<Notice[]>('/notices'),
+  sendNotice: (input: { kind: Notice['kind']; title: string; body: string; classId?: string | null }) =>
+    post<Notice & { parentsReached: number; smsAvailable: boolean }>('/notices', input),
+
   getResultsPublication: (termId: string) => get<ResultsPublication>(`/terms/${termId}/publication`),
   publishResults: (termId: string) => post<ReportJob>(`/terms/${termId}/publish-results`),
   unpublishResults: (termId: string) => post<{ termId: string; publishedAt: null }>(`/terms/${termId}/unpublish-results`),

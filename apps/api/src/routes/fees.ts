@@ -1,12 +1,13 @@
 // Fees: fee items → invoices (what a student owes for a term) → payments.
 // All amounts are whole pesewas (GHS 1,500.00 = 150000). Balances are always
 // calculated from invoice lines and successful payments, never stored.
-import type { Tx } from '@sms/db'
+import type { Database, Tx } from '@sms/db'
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod'
 import { sql } from 'kysely'
 import { z } from 'zod'
 import { writeAudit, type Actor } from '../lib/actor.js'
 import { badRequest, conflict, notFound } from '../lib/errors.js'
+import { notifyPaymentReceived, type Push } from '../lib/push.js'
 import { idParams, isoDate, mustExist, optionalText, resolveTermId, softDelete } from '../lib/queries.js'
 import { nextNumber, pad } from '../lib/school-setup.js'
 
@@ -92,7 +93,7 @@ export async function recordPayment(
   return row
 }
 
-export const feeRoutes: FastifyPluginAsyncZod = async (app) => {
+export const feeRoutes: FastifyPluginAsyncZod<{ db: Database; push: Push }> = async (app, { db, push }) => {
   const billing = { access: 'billing' as const }
 
   // ── Fee items ────────────────────────────────────────────────────────────
@@ -296,6 +297,7 @@ export const feeRoutes: FastifyPluginAsyncZod = async (app) => {
     schema: { body: paymentInput },
   }, async (request, reply) => {
     const created = await request.withSchool((tx) => recordPayment(tx, request.staff(), request.body))
+    void notifyPaymentReceived(db, push, created.id)
     return reply.status(201).send(created)
   })
 

@@ -235,6 +235,39 @@ otherwise from the payment.
 | GET | `/notifications` | dashboard | worked out from the school's data: recent absences, unpaid fees, low averages, teachers without a class, empty classes, students without a parent |
 | GET | `/health` (no `/v1`) | public | `{ "status": "ok" }` |
 
+## Notices to parents
+
+| Method | Path | Access | Notes |
+|---|---|---|---|
+| GET | `/notices` | notices | the school's last 50 notices with `pushSent`, `smsSent`, `smsFailed` |
+| POST | `/notices` | notices | `{ kind: "general" \| "pta" \| "event" \| "emergency", title, body, classId? }` (no `classId`: every parent in the school). Sends a push notification to parents' phones; emergencies also by SMS (Arkesel) to each parent number once. → `201` with the counts, `parentsReached` and `smsAvailable`. |
+
+## Parents' app
+
+Parents sign in with their phone number and a 6-digit code sent by SMS. Their account belongs to no
+school: it is linked to every school's parent record with that number (compared as `233XXXXXXXXX`),
+so one app shows all their children. Parent tokens work only on these routes (`access: parent`);
+staff tokens are refused here.
+
+| Method | Path | Access | Notes |
+|---|---|---|---|
+| POST | `/parent/auth/request-code` | public, rate-limited | `{ phone }` → always the same answer, whether or not the number is known; texts a code (10 minutes, 5 tries) only to known numbers. At most 5 codes per number per hour. `503` when SMS is not set up. |
+| POST | `/parent/auth/verify` | public, rate-limited | `{ phone, code }` → `{ accessToken, accessTokenExpiresIn, refreshToken, parent }` |
+| POST | `/parent/auth/refresh` | public, rate-limited | `{ refreshToken }` → a new pair (parent tokens only). Sign out with `POST /auth/logout`. |
+| GET | `/parent/me` | parent | `{ parent, children: [{ id, name, studentNo, className, schoolId, schoolName, … }] }` (active children in open schools; new children are linked by phone automatically) |
+| GET | `/parent/children/:id` | parent | `{ currentTerm, attendance, owedMinor, latestResults }` |
+| GET | `/parent/children/:id/attendance?termId` | parent | `{ term, counts, days: [{ date, status }] }` |
+| GET | `/parent/children/:id/results` | parent | published terms only: `[{ termId, termName, academicYear, average, position, classSize, results, hasReportCard }]` |
+| GET | `/parent/children/:id/report-cards/:termId` | parent | the published report card PDF |
+| GET | `/parent/children/:id/fees` | parent | `{ onlinePayments, pricing, invoices: [{ …, lines, payments }] }` |
+| POST | `/parent/invoices/:id/checkout` | parent | `{ amountMinor?, email? }` → `{ reference, authorizationUrl, amountMinor, feeMinor, chargedMinor }` (same flow as the school's online payments) |
+| POST | `/parent/checkouts/:reference/check` | parent | `{ status, receiptNo }` |
+| GET | `/parent/notices` | parent | notices to the whole school of any child, or to a child's class (last 50) |
+| PUT / DELETE | `/parent/push-token` | parent | `{ token, platform: "android" \| "ios" }`: the Expo push token of this phone |
+
+Push notifications go to parents when: a notice is sent, a payment (cash or online) is recorded for
+their child, and a term's results are published.
+
 ## Reports built in the background
 
 Report cards and fee statements for a class or the whole school are built by a worker (inside the

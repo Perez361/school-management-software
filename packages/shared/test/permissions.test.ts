@@ -9,7 +9,7 @@ describe('can()', () => {
         'dashboard', 'students', 'students:write',
         'parents', 'staff', 'classes', 'subjects',
         'ca-scores', 'exam-records', 'results', 'attendance',
-        'billing', 'reports', 'promotion', 'settings', 'users', 'subscription',
+        'billing', 'reports', 'promotion', 'settings', 'users', 'subscription', 'notices',
       ]
       allFeatures.forEach(f => {
         expect(can('admin', f), `admin should have ${f}`).toBe(true)
@@ -38,6 +38,7 @@ describe('can()', () => {
       expect(can('teacher', 'settings')).toBe(false)
       expect(can('teacher', 'users')).toBe(false)
       expect(can('teacher', 'subscription')).toBe(false)
+      expect(can('teacher', 'notices')).toBe(false)
     })
 
     it('cannot access billing (accountant-only)', () => {
@@ -65,6 +66,7 @@ describe('can()', () => {
       expect(can('accountant', 'settings')).toBe(false)
       expect(can('accountant', 'users')).toBe(false)
       expect(can('accountant', 'subscription')).toBe(false)
+      expect(can('accountant', 'notices')).toBe(false)
     })
   })
 
@@ -108,6 +110,7 @@ describe('allowedRoutes()', () => {
     expect(routes.has('/settings')).toBe(true)
     expect(routes.has('/users')).toBe(true)
     expect(routes.has('/subscription')).toBe(true)
+    expect(routes.has('/notices')).toBe(true)
   })
 
   it('returns only academic routes for teacher', () => {
