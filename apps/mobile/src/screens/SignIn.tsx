@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react'
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import { api } from '../api'
+import { API_URL } from '../config'
 import { colors, serif } from '../theme'
 import { Button, Problem, styles as ui } from '../ui'
 
@@ -63,6 +64,7 @@ export default function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
             <Text style={ui.muted}>Use the number the school has on record for you. We’ll text you a code.</Text>
             {error ? <Problem text={error} /> : null}
             <Button title={busy ? 'Sending…' : 'Send code'} onPress={sendCode} disabled={busy} />
+            {__DEV__ && <Text style={[ui.muted, { textAlign: 'center' }]}>Development · API {API_URL}</Text>}
           </View>
         ) : (
           <View style={local.form}>

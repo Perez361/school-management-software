@@ -7,20 +7,27 @@ report cards, fees (and pay them through Paystack), and notices from the school.
 ## Try it on your phone (Expo Go)
 
 1. Install **Expo Go** from the Play Store or App Store.
-2. On the computer:
+2. On the computer, start the API and then the app (two terminals):
+   ```powershell
+   pnpm --filter @sms/api dev
+   ```
    ```powershell
    pnpm --filter @sms/mobile start
    ```
 3. Scan the QR code with Expo Go (Android) or the Camera app (iPhone). The phone and computer must
    be on the same Wi-Fi.
 
-By default the app talks to the live API (`https://sms-api-bidh.onrender.com`). To use your local
-API instead, start it (`pnpm --filter @sms/api dev`) and set its address for the app, using the
-computer's Wi-Fi address (not `localhost`), e.g.:
+While developing, the app finds this computer's API by itself (the same address the phone uses
+to load the app, port 4000); the sign-in screen shows which API it uses. If the phone can't reach
+it, allow **Node.js** on private networks when Windows Firewall asks.
+
+To try the app against the live API on Render instead:
 
 ```powershell
-$env:EXPO_PUBLIC_API_URL="http://192.168.0.4:4000"; pnpm --filter @sms/mobile start
+pnpm --filter @sms/mobile start:live
 ```
+
+Store and preview builds always use the live API.
 
 Signing in needs a phone number that a school has on a parent record. Without an Arkesel key,
 the API writes the code to its log instead of texting it (never in production).
