@@ -1,4 +1,4 @@
-// Fees: fee items → invoices (what a student owes for a term) → payments.
+// Fees: fee items -> invoices (what a student owes for a term) -> payments.
 // All amounts are whole pesewas (GHS 1,500.00 = 150000). Balances are always
 // calculated from invoice lines and successful payments, never stored.
 import type { Database, Tx } from '@sms/db'

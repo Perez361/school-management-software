@@ -1,6 +1,6 @@
 'use client'
 import { useState, useEffect } from 'react'
-import { GraduationCap, ArrowRight, RotateCcw, CheckCircle, AlertCircle, Users, ChevronDown } from 'lucide-react'
+import { GraduationCap, ArrowRight, ArrowUp, RotateCcw, CheckCircle, AlertCircle, AlertTriangle, Users, ChevronDown } from 'lucide-react'
 import { api, Student, Class, Result } from '@/lib/api'
 import { GHANA_CLASSES } from '@/lib/school-data'
 import RoleGuard from '@/components/RoleGuard'
@@ -235,15 +235,15 @@ export default function PromotionPage() {
                           <div style={{ display: 'flex', gap: 6 }}>
                             <button
                               onClick={() => setDecisions(prev => ({ ...prev, [s.id]: 'promote' }))}
-                              style={{ flex: 1, padding: '5px 0', borderRadius: 7, border: `1.5px solid ${d === 'promote' ? actionColor : 'var(--border)'}`, background: d === 'promote' ? actionBg : 'transparent', color: d === 'promote' ? actionColor : 'var(--text-muted)', fontFamily: 'system-ui', fontSize: 11, fontWeight: 700, cursor: 'pointer', transition: 'all 0.12s' }}
+                              style={{ flex: 1, padding: '5px 0', borderRadius: 7, border: `1.5px solid ${d === 'promote' ? actionColor : 'var(--border)'}`, background: d === 'promote' ? actionBg : 'transparent', color: d === 'promote' ? actionColor : 'var(--text-muted)', fontFamily: 'system-ui', fontSize: 11, fontWeight: 700, cursor: 'pointer', transition: 'all 0.12s', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 4 }}
                             >
-                              {isJHS3 ? '🎓 Graduate' : '↑ Promote'}
+                              {isJHS3 ? <><GraduationCap size={12} /> Graduate</> : <><ArrowUp size={12} /> Promote</>}
                             </button>
                             <button
                               onClick={() => setDecisions(prev => ({ ...prev, [s.id]: 'repeat' }))}
-                              style={{ flex: 1, padding: '5px 0', borderRadius: 7, border: `1.5px solid ${d === 'repeat' ? '#b45309' : 'var(--border)'}`, background: d === 'repeat' ? 'rgba(180,83,9,0.07)' : 'transparent', color: d === 'repeat' ? '#b45309' : 'var(--text-muted)', fontFamily: 'system-ui', fontSize: 11, fontWeight: 700, cursor: 'pointer', transition: 'all 0.12s' }}
+                              style={{ flex: 1, padding: '5px 0', borderRadius: 7, border: `1.5px solid ${d === 'repeat' ? '#b45309' : 'var(--border)'}`, background: d === 'repeat' ? 'rgba(180,83,9,0.07)' : 'transparent', color: d === 'repeat' ? '#b45309' : 'var(--text-muted)', fontFamily: 'system-ui', fontSize: 11, fontWeight: 700, cursor: 'pointer', transition: 'all 0.12s', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 4 }}
                             >
-                              ↺ Repeat
+                              <RotateCcw size={12} /> Repeat
                             </button>
                           </div>
                         </div>
@@ -273,13 +273,13 @@ export default function PromotionPage() {
                   </div>
                 ) : (
                   <div>
-                    <div style={{ fontFamily: 'system-ui', fontSize: 13, fontWeight: 700, color: '#b91c1c', marginBottom: 12 }}>
-                      ⚠ This action cannot be undone. Confirm to proceed:
+                    <div style={{ fontFamily: 'system-ui', fontSize: 13, fontWeight: 700, color: '#b91c1c', marginBottom: 12, display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <AlertTriangle size={16} /> This can’t be undone. Check before you confirm:
                     </div>
-                    <div style={{ fontFamily: 'system-ui', fontSize: 13, color: 'var(--text-secondary)', marginBottom: 16, lineHeight: 1.6 }}>
-                      • <strong>{promoteCount}</strong> student(s) will {isJHS3 ? 'be graduated (status → graduated)' : `move to ${nextClass}`}<br />
-                      • <strong>{repeatCount}</strong> student(s) will stay in <strong>{selectedClass?.name}</strong> and repeat
-                    </div>
+                    <ul style={{ fontFamily: 'system-ui', fontSize: 13, color: 'var(--text-secondary)', margin: '0 0 16px', paddingLeft: 20, lineHeight: 1.6 }}>
+                      <li><strong>{promoteCount}</strong> student(s) will {isJHS3 ? 'graduate and leave the active roll' : `move to ${nextClass}`}</li>
+                      <li><strong>{repeatCount}</strong> student(s) will stay in <strong>{selectedClass?.name}</strong> and repeat</li>
+                    </ul>
                     {error && <div style={{ marginBottom: 12, fontFamily: 'system-ui', fontSize: 13, color: '#b91c1c', fontWeight: 600 }}>{error}</div>}
                     <div style={{ display: 'flex', gap: 10 }}>
                       <button onClick={applyPromotion} disabled={saving} style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '10px 22px', background: saving ? 'var(--surface-2)' : '#15803d', color: saving ? 'var(--text-muted)' : '#fff', border: saving ? '1px solid var(--border)' : 'none', borderRadius: 9, fontFamily: 'system-ui', fontSize: 13, fontWeight: 700, cursor: saving ? 'not-allowed' : 'pointer' }}>

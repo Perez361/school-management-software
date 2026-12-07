@@ -4,7 +4,7 @@ import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'r
 import { api, isOffline, type Me, type Notice } from '../api'
 import { day } from '../format'
 import { colors, serif } from '../theme'
-import { Card, Loading, Problem, SavedNotice, SectionTitle, styles as ui } from '../ui'
+import { Card, Chevron, Loading, Problem, SavedNotice, SectionTitle, styles as ui } from '../ui'
 import { NoticeItem } from './Notices'
 
 export default function Home({ onOpenChild, onOpenNotices, onSignOut }: {
@@ -58,7 +58,7 @@ export default function Home({ onOpenChild, onOpenNotices, onSignOut }: {
                 <Text style={local.childName}>{c.name}</Text>
                 <Text style={ui.muted}>{c.className} · {c.schoolName}</Text>
               </View>
-              <Text style={local.chevron}>›</Text>
+              <Chevron />
             </Card>
           )}
         </Pressable>
@@ -84,7 +84,6 @@ const local = StyleSheet.create({
   avatar: { width: 46, height: 46, borderRadius: 23, backgroundColor: colors.goldPale, borderWidth: 1, borderColor: colors.gold, alignItems: 'center', justifyContent: 'center' },
   avatarText: { fontFamily: serif, fontSize: 20, fontWeight: '700', color: colors.crimson },
   childName: { fontSize: 17, fontWeight: '700', color: colors.text },
-  chevron: { fontSize: 28, color: colors.textMuted },
   noticesHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', marginTop: 12 },
   link: { color: colors.crimsonMid, fontWeight: '700' },
 })

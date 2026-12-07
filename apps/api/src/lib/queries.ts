@@ -12,7 +12,7 @@ export async function resolveTermId(tx: Tx, termId?: string | null): Promise<str
   }
   const current = await tx.selectFrom('terms').select('id')
     .where('isCurrent', '=', true).where('deletedAt', 'is', null).executeTakeFirst()
-  if (!current) throw badRequest('No current term is set. Choose one under Settings → Academic calendar.')
+  if (!current) throw badRequest('No current term is set. Choose one in Settings, under Academic Calendar.')
   return current.id
 }
 

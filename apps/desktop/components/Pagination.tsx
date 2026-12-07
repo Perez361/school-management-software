@@ -1,4 +1,5 @@
 'use client'
+import { ChevronLeft, ChevronRight } from 'lucide-react'
 
 interface PaginationProps {
   page: number
@@ -23,11 +24,13 @@ export default function Pagination({ page, totalPages, totalItems, pageSize, onP
   if (page + 2 < totalPages - 1) pages.push('...')
   if (totalPages > 1) add(totalPages)
 
-  const btn = (active: boolean, disabled: boolean, onClick: () => void, children: React.ReactNode, key?: string | number) => (
+  const btn = (active: boolean, disabled: boolean, onClick: () => void, children: React.ReactNode, key?: string | number, label?: string) => (
     <button
       key={key}
       onClick={onClick}
       disabled={disabled}
+      aria-label={label}
+      title={label}
       style={{
         minWidth: 34, height: 34, padding: '0 10px',
         borderRadius: 8, border: active ? 'none' : '1px solid var(--border)',
@@ -53,13 +56,13 @@ export default function Pagination({ page, totalPages, totalItems, pageSize, onP
         Showing <strong style={{ color: 'var(--text-primary)' }}>{from}–{to}</strong> of <strong style={{ color: 'var(--text-primary)' }}>{totalItems}</strong>
       </span>
       <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
-        {btn(false, page === 1, () => onPage(page - 1), '←')}
+        {btn(false, page === 1, () => onPage(page - 1), <ChevronLeft size={16} />, 'prev', 'Previous page')}
         {pages.map((p, i) =>
           p === '...'
             ? <span key={`ellipsis-${i}`} style={{ padding: '0 4px', color: 'var(--text-muted)', fontSize: 13 }}>…</span>
             : btn(p === page, false, () => onPage(p as number), p, p)
         )}
-        {btn(false, page === totalPages, () => onPage(page + 1), '→')}
+        {btn(false, page === totalPages, () => onPage(page + 1), <ChevronRight size={16} />, 'next', 'Next page')}
       </div>
     </div>
   )

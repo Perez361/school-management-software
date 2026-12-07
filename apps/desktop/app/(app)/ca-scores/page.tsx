@@ -170,12 +170,12 @@ export default function CAScoresPage() {
           </div>
           <h1 style={{ fontFamily: 'Georgia, serif', fontSize: 'clamp(20px,4vw,26px)', fontWeight: 700, color: 'var(--navy)', letterSpacing: '-0.02em' }}>Cumulative Assessments</h1>
           <p style={{ fontFamily: 'system-ui', fontSize: 12, color: 'var(--text-secondary)', marginTop: 3 }}>
-            CA = (Σ&nbsp;scores ÷ Σ&nbsp;max) × 50 &mdash; always scales to max&nbsp;50
+            The CA is the student’s total score divided by the total possible score, scaled to 50
           </p>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, background: 'rgba(201,168,76,0.08)', border: '1px solid rgba(201,168,76,0.2)', borderRadius: 9, padding: '8px 14px', flexShrink: 0 }}>
           <ClipboardList size={14} color="var(--gold)" />
-          <span style={{ fontFamily: 'system-ui', fontSize: 12, color: 'var(--navy)', fontWeight: 600 }}>CA → max 50</span>
+          <span style={{ fontFamily: 'system-ui', fontSize: 12, color: 'var(--navy)', fontWeight: 600 }}>CA out of 50</span>
         </div>
       </div>
 
@@ -244,7 +244,7 @@ export default function CAScoresPage() {
               </div>
               <p style={{ fontFamily: 'system-ui', fontSize: 11, color: 'var(--text-muted)', marginTop: 10 }}>
                 Each student&apos;s score will be added as a new entry. Their CA is always{' '}
-                <strong>(sum of all scores ÷ sum of all max scores) × 50</strong>.
+                <strong>all their scores added up, divided by all the possible marks, times 50</strong>.
               </p>
             </div>
 
@@ -411,8 +411,8 @@ export default function CAScoresPage() {
                             ))}
                             {/* Running CA breakdown */}
                             <div style={{ marginTop: 8, paddingTop: 8, borderTop: '1px solid var(--border-soft)', fontFamily: 'system-ui', fontSize: 11, color: 'var(--text-secondary)' }}>
-                              Total: {studentEntries.reduce((s, e) => s + e.score, 0).toFixed(1)} / {studentEntries.reduce((s, e) => s + e.maxScore, 0).toFixed(1)} →{' '}
-                              CA = <strong style={{ color: caColor(ca) }}>{ca ?? '—'} / 50</strong>
+                              Scored {studentEntries.reduce((s, e) => s + e.score, 0).toFixed(1)} out of {studentEntries.reduce((s, e) => s + e.maxScore, 0).toFixed(1)}, so the CA is{' '}
+                              <strong style={{ color: caColor(ca) }}>{ca ?? '—'} out of 50</strong>
                             </div>
                           </div>
                         )}

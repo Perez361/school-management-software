@@ -321,7 +321,7 @@ async function seedSchool(tx: Tx, def: (typeof DEMO_SCHOOLS)[number], index: num
 
 type DemoParent = Awaited<ReturnType<typeof seedSchool>>
 
-/** 233201000004 → "020 100 0004" */
+/** 233201000004 -> "020 100 0004" */
 const localPhone = (p: string) => {
   const d = p.replace(/\D/g, '').replace(/^233/, '0')
   return `${d.slice(0, 3)} ${d.slice(3, 6)} ${d.slice(6)}`
@@ -345,7 +345,7 @@ function writeLogins(password: string, parents: DemoParent[]) {
     ]),
     'Parents sign in with their phone and a code. Without an Arkesel key the code is not texted:',
     'it is printed in the API terminal ("SMS (not sent: no Arkesel key set)"). Results show in the',
-    'app once an admin publishes them (desktop: Reports → Publish results to parents).',
+    'app once an admin publishes them (desktop: Reports, then Publish results to parents).',
     '',
   ]
   writeFileSync(LOGINS_FILE, lines.join('\n'), 'utf8')

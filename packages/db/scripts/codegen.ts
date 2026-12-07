@@ -16,9 +16,9 @@ const args = [
   '--url', 'env(DATABASE_URL_UNPOOLED)',
   '--out-file', 'src/types.ts',
   // Must match the parsers in src/index.ts:
-  //   bigint (int8)  → number  (money in pesewas, change_seq; safe below 2^53)
-  //   numeric        → number  (scores like 87.50)
-  //   date           → string  ('2026-01-15', no timezone shifts)
+  //   bigint (int8)  -> number  (money in pesewas, change_seq; safe below 2^53)
+  //   numeric        -> number  (scores like 87.50)
+  //   date           -> string  ('2026-01-15', no timezone shifts)
   '--type-mapping', JSON.stringify({ int8: 'number' }),
   '--numeric-parser', 'number',
   '--date-parser', 'string',

@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState, useEffect } from "react";
 import { useAuth } from "@/lib/auth-context";
+import { GraduationCap } from "lucide-react";
 
 const shapes = [
   { size: 80,  x: 12, y: 15, delay: 0,   dur: 6,   opacity: 0.12, type: "hex"    },
@@ -195,7 +196,7 @@ export default function WelcomePage() {
                 <line x1="36" y1="47" x2="36" y2="62" stroke="rgba(201,168,76,0.6)" strokeWidth="1" />
               </svg>
               {/* Fallback icon for mobile when SVG hidden */}
-              <span style={{ fontSize: 36 }} className="crest-fallback">🎓</span>
+              <span className="crest-fallback"><GraduationCap size={36} color="#c9a84c" strokeWidth={1.5} /></span>
             </div>
 
             {/* School name */}

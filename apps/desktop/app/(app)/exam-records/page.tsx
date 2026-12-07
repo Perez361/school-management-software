@@ -120,7 +120,7 @@ export default function ExamRecordsPage() {
         <h1 style={{ fontFamily: 'Georgia, serif', fontSize: 'clamp(20px,4vw,26px)', fontWeight: 700, color: 'var(--navy)', letterSpacing: '-0.02em' }}>Exam Records</h1>
         <p style={{ fontFamily: 'system-ui', fontSize: 12, color: 'var(--text-secondary)', marginTop: 3 }}>
           Enter end-of-term exam scores out of 100. CA is auto-loaded from Cumulative Assessments.
-          Total = CA (/50) + Exam (/100 → /50) = 100.
+          The total out of 100 is the CA (out of 50) plus half the exam mark.
         </p>
       </div>
 

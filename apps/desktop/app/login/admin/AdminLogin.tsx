@@ -7,6 +7,7 @@ import { useAuth } from "@/lib/auth-context";
 import { ApiError } from "@/lib/api";
 import { formatDate } from "@/lib/format";
 import { PasswordToggle } from "@/components/PasswordToggle";
+import { CheckCircle2 } from "lucide-react";
 
 /** A computer the admin can remove when the plan has no room for this one. */
 interface SchoolComputer { id: string; name: string; lastSeenAt: string | null }
@@ -167,8 +168,8 @@ export default function AdminLogin() {
 
             <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: 16 }}>
               {justSetUp && (
-                <div style={{ padding: "12px 16px", borderRadius: 8, background: "#f0fdf4", border: "1px solid #bbf7d0", color: "#15803d", fontSize: 13, fontWeight: 600 }}>
-                  ✓ Your school is set up. Sign in to get started.
+                <div style={{ padding: "12px 16px", borderRadius: 8, background: "#f0fdf4", border: "1px solid #bbf7d0", color: "#15803d", fontSize: 13, fontWeight: 600, display: "flex", alignItems: "center", gap: 8 }}>
+                  <CheckCircle2 size={16} /> Your school is set up. Sign in to get started.
                 </div>
               )}
               {error && (

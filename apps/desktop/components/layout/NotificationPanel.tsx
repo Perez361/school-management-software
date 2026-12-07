@@ -1,6 +1,6 @@
 'use client'
 import Link from 'next/link'
-import { X, RefreshCw, Bell, AlertTriangle, AlertCircle, Info, CheckCircle2, UserX, TrendingDown, UserSquare2, Users, UserCheck } from 'lucide-react'
+import { X, RefreshCw, Bell, AlertTriangle, AlertCircle, Info, CheckCircle2, UserX, TrendingDown, UserSquare2, Users, UserCheck, ChevronRight } from 'lucide-react'
 import { CediSign } from '@/components/CediIcons'
 import { useNotifications } from '@/lib/notifications-context'
 import type { AppNotification } from '@/lib/api'
@@ -92,8 +92,8 @@ function NotifItem({ n, onDismiss }: { n: AppNotification; onDismiss: () => void
           <span style={{ fontFamily: 'system-ui', fontSize: 12, fontWeight: 700, color: 'var(--navy)' }}>{n.title}</span>
         </div>
         <p style={{ fontFamily: 'system-ui', fontSize: 12, color: 'var(--text-secondary)', margin: 0, lineHeight: 1.45, wordBreak: 'break-word' }}>{n.body}</p>
-        <Link href={meta.href} style={{ display: 'inline-block', marginTop: 5, fontFamily: 'system-ui', fontSize: 11, color: meta.color, fontWeight: 600, textDecoration: 'none' }}>
-          View →
+        <Link href={meta.href} style={{ display: 'inline-flex', alignItems: 'center', gap: 3, marginTop: 5, fontFamily: 'system-ui', fontSize: 11, color: meta.color, fontWeight: 600, textDecoration: 'none' }}>
+          View <ChevronRight size={12} />
         </Link>
       </div>
       <button

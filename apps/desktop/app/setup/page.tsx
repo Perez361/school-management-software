@@ -5,7 +5,7 @@
 import Link from 'next/link'
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { CheckCircle2 } from 'lucide-react'
+import { ArrowLeft, CheckCircle2 } from 'lucide-react'
 import { useAuth } from '@/lib/auth-context'
 import { ApiError } from '@/lib/api'
 import { useBilling } from '@/lib/billing'
@@ -88,8 +88,8 @@ export default function SetupPage() {
               Free for 30 days. Your records are kept online, so every computer in the school sees the same data.
             </p>
             {!created && (
-              <Link href="/" style={{ display:'inline-block', marginTop:20, background:'rgba(255,255,255,0.08)', border:'1px solid rgba(255,255,255,0.15)', color:'rgba(243,232,232,0.8)', borderRadius:7, padding:'7px 16px', fontSize:12, textDecoration:'none' }}>
-                ← Back
+              <Link href="/" style={{ display:'inline-flex', alignItems:'center', gap:6, marginTop:20, background:'rgba(255,255,255,0.08)', border:'1px solid rgba(255,255,255,0.15)', color:'rgba(243,232,232,0.8)', borderRadius:7, padding:'7px 16px', fontSize:12, textDecoration:'none' }}>
+                <ArrowLeft size={14} /> Back
               </Link>
             )}
           </div>

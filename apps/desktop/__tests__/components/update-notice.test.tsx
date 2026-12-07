@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// The desktop app telling people a new version is ready, and Settings → App Updates.
+// The desktop app telling people a new version is ready, and Settings, App Updates.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, act } from '@testing-library/react'
 import React from 'react'
@@ -40,7 +40,7 @@ describe('update banner', () => {
   })
 })
 
-describe('Settings → App Updates', () => {
+describe('Settings, App Updates', () => {
   async function renderSection() {
     const { UpdatesSection } = await import('../../components/layout/UpdateNotice')
     render(React.createElement(UpdatesSection, { sectionStyle: {}, header: (_i: React.ReactNode, title: string) => React.createElement('h2', null, title) }))

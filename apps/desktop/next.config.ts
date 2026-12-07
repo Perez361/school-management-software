@@ -8,7 +8,7 @@ const { version } = JSON.parse(readFileSync(path.join(__dirname, 'package.json')
 // The desktop app talks to the online API. Builds for schools must point at the
 // production API (Render); without it the app would try http://localhost:4000.
 if (!isDev && !process.env.NEXT_PUBLIC_API_URL) {
-  console.warn('\n⚠  NEXT_PUBLIC_API_URL is not set: this build will call http://localhost:4000.\n'
+  console.warn('\nWarning: NEXT_PUBLIC_API_URL is not set: this build will call http://localhost:4000.\n'
     + '   Set it to the Render API address before building the installer.\n')
 }
 

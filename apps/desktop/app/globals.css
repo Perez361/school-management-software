@@ -543,7 +543,7 @@ select.input { cursor: pointer; }
   .page-title { font-size: 20px; }
   .page-body  { padding: 12px 16px; gap: 12px; }
 
-  /* Stat strips → 2 cols on mobile */
+  /* Stat strips -> 2 cols on mobile */
   .stats-strip { grid-template-columns: repeat(2, 1fr); gap: 8px; }
   .stats-strip-value { font-size: 20px; }
 

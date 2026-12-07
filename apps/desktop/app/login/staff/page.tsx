@@ -5,6 +5,7 @@ import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/lib/auth-context";
 import { PasswordToggle } from "@/components/PasswordToggle";
+import { CalendarCheck, ClipboardList, FileText } from "lucide-react";
 
 // The school code is remembered on this computer so staff only type it once.
 const SCHOOL_CODE_KEY = "sms_last_school_code";
@@ -146,7 +147,7 @@ export default function StaffLoginPage() {
                   <span style={{ color: "#c9a84c", fontSize: 11, letterSpacing: 3, textTransform: "uppercase", fontWeight: 700 }}>Staff Portal</span>
                 </div>
                 <h1 style={{ fontSize: "clamp(22px,4vw,28px)", fontWeight: 700, color: "var(--navy)", margin: 0, letterSpacing: "-0.02em", lineHeight: 1.2 }}>
-                  Good to see you! 👋
+                  Welcome back
                 </h1>
                 <p style={{ color: "#64748b", fontSize: 14, margin: "6px 0 0", lineHeight: 1.6 }}>
                   Sign in with your staff credentials to continue.
@@ -281,18 +282,17 @@ export default function StaffLoginPage() {
 
             <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
               {[
-                { label: "Student Records", value: "1,240+", sub: "Across all classes", icon: "👨‍🎓" },
-                { label: "Classes Running", value: "32", sub: "Current academic year", icon: "🏫" },
-                { label: "Results Processed", value: "4,800+", sub: "This term", icon: "📝" },
-              ].map(card => (
-                <div key={card.label} style={{ display: "flex", alignItems: "center", gap: 14, padding: "14px 16px", background: "rgba(255,255,255,0.04)", borderRadius: 12, border: "1px solid rgba(201,168,76,0.12)" }}>
-                  <div style={{ width: 40, height: 40, borderRadius: 10, fontSize: 18, background: "rgba(201,168,76,0.1)", border: "1px solid rgba(201,168,76,0.2)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
-                    {card.icon}
+                { label: "Scores and exams", sub: "Enter CA scores and exam marks for your classes", Icon: ClipboardList },
+                { label: "Attendance", sub: "Mark the register for your class each day", Icon: CalendarCheck },
+                { label: "Report cards", sub: "Print term report cards and class lists", Icon: FileText },
+              ].map(({ label, sub, Icon }) => (
+                <div key={label} style={{ display: "flex", alignItems: "center", gap: 14, padding: "14px 16px", background: "rgba(255,255,255,0.04)", borderRadius: 12, border: "1px solid rgba(201,168,76,0.12)" }}>
+                  <div style={{ width: 40, height: 40, borderRadius: 10, background: "rgba(201,168,76,0.1)", border: "1px solid rgba(201,168,76,0.2)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
+                    <Icon size={18} color="#e2c97e" strokeWidth={1.8} />
                   </div>
                   <div>
-                    <div style={{ color: "rgba(201,168,76,0.5)", fontSize: 10, textTransform: "uppercase", letterSpacing: 1 }}>{card.label}</div>
-                    <div style={{ color: "#e2c97e", fontSize: 18, fontWeight: 700, lineHeight: 1.1 }}>{card.value}</div>
-                    <div style={{ color: "rgba(201,168,76,0.35)", fontSize: 11 }}>{card.sub}</div>
+                    <div style={{ color: "#e2c97e", fontSize: 14, fontWeight: 700, lineHeight: 1.2 }}>{label}</div>
+                    <div style={{ color: "rgba(201,168,76,0.5)", fontSize: 12, marginTop: 2 }}>{sub}</div>
                   </div>
                 </div>
               ))}

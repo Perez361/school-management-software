@@ -55,7 +55,7 @@ export const noticeRoutes: FastifyPluginAsyncZod<NoticeRouteOptions> = async (ap
 
     // After the notice is saved: tell the parents.
     const pushSent = await pushToParentsOf(db, push, studentIds, {
-      title: `${kind === 'emergency' ? '⚠ ' : ''}${schoolName}: ${title}`,
+      title: kind === 'emergency' ? `Emergency from ${schoolName}: ${title}` : `${schoolName}: ${title}`,
       body: body.length > 180 ? `${body.slice(0, 177)}…` : body,
       data: { screen: 'notices', noticeId: notice.id },
     })

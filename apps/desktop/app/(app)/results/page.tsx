@@ -2,6 +2,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { Trophy, BarChart2 } from 'lucide-react'
+import RankBadge from '@/components/RankBadge'
 import { api, Class, Result } from '@/lib/api'
 import { toTitleCase } from '@/lib/utils'
 import { useLiveData } from '@/lib/live-data'
@@ -67,7 +68,7 @@ export default function ResultsPage() {
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 6 }}><div style={{ width: 24, height: 3, background: 'var(--gold)', borderRadius: 2 }} /><span style={{ fontFamily: 'system-ui', fontSize: 10, letterSpacing: '0.12em', textTransform: 'uppercase', color: 'var(--gold)', fontWeight: 700 }}>Academics</span></div>
           <h1 style={{ fontFamily: 'Georgia, serif', fontSize: 'clamp(20px,4vw,26px)', fontWeight: 700, color: 'var(--navy)', letterSpacing: '-0.02em' }}>Results & Rankings</h1>
-          <p style={{ fontFamily: 'system-ui', fontSize: 12, color: 'var(--text-secondary)', marginTop: 4 }}>CA (/50) + Exam (/100 → /50) = Total (/100)</p>
+          <p style={{ fontFamily: 'system-ui', fontSize: 12, color: 'var(--text-secondary)', marginTop: 4 }}>Total out of 100 = CA (out of 50) + half the exam mark (exam out of 100)</p>
         </div>
       </div>
 
@@ -130,13 +131,10 @@ export default function ResultsPage() {
                   </div>
                 </div>
                 {rankings.map((r, i) => {
-                  const medals = ['🥇','🥈','🥉']
                   const scoreColor = r.avg >= 80 ? '#15803d' : r.avg >= 60 ? '#C9A84C' : r.avg >= 40 ? '#d97706' : '#b91c1c'
                   return (
-                    <div key={r.studentId} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 18px', borderBottom: i < rankings.length - 1 ? '1px solid var(--border-soft)' : 'none', background: i === 0 ? 'rgba(201,168,76,0.04)' : 'transparent' }}>
-                      <div style={{ width: 26, height: 26, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: i < 3 ? 14 : 11, fontFamily: 'system-ui', fontWeight: 700, color: 'var(--text-muted)', flexShrink: 0 }}>
-                        {i < 3 ? medals[i] : r.position}
-                      </div>
+                    <div key={r.studentId} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 18px', borderBottom: i < rankings.length - 1 ? '1px solid var(--border-soft)' : 'none', background: r.position === 1 ? 'rgba(201,168,76,0.04)' : 'transparent' }}>
+                      <RankBadge position={r.position} />
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <div style={{ fontFamily: 'system-ui', fontSize: 12, fontWeight: 600, color: 'var(--navy)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.name}</div>
                         <div style={{ fontFamily: 'system-ui', fontSize: 10, color: 'var(--text-muted)' }}>{r.count} subject{r.count !== 1 ? 's' : ''}</div>

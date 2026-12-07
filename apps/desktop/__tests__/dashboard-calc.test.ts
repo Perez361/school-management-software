@@ -28,8 +28,8 @@ describe('collectionRate', () => {
   })
 
   it('rounds to nearest integer', () => {
-    expect(collectionRate(1, 2)).toBe(33) // 33.33... → 33
-    expect(collectionRate(2, 1)).toBe(67) // 66.66... → 67
+    expect(collectionRate(1, 2)).toBe(33) // 33.33... -> 33
+    expect(collectionRate(2, 1)).toBe(67) // 66.66... -> 67
   })
 
   it('returns 50 for equal collected and outstanding', () => {

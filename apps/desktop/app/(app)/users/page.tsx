@@ -4,7 +4,7 @@ import { useRouter } from 'next/navigation'
 import { useAuth } from '@/lib/auth-context'
 import { api, AppUser, Staff, StaffRole } from '@/lib/api'
 import { toTitleCase } from '@/lib/utils'
-import { Plus, Pencil, Trash2, KeyRound, ShieldCheck, X, Eye, EyeOff, UserSquare2 } from 'lucide-react'
+import { Plus, Pencil, Trash2, KeyRound, ShieldCheck, X, Eye, EyeOff, UserSquare2, CheckCircle2 } from 'lucide-react'
 
 const ROLES = ['admin', 'teacher', 'accountant'] as const
 type UiRole = (typeof ROLES)[number]
@@ -140,7 +140,7 @@ function UserModal({
                   <div style={{ fontFamily: 'system-ui', fontSize: 12, fontWeight: 600, color: 'var(--navy)' }}>{pickedStaff.name}</div>
                   <div style={{ fontFamily: 'system-ui', fontSize: 11, color: 'var(--text-muted)' }}>{pickedStaff.staffNo} · {pickedStaff.jobTitle}</div>
                 </div>
-                <div style={{ marginLeft: 'auto', fontFamily: 'system-ui', fontSize: 10, color: '#15803d', fontWeight: 600 }}>Fields filled ✓</div>
+                <div style={{ marginLeft: 'auto', fontFamily: 'system-ui', fontSize: 10, color: '#15803d', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 4 }}><CheckCircle2 size={12} /> Details filled in</div>
               </div>
             )}
           </div>

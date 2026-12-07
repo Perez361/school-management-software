@@ -1,6 +1,6 @@
 'use client'
 import { useState, useEffect } from 'react'
-import { Download, Loader } from 'lucide-react'
+import { CheckCircle2, Download, Loader, XCircle } from 'lucide-react'
 import { api, Class, Student } from '@/lib/api'
 import { toTitleCase } from '@/lib/utils'
 import { TermSelect, useSelectedTerm, useTerms } from '@/lib/terms'
@@ -42,20 +42,20 @@ export default function ReportActions({ type, classes, schoolName }: Props) {
   }, [type, selectedClass])
 
   const [loading, setLoading] = useState(false)
-  const [msg, setMsg] = useState('')
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
 
   async function handleGenerate() {
-    if (!selectedClass) { setMsg('Please select a class'); return }
-    if (type === 'transcript' && !selectedStudent) { setMsg('Please select a student'); return }
-    setLoading(true); setMsg('')
+    if (!selectedClass) { setMsg({ ok: false, text: 'Please select a class' }); return }
+    if (type === 'transcript' && !selectedStudent) { setMsg({ ok: false, text: 'Please select a student' }); return }
+    setLoading(true); setMsg(null)
     try {
       if (type === 'class-list') await generateClassList(selectedClass)
       else if (type === 'report-card') await generateReportCards(selectedClass)
       else if (type === 'fee-invoice') await generateFeeInvoices(selectedClass)
       else if (type === 'transcript') await generateTranscript(selectedStudent)
-      setMsg('✅ PDF generated and downloaded!')
-    } catch (e: any) {
-      setMsg('❌ Error: ' + (e.message || String(e)))
+      setMsg({ ok: true, text: 'PDF made and downloaded' })
+    } catch (e: unknown) {
+      setMsg({ ok: false, text: `Could not make the PDF: ${e instanceof Error ? e.message : String(e)}` })
     } finally { setLoading(false) }
   }
 
@@ -169,7 +169,7 @@ export default function ReportActions({ type, classes, schoolName }: Props) {
       doc.setFont('helvetica', 'normal'); doc.setTextColor(...TEXT); doc.text(String(v), 135, 43 + i * 5.5)
     })
 
-    // ── Group results by year → term ──────────────────────────
+    // ── Group results by year -> term ──────────────────────────
     const grouped: Record<string, Record<string, typeof allResults>> = {}
     for (const r of allResults) {
       if (!grouped[r.academicYearName]) grouped[r.academicYearName] = {}
@@ -295,8 +295,8 @@ export default function ReportActions({ type, classes, schoolName }: Props) {
         </button>
       </div>
       {msg && (
-        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '10px 14px', borderRadius: 9, background: msg.startsWith('✅') ? 'rgba(22,163,74,0.07)' : '#fef2f2', border: `1px solid ${msg.startsWith('✅') ? 'rgba(22,163,74,0.2)' : '#fecaca'}`, fontFamily: 'system-ui', fontSize: 13, fontWeight: 600, color: msg.startsWith('✅') ? '#15803d' : '#b91c1c' }}>
-          {msg}
+        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '10px 14px', borderRadius: 9, background: msg.ok ? 'rgba(22,163,74,0.07)' : '#fef2f2', border: `1px solid ${msg.ok ? 'rgba(22,163,74,0.2)' : '#fecaca'}`, fontFamily: 'system-ui', fontSize: 13, fontWeight: 600, color: msg.ok ? '#15803d' : '#b91c1c' }}>
+          {msg.ok ? <CheckCircle2 size={15} /> : <XCircle size={15} />} {msg.text}
         </div>
       )}
       <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>

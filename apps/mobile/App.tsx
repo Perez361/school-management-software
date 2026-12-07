@@ -12,7 +12,7 @@ import Home from './src/screens/Home'
 import Notices from './src/screens/Notices'
 import SignIn from './src/screens/SignIn'
 import { colors, serif } from './src/theme'
-import { Loading } from './src/ui'
+import { Chevron, Loading } from './src/ui'
 
 type Screen =
   | { name: 'home' }
@@ -78,10 +78,10 @@ function Main() {
       <StatusBar style="light" />
       <View style={local.bar}>
         {stack.length > 1
-          ? <Pressable onPress={back} hitSlop={12} accessibilityRole="button" accessibilityLabel="Back"><Text style={local.back}>‹ Back</Text></Pressable>
+          ? <Pressable onPress={back} hitSlop={12} accessibilityRole="button" accessibilityLabel="Back"><View style={local.backRow}><Chevron direction="left" size={9} color={colors.gold} /><Text style={local.back}>Back</Text></View></Pressable>
           : <Text style={local.brand}>Parents</Text>}
         {title && <Text style={local.title} numberOfLines={1}>{title}</Text>}
-        <View style={{ width: 60 }} />
+        <View style={{ width: 72 }} />
       </View>
       <SafeAreaView style={local.root} edges={['bottom']}>
       {screen.name === 'home' && (
@@ -106,6 +106,7 @@ const local = StyleSheet.create({
   top: { flex: 1, backgroundColor: colors.crimson },
   bar: { height: 54, backgroundColor: colors.crimson, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, borderBottomWidth: 3, borderBottomColor: colors.gold },
   brand: { fontFamily: serif, fontSize: 20, fontWeight: '700', color: colors.gold, width: 90 },
-  back: { color: colors.gold, fontSize: 16, fontWeight: '700', width: 60 },
+  backRow: { flexDirection: 'row', alignItems: 'center', width: 72 },
+  back: { color: colors.gold, fontSize: 16, fontWeight: '700' },
   title: { flex: 1, textAlign: 'center', color: '#fff', fontSize: 16, fontWeight: '700' },
 })

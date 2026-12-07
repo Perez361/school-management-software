@@ -117,7 +117,7 @@ export default function StudentDetail() {
             <div style={{ fontFamily: 'Georgia, serif', fontSize: 16, fontWeight: 700, color: 'var(--navy)', marginBottom: 6 }}>{toTitleCase(student.name)}</div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
               <span style={{ background: 'rgba(139,26,26,0.07)', color: 'var(--navy)', fontSize: 11, fontWeight: 600, padding: '3px 10px', borderRadius: 20 }}>
-                {transferDone ? <span style={{ color: '#15803d' }}>✓ Transferred</span> : student.className}
+                {transferDone ? <span style={{ color: '#15803d', display: 'inline-flex', alignItems: 'center', gap: 4 }}><CheckCircle2 size={12} /> Transferred</span> : student.className}
               </span>
               {!transferring && (
                 <button onClick={() => { setTransferring(true); setNewClassId(student.classId) }} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '3px 9px', borderRadius: 20, border: '1px solid var(--border)', background: 'transparent', color: 'var(--text-secondary)', fontFamily: 'system-ui', fontSize: 10, fontWeight: 600, cursor: 'pointer' }}>

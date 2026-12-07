@@ -1,10 +1,10 @@
 // School fees paid online through Paystack (Phase 6).
 //
-//   start    an invoice + amount → a fee_checkout (pending) and its price:
+//   start    an invoice + amount -> a fee_checkout (pending) and its price:
 //            the parent pays the amount plus Paystack's fee (D14); the money
 //            is split to the school's subaccount (D12) minus the platform's
 //            1.5% (D13).
-//   settle   Paystack says the payment succeeded → a normal payments row with
+//   settle   Paystack says the payment succeeded -> a normal payments row with
 //            a receipt number, exactly once, whichever path gets there first
 //            (webhook, the desktop checking, the parents' app, reconciliation).
 //   reconcile once a day, compare Paystack's payments with ours, fix what can

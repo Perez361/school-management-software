@@ -2,6 +2,20 @@
 import { ActivityIndicator, Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native'
 import { colors, serif } from './theme'
 
+/** A chevron drawn as a shape (two borders of a turned square), pointing left or right. */
+export function Chevron({ direction = 'right', size = 10, color = colors.textMuted }: { direction?: 'left' | 'right'; size?: number; color?: string }) {
+  return (
+    <View
+      accessible={false}
+      style={{
+        width: size, height: size, borderColor: color, borderTopWidth: 2, borderRightWidth: 2,
+        transform: [{ rotate: direction === 'right' ? '45deg' : '-135deg' }],
+        marginHorizontal: size * 0.3,
+      }}
+    />
+  )
+}
+
 export function Card({ children, style }: { children: React.ReactNode; style?: StyleProp<ViewStyle> }) {
   return <View style={[styles.card, style]}>{children}</View>
 }

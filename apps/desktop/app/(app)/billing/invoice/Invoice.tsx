@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import Link from 'next/link'
-import { ArrowLeft, Download, Globe, Plus } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, CheckCircle2, Download, Globe, Plus } from 'lucide-react'
 import { CediReceipt } from '@/components/CediIcons'
 import { api, InvoiceDetail } from '@/lib/api'
 import { useAuth } from '@/lib/auth-context'
@@ -225,13 +225,13 @@ export default function InvoicePage() {
               </div>
             </div>
             {!voided && invoice.balanceMinor <= 0 && (
-              <div style={{ marginTop: 16, padding: '10px 16px', borderRadius: 8, background: 'rgba(22,163,74,0.07)', border: '1px solid rgba(22,163,74,0.2)', fontFamily: 'system-ui', fontSize: 13, fontWeight: 600, color: '#15803d' }}>
-                ✅ Fully Paid — No outstanding balance
+              <div style={{ marginTop: 16, padding: '10px 16px', borderRadius: 8, background: 'rgba(22,163,74,0.07)', border: '1px solid rgba(22,163,74,0.2)', fontFamily: 'system-ui', fontSize: 13, fontWeight: 600, color: '#15803d', display: 'flex', alignItems: 'center', gap: 8 }}>
+                <CheckCircle2 size={16} /> Fully paid: nothing is owed
               </div>
             )}
             {!voided && invoice.balanceMinor > 0 && (
-              <div style={{ marginTop: 16, padding: '10px 16px', borderRadius: 8, background: 'rgba(185,28,28,0.07)', border: '1px solid rgba(185,28,28,0.2)', fontFamily: 'system-ui', fontSize: 13, fontWeight: 600, color: '#b91c1c' }}>
-                ⚠️ Outstanding balance of GH₵ {formatAmount(invoice.balanceMinor)} remaining
+              <div style={{ marginTop: 16, padding: '10px 16px', borderRadius: 8, background: 'rgba(185,28,28,0.07)', border: '1px solid rgba(185,28,28,0.2)', fontFamily: 'system-ui', fontSize: 13, fontWeight: 600, color: '#b91c1c', display: 'flex', alignItems: 'center', gap: 8 }}>
+                <AlertTriangle size={16} /> GH₵ {formatAmount(invoice.balanceMinor)} still owed
               </div>
             )}
           </div>

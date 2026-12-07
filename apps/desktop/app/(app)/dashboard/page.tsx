@@ -3,6 +3,7 @@ import { useState, useEffect } from 'react'
 import Link from 'next/link'
 import { TrendingUp, Award, ArrowUpRight, Users, UserSquare2, BookOpen, UserCheck } from 'lucide-react'
 import { CediReceipt } from '@/components/CediIcons'
+import RankBadge from '@/components/RankBadge'
 import { api, Dashboard, Payment } from '@/lib/api'
 import { useLiveData } from '@/lib/live-data'
 import { useAuth } from '@/lib/auth-context'
@@ -154,12 +155,9 @@ export default function DashboardPage() {
               {topStudents.length === 0 ? (
                 <div style={{ padding: '32px 20px', textAlign: 'center', fontFamily: 'system-ui', fontSize: 12, color: 'var(--text-muted)' }}>No results entered yet</div>
               ) : topStudents.map((t, i) => {
-                const medals = ['🥇', '🥈', '🥉']
                 return (
                   <div key={t.studentId} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 20px', borderBottom: i < topStudents.length - 1 ? '1px solid var(--border-soft)' : 'none' }}>
-                    <div style={{ width: 28, height: 28, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: i < 3 ? 14 : 12, flexShrink: 0 }}>
-                      {i < 3 ? medals[i] : i + 1}
-                    </div>
+                    <RankBadge position={i + 1} size={28} />
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div style={{ fontFamily: 'system-ui', fontSize: 13, fontWeight: 600, color: 'var(--navy)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.studentName}</div>
                       <div style={{ fontFamily: 'system-ui', fontSize: 11, color: 'var(--text-muted)' }}>{t.className}</div>

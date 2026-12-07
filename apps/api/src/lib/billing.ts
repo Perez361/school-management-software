@@ -153,7 +153,7 @@ export async function billingSummary(tx: Tx, schoolId: string, access: AccessInf
   }
 }
 
-// ── Plans file → plans table ─────────────────────────────────────────────────
+// ── Plans file -> plans table ─────────────────────────────────────────────────
 
 /** Writes src/plans.ts into the plans table (run when the API starts). */
 export async function syncPlans(db: Database, plans: PlanDefinition[] = PLANS, trial = TRIAL): Promise<string[]> {
