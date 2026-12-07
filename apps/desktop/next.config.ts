@@ -23,6 +23,11 @@ const nextConfig: NextConfig = {
   turbopack: {
     root: path.join(__dirname, '..', '..'),
   },
+  experimental: {
+    // Turbopack's disk cache needs the CPU's BMI2 instructions and crashes on
+    // processors without them ("CPU doesn't support the bmi2 instructions").
+    turbopackFileSystemCacheForDev: false,
+  },
   images: {
     unoptimized: true,
   },
