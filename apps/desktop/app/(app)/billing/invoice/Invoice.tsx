@@ -4,7 +4,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import Link from 'next/link'
-import { ArrowLeft, Download, Receipt, Plus } from 'lucide-react'
+import { ArrowLeft, Download, Plus } from 'lucide-react'
+import { CediReceipt } from '@/components/CediIcons'
 import { api, InvoiceDetail } from '@/lib/api'
 import { useAuth } from '@/lib/auth-context'
 import { formatAmount, formatDate } from '@/lib/format'
@@ -163,7 +164,7 @@ export default function InvoicePage() {
 
         <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 14, overflow: 'hidden' }}>
           <div style={{ padding: '14px 22px', borderBottom: '1px solid var(--border-soft)', background: 'var(--gold-pale)', display: 'flex', alignItems: 'center', gap: 10 }}>
-            <Receipt size={16} color="#15803d" />
+            <CediReceipt size={16} color="#15803d" />
             <span style={{ fontFamily: 'Georgia, serif', fontSize: 14, fontWeight: 700, color: 'var(--navy)' }}>Fee Invoice</span>
           </div>
           <div style={{ padding: 'clamp(16px,3vw,24px)' }}>
@@ -185,14 +186,14 @@ export default function InvoicePage() {
               {invoice.lines.map((l, i) => (
                 <div key={l.id} style={{ display: 'flex', justifyContent: 'space-between', padding: '10px 16px', borderBottom: i < invoice.lines.length - 1 ? '1px solid var(--border-soft)' : 'none', fontFamily: 'system-ui', fontSize: 13 }}>
                   <span style={{ color: 'var(--navy)' }}>{l.description}</span>
-                  <span style={{ fontFamily: 'Georgia, serif', fontWeight: 600 }}>GHS {formatAmount(l.amountMinor)}</span>
+                  <span style={{ fontFamily: 'Georgia, serif', fontWeight: 600 }}>GH₵ {formatAmount(l.amountMinor)}</span>
                 </div>
               ))}
             </div>
 
             <div style={{ borderRadius: 10, overflow: 'hidden', border: '1px solid var(--border)' }}>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', background: 'var(--navy)', padding: '10px 16px' }}>
-                {['Total Billed (GHS)', 'Paid (GHS)', 'Balance (GHS)'].map(h => (
+                {['Total Billed (GH₵)', 'Paid (GH₵)', 'Balance (GH₵)'].map(h => (
                   <div key={h} style={{ fontFamily: 'system-ui', fontSize: 10, fontWeight: 700, color: 'rgba(201,168,76,0.8)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>{h}</div>
                 ))}
               </div>
@@ -209,7 +210,7 @@ export default function InvoicePage() {
             )}
             {!voided && invoice.balanceMinor > 0 && (
               <div style={{ marginTop: 16, padding: '10px 16px', borderRadius: 8, background: 'rgba(185,28,28,0.07)', border: '1px solid rgba(185,28,28,0.2)', fontFamily: 'system-ui', fontSize: 13, fontWeight: 600, color: '#b91c1c' }}>
-                ⚠️ Outstanding balance of GHS {formatAmount(invoice.balanceMinor)} remaining
+                ⚠️ Outstanding balance of GH₵ {formatAmount(invoice.balanceMinor)} remaining
               </div>
             )}
           </div>
@@ -226,7 +227,7 @@ export default function InvoicePage() {
                   <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{formatDate(p.paidAt)}{p.notes ? ` · ${p.notes}` : ''}</div>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                  <span style={{ fontFamily: 'Georgia, serif', fontWeight: 700, color: p.status === 'reversed' ? 'var(--text-muted)' : '#15803d', textDecoration: p.status === 'reversed' ? 'line-through' : 'none' }}>GHS {formatAmount(p.amountMinor)}</span>
+                  <span style={{ fontFamily: 'Georgia, serif', fontWeight: 700, color: p.status === 'reversed' ? 'var(--text-muted)' : '#15803d', textDecoration: p.status === 'reversed' ? 'line-through' : 'none' }}>GH₵ {formatAmount(p.amountMinor)}</span>
                   {p.status === 'reversed'
                     ? <span style={{ fontSize: 11, fontWeight: 600, color: '#b91c1c' }}>Reversed</span>
                     : <button type="button" onClick={() => reverse(p.id, p.receiptNo)} disabled={busy !== ''} style={{ ...small, color: '#b91c1c' }}>{busy === p.id ? '…' : 'Reverse'}</button>}

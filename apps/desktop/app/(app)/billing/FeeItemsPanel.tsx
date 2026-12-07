@@ -69,7 +69,7 @@ export default function FeeItemsPanel({ termId, classes, onBilled }: { termId: s
             <div key={f.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, fontFamily: 'system-ui', fontSize: 13 }}>
               <span style={{ color: 'var(--navy)', fontWeight: 600 }}>{f.name} <span style={{ fontWeight: 400, color: 'var(--text-muted)' }}>· {f.className ?? 'All classes'}</span></span>
               <span style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                <span style={{ fontFamily: 'Georgia, serif', fontWeight: 700, color: 'var(--navy)' }}>GHS {formatAmount(f.amountMinor)}</span>
+                <span style={{ fontFamily: 'Georgia, serif', fontWeight: 700, color: 'var(--navy)' }}>GH₵ {formatAmount(f.amountMinor)}</span>
                 <button type="button" onClick={() => remove(f.id)} disabled={busy === f.id} title="Remove" style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#dc2626', padding: 4, display: 'flex' }}><Trash2 size={13} /></button>
               </span>
             </div>
@@ -77,7 +77,7 @@ export default function FeeItemsPanel({ termId, classes, onBilled }: { termId: s
 
         <form onSubmit={add} style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 1.5fr auto', gap: 8, alignItems: 'end' }}>
           <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Fee, e.g. Tuition" style={inp} />
-          <input value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="Amount (GHS)" inputMode="decimal" style={inp} />
+          <input value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="Amount (GH₵)" inputMode="decimal" style={inp} />
           <select value={classId} onChange={(e) => setClassId(e.target.value)} style={{ ...inp, cursor: 'pointer' }}>
             <option value="">All classes</option>
             {classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}

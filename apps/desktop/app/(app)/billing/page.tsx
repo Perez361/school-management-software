@@ -3,7 +3,8 @@ import { useState, useEffect, useCallback } from 'react'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import { useRouter } from 'next/navigation'
-import { Plus, Receipt, AlertCircle, CheckCircle, TrendingUp, Filter, Search } from 'lucide-react'
+import { Plus, AlertCircle, CheckCircle, TrendingUp, Filter, Search } from 'lucide-react'
+import { CediReceipt } from '@/components/CediIcons'
 import { api, Invoice, Class, FeeSummary } from '@/lib/api'
 import { toTitleCase } from '@/lib/utils'
 import { useAuth } from '@/lib/auth-context'
@@ -96,17 +97,17 @@ export default function BillingPage() {
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(160px,1fr))', gap: 'clamp(8px,2vw,12px)' }}>
           <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 14, padding: 'clamp(14px,3vw,20px) clamp(14px,3vw,22px)' }}>
             <div style={{ fontFamily: 'system-ui', fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 6 }}>Total Billed</div>
-            <div style={{ fontFamily: 'Georgia, serif', fontSize: 'clamp(18px,3vw,26px)', fontWeight: 700, color: 'var(--navy)' }}>GHS {formatAmount(summary.totalMinor)}</div>
+            <div style={{ fontFamily: 'Georgia, serif', fontSize: 'clamp(18px,3vw,26px)', fontWeight: 700, color: 'var(--navy)' }}>GH₵ {formatAmount(summary.totalMinor)}</div>
             <div style={{ fontFamily: 'system-ui', fontSize: 11, color: 'var(--text-muted)', marginTop: 4 }}>{summary.invoiceCount} invoice{summary.invoiceCount !== 1 ? 's' : ''}</div>
           </div>
           <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderLeft: '3px solid #16a34a', borderRadius: 14, padding: 'clamp(14px,3vw,20px) clamp(14px,3vw,22px)' }}>
             <div style={{ fontFamily: 'system-ui', fontSize: 11, color: '#15803d', textTransform: 'uppercase', letterSpacing: '0.06em', fontWeight: 700, marginBottom: 6 }}>Collected</div>
-            <div style={{ fontFamily: 'Georgia, serif', fontSize: 'clamp(18px,3vw,26px)', fontWeight: 700, color: 'var(--navy)' }}>GHS {formatAmount(summary.collectedMinor)}</div>
+            <div style={{ fontFamily: 'Georgia, serif', fontSize: 'clamp(18px,3vw,26px)', fontWeight: 700, color: 'var(--navy)' }}>GH₵ {formatAmount(summary.collectedMinor)}</div>
             <div style={{ fontFamily: 'system-ui', fontSize: 11, color: '#15803d', marginTop: 4 }}>{payments.filter(p => p.balanceMinor <= 0).length} fully paid</div>
           </div>
           <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderLeft: '3px solid #dc2626', borderRadius: 14, padding: 'clamp(14px,3vw,20px) clamp(14px,3vw,22px)' }}>
             <div style={{ fontFamily: 'system-ui', fontSize: 11, color: '#b91c1c', textTransform: 'uppercase', letterSpacing: '0.06em', fontWeight: 700, marginBottom: 6 }}>Outstanding</div>
-            <div style={{ fontFamily: 'Georgia, serif', fontSize: 'clamp(18px,3vw,26px)', fontWeight: 700, color: 'var(--navy)' }}>GHS {formatAmount(summary.outstandingMinor)}</div>
+            <div style={{ fontFamily: 'Georgia, serif', fontSize: 'clamp(18px,3vw,26px)', fontWeight: 700, color: 'var(--navy)' }}>GH₵ {formatAmount(summary.outstandingMinor)}</div>
             <div style={{ fontFamily: 'system-ui', fontSize: 11, color: '#b91c1c', marginTop: 4 }}>{payments.filter(p => p.balanceMinor > 0).length} with balance</div>
           </div>
           <div style={{ background: 'linear-gradient(135deg,var(--navy) 0%,var(--navy-light) 100%)', border: '1px solid rgba(201,168,76,0.2)', borderRadius: 14, padding: 'clamp(14px,3vw,20px) clamp(14px,3vw,22px)' }}>
@@ -167,7 +168,7 @@ export default function BillingPage() {
         {/* Table */}
         <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 14, overflow: 'hidden' }}>
           <div style={{ padding: '13px 18px', borderBottom: '1px solid var(--border-soft)', display: 'flex', alignItems: 'center', gap: 10, background: 'var(--gold-pale)' }}>
-            <Receipt size={14} color="#15803d" />
+            <CediReceipt size={14} color="#15803d" />
             <div>
               <div style={{ fontFamily: 'Georgia, serif', fontSize: 14, fontWeight: 700, color: 'var(--navy)' }}>Invoices</div>
               <div style={{ fontFamily: 'system-ui', fontSize: 11, color: 'var(--text-muted)' }}>{searched.length} record{searched.length !== 1 ? 's' : ''}{isFiltered ? ' (filtered)' : ' total'}</div>
@@ -194,7 +195,7 @@ export default function BillingPage() {
                 ) : payments.length === 0 ? (
                   <tr>
                     <td colSpan={8} style={{ textAlign: 'center', padding: '48px 20px' }}>
-                      <Receipt size={24} color="var(--gold)" style={{ opacity: 0.4, display: 'block', margin: '0 auto 14px' }} />
+                      <CediReceipt size={24} color="var(--gold)" style={{ opacity: 0.4, display: 'block', margin: '0 auto 14px' }} />
                       <div style={{ fontFamily: 'system-ui', fontSize: 14, fontWeight: 500, color: 'var(--navy)', marginBottom: 6 }}>{isFiltered ? 'No invoices match your filters' : 'No invoices for this term yet'}</div>
                       {!isFiltered && <Link href="/billing/new" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '9px 18px', background: 'var(--navy)', color: 'var(--gold-pale)', borderRadius: 9, textDecoration: 'none', fontFamily: 'system-ui', fontSize: 12, fontWeight: 600 }}><Plus size={13} /> Record a payment</Link>}
                     </td>

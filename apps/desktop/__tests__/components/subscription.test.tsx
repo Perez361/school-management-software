@@ -75,7 +75,7 @@ describe('Subscription page', () => {
 
   it('pays through Paystack in the browser and shows the renewed plan once confirmed', async () => {
     await renderPage()
-    fireEvent.click(await screen.findByRole('button', { name: /^Pay GHS/ }))
+    fireEvent.click(await screen.findByRole('button', { name: /^Pay GH₵/ }))
     await screen.findByText('Waiting for your payment')
     expect(mockRequest).toHaveBeenCalledWith('POST', '/billing/checkout', { planId: 'p1' })
     expect(mockOpen).toHaveBeenCalledWith('https://checkout.paystack.com/abc123')
@@ -96,7 +96,7 @@ describe('Subscription page', () => {
     billing = summary({ paymentsEnabled: false })
     await renderPage()
     expect(screen.getByText(/Online payment is not set up yet/)).toBeInTheDocument()
-    expect(await screen.findByRole('button', { name: /^Pay GHS/ })).toBeDisabled()
+    expect(await screen.findByRole('button', { name: /^Pay GH₵/ })).toBeDisabled()
   })
 
   it('warns that a smaller plan will not fit what the school already uses', async () => {

@@ -2,7 +2,8 @@
 import { useState, useEffect } from 'react'
 import { useSearchParams } from 'next/navigation'
 import Link from 'next/link'
-import { ArrowLeft, Edit, FileText, Receipt, ArrowRightLeft, CheckCircle2 } from 'lucide-react'
+import { ArrowLeft, Edit, FileText, ArrowRightLeft, CheckCircle2 } from 'lucide-react'
+import { CediReceipt } from '@/components/CediIcons'
 import { api, Student, Result, Payment, Class, Invoice } from '@/lib/api'
 import { toTitleCase } from '@/lib/utils'
 import { formatAmount, formatDate, formatMoney, titleCase } from '@/lib/format'
@@ -209,7 +210,7 @@ export default function StudentDetail() {
 
           <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 14, overflow: 'hidden' }}>
             <div style={{ padding: '14px 20px', borderBottom: '1px solid var(--border-soft)', display: 'flex', alignItems: 'center', gap: 8 }}>
-              <Receipt size={15} color="#15803d" />
+              <CediReceipt size={15} color="#15803d" />
               <span style={{ fontFamily: 'Georgia, serif', fontSize: 14, fontWeight: 700, color: 'var(--navy)' }}>Payment History</span>
             </div>
             {payments.length === 0 ? (
@@ -221,7 +222,7 @@ export default function StudentDetail() {
                   <div style={{ fontFamily: 'system-ui', fontSize: 11, color: 'var(--text-muted)' }}>{formatDate(p.paidAt)}{p.invoiceNo ? ` · ${p.invoiceNo}` : ''}</div>
                 </div>
                 <div style={{ textAlign: 'right' }}>
-                  <div style={{ fontFamily: 'Georgia, serif', fontSize: 14, fontWeight: 700, color: p.status === 'reversed' ? 'var(--text-muted)' : '#15803d', textDecoration: p.status === 'reversed' ? 'line-through' : 'none' }}>GHS {formatAmount(p.amountMinor)}</div>
+                  <div style={{ fontFamily: 'Georgia, serif', fontSize: 14, fontWeight: 700, color: p.status === 'reversed' ? 'var(--text-muted)' : '#15803d', textDecoration: p.status === 'reversed' ? 'line-through' : 'none' }}>GH₵ {formatAmount(p.amountMinor)}</div>
                   {p.status === 'reversed' && <div style={{ fontFamily: 'system-ui', fontSize: 11, color: '#b91c1c', fontWeight: 500 }}>Reversed</div>}
                 </div>
               </div>

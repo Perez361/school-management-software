@@ -1,7 +1,8 @@
 'use client'
 import { useState, useEffect } from 'react'
 import Link from 'next/link'
-import { TrendingUp, Receipt, Award, ArrowUpRight, Users, UserSquare2, BookOpen, UserCheck } from 'lucide-react'
+import { TrendingUp, Award, ArrowUpRight, Users, UserSquare2, BookOpen, UserCheck } from 'lucide-react'
+import { CediReceipt } from '@/components/CediIcons'
 import { api, Dashboard, Payment } from '@/lib/api'
 import { useLiveData } from '@/lib/live-data'
 import { useAuth } from '@/lib/auth-context'
@@ -102,7 +103,7 @@ export default function DashboardPage() {
               <span style={{ fontFamily: 'system-ui', fontSize: 11, color: 'var(--on-crimson-faint)', textTransform: 'uppercase', letterSpacing: '0.08em', fontWeight: 600 }}>Fees Collected</span>
             </div>
             <div style={{ fontFamily: 'Georgia, serif', fontSize: 'clamp(20px,4vw,28px)', fontWeight: 700, color: 'var(--gold-light)', letterSpacing: '-0.02em' }}>
-              GHS {formatAmount(collectedMinor)}
+              GH₵ {formatAmount(collectedMinor)}
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 10 }}>
               <div style={{ flex: 1, height: 4, background: 'rgba(201,168,76,0.15)', borderRadius: 2, overflow: 'hidden' }}>
@@ -116,12 +117,12 @@ export default function DashboardPage() {
           <div className="card" style={{ padding: 'clamp(16px,3vw,24px)', borderLeft: '3px solid #fbbf24' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14 }}>
               <div style={{ width: 36, height: 36, borderRadius: 9, background: '#fef3c7', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                <Receipt size={16} color="#d97706" />
+                <CediReceipt size={16} color="#d97706" />
               </div>
               <span style={{ fontFamily: 'system-ui', fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.08em', fontWeight: 600 }}>Outstanding</span>
             </div>
             <div style={{ fontFamily: 'Georgia, serif', fontSize: 'clamp(20px,4vw,28px)', fontWeight: 700, color: 'var(--navy)' }}>
-              GHS {formatAmount(outstandingMinor)}
+              GH₵ {formatAmount(outstandingMinor)}
             </div>
             <Link href="/billing?status=owing" style={{ fontFamily: 'system-ui', fontSize: 11, color: '#d97706', fontWeight: 600, textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 4, marginTop: 10 }}>
               View unpaid <ArrowUpRight size={11} />
@@ -203,7 +204,7 @@ export default function DashboardPage() {
                     </div>
                   </div>
                   <div style={{ textAlign: 'right', flexShrink: 0 }}>
-                    <div style={{ fontFamily: 'Georgia, serif', fontSize: 14, fontWeight: 700, color: p.status === 'reversed' ? 'var(--text-muted)' : '#16a34a', textDecoration: p.status === 'reversed' ? 'line-through' : 'none' }}>GHS {formatAmount(p.amountMinor)}</div>
+                    <div style={{ fontFamily: 'Georgia, serif', fontSize: 14, fontWeight: 700, color: p.status === 'reversed' ? 'var(--text-muted)' : '#16a34a', textDecoration: p.status === 'reversed' ? 'line-through' : 'none' }}>GH₵ {formatAmount(p.amountMinor)}</div>
                   </div>
                 </div>
               ))}

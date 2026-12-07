@@ -1,9 +1,12 @@
 /** Money is stored in pesewas; these convert to and from what people type and read. */
 
-/** 150000 → "GHS 1,500.00" */
+/** How cedis are written on screen. PDFs keep "GHS": their built-in fonts have no ₵. */
+export const CEDI = 'GH₵'
+
+/** 150000 → "GH₵ 1,500.00" */
 export function formatMoney(minor: number, currency = 'GHS'): string {
   const value = (minor / 100).toLocaleString('en-GH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
-  return `${currency} ${value}`
+  return `${currency === 'GHS' ? CEDI : currency} ${value}`
 }
 
 /** 150000 → "1,500.00" (no currency, for tables and PDFs) */
@@ -13,7 +16,7 @@ export function formatAmount(minor: number): string {
 
 /** "1,500.5" → 150050. Returns null if the text is not a valid amount. */
 export function toMinor(text: string | number): number | null {
-  const cleaned = String(text).replace(/[,\s]/g, '').replace(/^GHS/i, '')
+  const cleaned = String(text).replace(/[,\s]/g, '').replace(/^(GHS|GH₵|₵)/i, '')
   if (cleaned === '' || !/^\d+(\.\d{0,2})?$/.test(cleaned)) return null
   return Math.round(Number(cleaned) * 100)
 }

@@ -5,7 +5,8 @@
 import { useRouter, useSearchParams } from 'next/navigation'
 import { useState, useEffect } from 'react'
 import Link from 'next/link'
-import { ArrowLeft, Save, Receipt } from 'lucide-react'
+import { ArrowLeft, Save } from 'lucide-react'
+import { CediReceipt } from '@/components/CediIcons'
 import { api, Class, Invoice, PaymentMethod, Student } from '@/lib/api'
 import { TermSelect, useSelectedTerm } from '@/lib/terms'
 import { formatAmount, toMinor } from '@/lib/format'
@@ -74,7 +75,7 @@ export default function NewPaymentPage() {
     if (paidMinor === null) { setError('Enter the amount paid, e.g. 500.00'); return }
     if (newCharge && (chargeMinor === null || chargeMinor === 0)) { setError('Enter the amount being charged, e.g. 1500.00'); return }
     if (!newCharge && !invoice) { setError('Choose the invoice this payment is for, or add a new charge.'); return }
-    if (paidMinor > owedMinor) { setError(`That is more than the GHS ${formatAmount(owedMinor)} owed.`); return }
+    if (paidMinor > owedMinor) { setError(`That is more than the GH₵ ${formatAmount(owedMinor)} owed.`); return }
     setLoading(true)
     try {
       let targetInvoiceId = invoice?.id
@@ -108,7 +109,7 @@ export default function NewPaymentPage() {
           </div>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, background: 'rgba(22,163,74,0.07)', border: '1px solid rgba(22,163,74,0.15)', borderRadius: 9, padding: '8px 14px', flexShrink: 0 }}>
-          <Receipt size={14} color="#15803d" />
+          <CediReceipt size={14} color="#15803d" />
           <span style={{ fontFamily: 'system-ui', fontSize: 12, color: '#15803d', fontWeight: 600 }}>A receipt is issued on saving</span>
         </div>
       </div>
@@ -160,7 +161,7 @@ export default function NewPaymentPage() {
                     </select>
                   </div>
                   <div>
-                    {lbl('Amount Charged (GHS)', true)}
+                    {lbl('Amount Charged (GH₵)', true)}
                     <input value={chargeAmount} onChange={e => setChargeAmount(e.target.value)} inputMode="decimal" placeholder="e.g. 1500.00" style={inp} />
                   </div>
                 </div>
@@ -171,10 +172,10 @@ export default function NewPaymentPage() {
                       <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                         <input type="radio" name="invoice" checked={i.id === invoiceId} disabled={i.balanceMinor <= 0} onChange={() => setInvoiceId(i.id)} />
                         <span style={{ fontWeight: 600, color: 'var(--navy)' }}>{i.invoiceNo}</span>
-                        <span style={{ color: 'var(--text-muted)' }}>billed GHS {formatAmount(i.totalMinor)}</span>
+                        <span style={{ color: 'var(--text-muted)' }}>billed GH₵ {formatAmount(i.totalMinor)}</span>
                       </span>
                       <span style={{ fontWeight: 700, color: i.balanceMinor > 0 ? '#b91c1c' : '#15803d' }}>
-                        {i.balanceMinor > 0 ? `owes GHS ${formatAmount(i.balanceMinor)}` : 'paid'}
+                        {i.balanceMinor > 0 ? `owes GH₵ ${formatAmount(i.balanceMinor)}` : 'paid'}
                       </span>
                     </label>
                   ))}
@@ -187,7 +188,7 @@ export default function NewPaymentPage() {
             <div style={cardHead}>Payment</div>
             <div style={grid}>
               <div>
-                {lbl('Amount Paid Now (GHS)')}
+                {lbl('Amount Paid Now (GH₵)')}
                 <input value={paid} onChange={e => setPaid(e.target.value)} inputMode="decimal" placeholder="e.g. 500.00" style={inp} />
               </div>
               <div>
@@ -206,9 +207,9 @@ export default function NewPaymentPage() {
           <div style={{ borderRadius: 12, padding: '16px 20px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 20, background: isFullyPaid ? 'rgba(22,163,74,0.07)' : 'rgba(217,119,6,0.07)', border: `1px solid ${isFullyPaid ? 'rgba(22,163,74,0.2)' : 'rgba(217,119,6,0.2)'}` }}>
             <div>
               <div style={{ fontFamily: 'system-ui', fontSize: 11, fontWeight: 700, color: isFullyPaid ? '#15803d' : '#b45309', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 2 }}>Balance after this payment</div>
-              <div style={{ fontFamily: 'system-ui', fontSize: 11, color: isFullyPaid ? '#15803d' : '#b45309' }}>{isFullyPaid ? 'Fully paid — no balance remaining' : `GHS ${formatAmount(paidMinor ?? 0)} of GHS ${formatAmount(owedMinor)} owed`}</div>
+              <div style={{ fontFamily: 'system-ui', fontSize: 11, color: isFullyPaid ? '#15803d' : '#b45309' }}>{isFullyPaid ? 'Fully paid — no balance remaining' : `GH₵ ${formatAmount(paidMinor ?? 0)} of GH₵ ${formatAmount(owedMinor)} owed`}</div>
             </div>
-            <div style={{ fontFamily: 'Georgia, serif', fontSize: 24, fontWeight: 700, color: isFullyPaid ? '#15803d' : '#b45309' }}>GHS {formatAmount(balanceAfter)}</div>
+            <div style={{ fontFamily: 'Georgia, serif', fontSize: 24, fontWeight: 700, color: isFullyPaid ? '#15803d' : '#b45309' }}>GH₵ {formatAmount(balanceAfter)}</div>
           </div>
 
           <div style={{ display: 'flex', gap: 10 }}>

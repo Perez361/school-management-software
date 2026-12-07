@@ -99,7 +99,7 @@ function SettingsForm({ school, onSaved }: { school: School; onSaved: (s: School
             </select>
           </div>
           <div style={{ flex: 1, minWidth: 160 }}>
-            <label style={labelStyle}>Fees Amount (GHS)</label>
+            <label style={labelStyle}>Fees Amount (GH₵)</label>
             <input {...register('reportNextTermFee')} inputMode="decimal" style={inputStyle} placeholder="e.g. 350.00" />
           </div>
         </div>

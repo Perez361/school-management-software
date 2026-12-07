@@ -1,6 +1,7 @@
 'use client'
 import Link from 'next/link'
-import { X, RefreshCw, Bell, AlertTriangle, AlertCircle, Info, CheckCircle2, UserX, DollarSign, TrendingDown, UserSquare2, Users, UserCheck } from 'lucide-react'
+import { X, RefreshCw, Bell, AlertTriangle, AlertCircle, Info, CheckCircle2, UserX, TrendingDown, UserSquare2, Users, UserCheck } from 'lucide-react'
+import { CediSign } from '@/components/CediIcons'
 import { useNotifications } from '@/lib/notifications-context'
 import type { AppNotification } from '@/lib/api'
 
@@ -20,7 +21,7 @@ const KIND_META: Record<string, {
   },
   fee_owed: {
     label: 'Outstanding Fees',
-    icon:  <DollarSign size={14} />,
+    icon:  <CediSign size={14} />,
     color: '#1d4ed8',
     bg:    'rgba(29,78,216,0.08)',
     href:  '/billing',

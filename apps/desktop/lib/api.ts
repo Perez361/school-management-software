@@ -611,7 +611,7 @@ export const api = {
       // Offline: the receipt is provisional; the real number comes when it syncs.
       const id = crypto.randomUUID()
       const paidAt = input.paidAt ?? new Date().toISOString()
-      await enqueue('payment.record', { id, ...input, paidAt }, label('Payment', `GHS ${(input.amountMinor / 100).toFixed(2)}`))
+      await enqueue('payment.record', { id, ...input, paidAt }, label('Payment', `GH₵ ${(input.amountMinor / 100).toFixed(2)}`))
       return { id, receiptNo: PENDING_NUMBER, studentId: input.studentId, invoiceId: input.invoiceId ?? null, amountMinor: input.amountMinor, method: input.method, status: 'pending', isProvisional: true, paidAt, notes: input.notes ?? null } as Payment
     },
   ),

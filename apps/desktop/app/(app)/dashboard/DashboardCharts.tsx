@@ -71,7 +71,7 @@ export default function DashboardCharts({ feeByClass, enrolmentByClass, genderSt
     labels: feeByClass.map(r => r.class),
     datasets: [
       {
-        label: 'Collected (GHS)',
+        label: 'Collected (GH₵)',
         data: feeByClass.map(r => r.collected),
         backgroundColor: CRIMSON,
         borderRadius: 7,
@@ -79,7 +79,7 @@ export default function DashboardCharts({ feeByClass, enrolmentByClass, genderSt
         barPercentage: 0.65,
       },
       {
-        label: 'Outstanding (GHS)',
+        label: 'Outstanding (GH₵)',
         data: feeByClass.map(r => r.outstanding),
         backgroundColor: GOLD,
         borderRadius: 7,
@@ -123,7 +123,7 @@ export default function DashboardCharts({ feeByClass, enrolmentByClass, genderSt
       legend: legendBase,
       tooltip: {
         ...tooltipBase,
-        callbacks: { label: (ctx: any) => ` GHS ${ctx.parsed.y.toLocaleString()}` },
+        callbacks: { label: (ctx: any) => ` GH₵ ${ctx.parsed.y.toLocaleString()}` },
       },
     },
     scales: {

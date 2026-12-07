@@ -6,9 +6,10 @@ import { usePathname, useRouter } from 'next/navigation'
 import { useAuth } from '@/lib/auth-context'
 import {
   LayoutDashboard, Users, UserCheck, UserSquare2, BookOpen,
-  FileText, Receipt, BarChart3, Settings, GraduationCap, LogOut,
+  FileText, BarChart3, Settings, GraduationCap, LogOut,
   ChevronRight, Menu, X, ClipboardList, ShieldCheck, PenLine, CalendarCheck, Bell, CreditCard,
 } from 'lucide-react'
+import { CediReceipt } from '@/components/CediIcons'
 import { allowedRoutes } from '@sms/shared/permissions'
 import { useNotifications } from '@/lib/notifications-context'
 
@@ -39,7 +40,7 @@ const ALL_NAV_GROUPS = [
   {
     label: 'Administration',
     items: [
-      { label: 'Billing',          href: '/billing',    icon: Receipt },
+      { label: 'Billing',          href: '/billing',    icon: CediReceipt },
       { label: 'Reports',          href: '/reports',    icon: FileText },
       { label: 'Year-End Promotion', href: '/promotion', icon: GraduationCap },
       { label: 'Users',            href: '/users',      icon: ShieldCheck },
