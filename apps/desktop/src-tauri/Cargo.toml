@@ -22,3 +22,8 @@ log = "0.4"
 tauri = { version = "2.10.3", features = [] }
 tauri-plugin-log = "2"
 keyring = { version = "3", features = ["windows-native", "apple-native", "linux-native"] }
+
+# Self-updating installs (Phase 9): only active in builds made with an updater key.
+[target.'cfg(any(target_os = "macos", windows, target_os = "linux"))'.dependencies]
+tauri-plugin-updater = "2"
+tauri-plugin-process = "2"

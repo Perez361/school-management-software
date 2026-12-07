@@ -3,6 +3,7 @@ import helmet from '@fastify/helmet'
 import rateLimit from '@fastify/rate-limit'
 import type { Database } from '@sms/db'
 import Fastify, { type FastifyServerOptions } from 'fastify'
+import { sql } from 'kysely'
 import { serializerCompiler, validatorCompiler, type ZodTypeProvider } from 'fastify-type-provider-zod'
 import type { Config } from './config.js'
 import { SchoolAccess } from './lib/billing.js'
@@ -83,6 +84,15 @@ export async function buildApp({ config, db, authRateLimit = 10, logger, paystac
   })
 
   app.get('/health', { config: { access: 'public' } }, async () => ({ status: 'ok' }))
+  // For uptime monitors: also proves the database answers (503 if not).
+  app.get('/health/ready', { config: { access: 'public' } }, async (_request, reply) => {
+    try {
+      await db.withBypass((tx) => sql`select 1`.execute(tx))
+      return { status: 'ok', database: 'ok' }
+    } catch {
+      return reply.status(503).send({ status: 'unavailable', database: 'unreachable' })
+    }
+  })
 
   return app
 }

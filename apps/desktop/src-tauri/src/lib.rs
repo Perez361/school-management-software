@@ -4,7 +4,7 @@
 // (Windows Credential Manager), never in a plain file.
 //
 // The old local database (school.db in the app-data folder) is no longer
-// opened, but it is left on disk so it can be imported into the platform.
+// opened or imported; schools start fresh on the platform.
 
 const SERVICE: &str = "sms-platform";
 
@@ -112,6 +112,17 @@ pub fn run() {
                         .level(log::LevelFilter::Info)
                         .build(),
                 )?;
+            }
+            #[cfg(desktop)]
+            {
+                // Restarting after an update is installed.
+                app.handle().plugin(tauri_plugin_process::init())?;
+                // Updates are only checked in builds signed for updating: the
+                // release workflow sets SMS_UPDATER_PUBKEY (the updater's public
+                // key) at build time. Other builds have no updater at all.
+                if let Some(pubkey) = option_env!("SMS_UPDATER_PUBKEY").filter(|k| !k.trim().is_empty()) {
+                    app.handle().plugin(tauri_plugin_updater::Builder::new().pubkey(pubkey).build())?;
+                }
             }
             Ok(())
         })

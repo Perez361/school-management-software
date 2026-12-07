@@ -3,6 +3,7 @@ import { createDb } from '@sms/db'
 import { loadEnv } from '@sms/db/env'
 import { buildApp } from './app.js'
 import { loadConfig } from './config.js'
+import { startNightlyBackups } from './lib/backups.js'
 import { syncPlans } from './lib/billing.js'
 import { startDailyReconciliation } from './lib/fee-payments.js'
 import { paystackClient } from './lib/paystack.js'
@@ -25,6 +26,10 @@ app.log.info({ storage: storage.kind, worker: worker ? 'in this process' : 'sepa
 if (storage.kind === 'disk' && config.NODE_ENV === 'production') {
   app.log.warn('R2 is not set up: report files are kept on this server’s disk and are lost at the next deploy')
 }
+// Nightly export of every table to R2 (kept 30 days). Not to a local disk:
+// on Render it is wiped at every deploy, and locally it is only test data.
+if (storage.kind === 'r2') startNightlyBackups(db, storage, app.log)
+else app.log.warn('Nightly backups are off until R2 is set up (Neon point-in-time restore still works)')
 
 // Prices and limits come from src/plans.ts. A mistake there is logged, not
 // fatal: the API keeps serving with the plans already in the database.

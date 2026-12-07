@@ -1,0 +1,73 @@
+# Builds the Windows installer and publishes it as a GitHub Release that
+# installed apps update from (Phase 9).
+#
+#   1. pnpm release:desktop 0.2.0        (sets the version everywhere)
+#   2. commit, then: git tag desktop-v0.2.0 && git push origin master desktop-v0.2.0
+#   3. this workflow makes a DRAFT release with the installer and latest.json
+#   4. check it, then press Publish on GitHub: installed apps see it within hours
+#
+# Needs these repository secrets (Settings → Secrets and variables → Actions):
+#   TAURI_SIGNING_PRIVATE_KEY           the updater's private key (from `pnpm tauri signer generate`)
+#   TAURI_SIGNING_PRIVATE_KEY_PASSWORD  its password ('' if none)
+#   SMS_UPDATER_PUBKEY                  the matching public key; built into the app
+# Windows code signing (D19) is added once the certificate is bought.
+name: Release desktop app
+
+on:
+  push:
+    tags: ['desktop-v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the updater keys are set
+        shell: bash
+        env:
+          KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          PUB: ${{ secrets.SMS_UPDATER_PUBKEY }}
+        run: |
+          if [ -z "$KEY" ] || [ -z "$PUB" ]; then
+            echo "::error::Set the TAURI_SIGNING_PRIVATE_KEY and SMS_UPDATER_PUBKEY secrets first (see docs/release.md)."
+            exit 1
+          fi
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri
+
+      - run: pnpm install --frozen-lockfile
+
+      - uses: tauri-apps/tauri-action@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          # Read by src-tauri/src/lib.rs at compile time: turns the updater on.
+          SMS_UPDATER_PUBKEY: ${{ secrets.SMS_UPDATER_PUBKEY }}
+        with:
+          projectPath: apps/desktop
+          tauriScript: pnpm tauri
+          # Makes the signed update files (.sig) only for releases.
+          args: --config src-tauri/tauri.release.conf.json
+          tagName: ${{ github.ref_name }}
+          releaseName: 'Desktop app __VERSION__'
+          releaseBody: 'Download the setup file below to install. Installed apps update themselves once this release is published.'
+          releaseDraft: true
+          prerelease: false
+          uploadUpdaterJson: true

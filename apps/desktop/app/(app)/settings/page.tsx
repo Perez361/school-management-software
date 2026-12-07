@@ -7,6 +7,7 @@ import { useTerms } from '@/lib/terms'
 import { formatAmount, formatDate, toMinor } from '@/lib/format'
 import RoleGuard from '@/components/RoleGuard'
 import { OnlinePaymentsSection } from './OnlinePayments'
+import { UpdatesSection } from '@/components/layout/UpdateNotice'
 
 interface SettingsFormData {
   name: string; motto?: string; address?: string
@@ -243,6 +244,7 @@ export default function SettingsPage() {
         <CalendarSection />
         <OnlinePaymentsSection sectionStyle={sectionStyle} header={(icon, title, subtitle) => <SectionHeader icon={icon} title={title} subtitle={subtitle} />} />
         <ComputersSection />
+        <UpdatesSection sectionStyle={sectionStyle} header={(icon, title, subtitle) => <SectionHeader icon={icon} title={title} subtitle={subtitle} />} />
       </div>
     </div>
     </RoleGuard>

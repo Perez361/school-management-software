@@ -19,7 +19,8 @@
     "db:seed": "pnpm --filter @sms/db seed",
     "db:ping": "pnpm --filter @sms/db ping",
     "db:inspect": "pnpm --filter @sms/db inspect",
-    "api:dev": "pnpm --filter @sms/api dev"
+    "api:dev": "pnpm --filter @sms/api dev",
+    "release:desktop": "node scripts/bump-desktop-version.mjs"
   },
   "devDependencies": {
     "turbo": "^2.5.0"

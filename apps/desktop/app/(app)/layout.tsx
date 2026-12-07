@@ -10,6 +10,7 @@ import { TermsProvider } from '@/lib/terms'
 import NotificationPanel from '@/components/layout/NotificationPanel'
 import OfflineSupport from '@/components/layout/OfflineSupport'
 import { coveredByLock, LockedScreen, SubscriptionNotice } from '@/components/layout/SubscriptionNotice'
+import { UpdateNotice } from '@/components/layout/UpdateNotice'
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   const { user, loading } = useAuth()
@@ -44,6 +45,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
             <main className="main-content">
               <LiveDataProvider>
                 <OfflineSupport />
+                <UpdateNotice />
                 <SubscriptionNotice billing={billing} />
                 {locked && billing ? <LockedScreen billing={billing} /> : children}
               </LiveDataProvider>

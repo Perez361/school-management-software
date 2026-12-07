@@ -55,7 +55,7 @@ online-first with offline support, bulk reports in the background.
 | 6 | School fee collection ✅ built (test-mode payment pending a Paystack test key) | Business + technical | 2–3 wk | ✅ D12, D13, D14 decided |
 | 7 | Bulk reports ✅ built (R2 keys still to add) | Technical | 1–2 wk | ✅ D15 decided |
 | 8 | Parents mobile app ✅ built (needs Arkesel key, Expo account) | Product | 3–4 wk | ✅ D16, D17 decided |
-| 9 | Release and first school live | Launch | 2 wk | D18, D19, D20 |
+| 9 | Release and first school live 🔨 tooling built; waiting on D5, D18–D20 | Launch | 2 wk | D18, D19, D20 |
 | 10 | Owner console | Business tooling | 1–2 wk | D21 |
 
 Total: about 5–7 months for one developer. Phases 7, 8 and 10 can run in parallel with help.
@@ -501,14 +501,20 @@ push-capable builds, store developer accounts, and the product name (D5).
 **Goal:** the existing school moves onto the platform; installers are signed and update themselves.
 
 **Technical changes**
-- One-time import tool: reads the current `school.db`, converts IDs and money, creates the school
-  and users on the platform. Run on a Neon test branch first and compare counts and totals.
+- ~~One-time import of the old `school.db`~~: not needed (decided 2026-12-07). Schools start fresh
+  on the platform.
 - Windows code signing (so Windows doesn't show "unknown publisher" warnings).
 - Auto-updater (`tauri-plugin-updater`) with releases hosted on file storage or GitHub Releases.
 - Staging → production promotion; backups (Neon point-in-time restore + nightly export).
 - Monitoring and alerts for the API, worker and webhooks.
 
 **Done when:** the first school runs on the platform in production for two weeks without data issues.
+
+**Status (2026-12-07):** built: desktop auto-updater (signed releases on GitHub, off until the
+updater key is set), `pnpm release:desktop` and the release workflow, `/health/ready`, nightly
+exports to R2 (30 days) next to Neon point-in-time restore, and the runbook in docs/release.md.
+No Sentry (decided 2026-12-07): monitoring is an uptime monitor on /health/ready plus Render logs.
+Waiting on you: D5, D18, D19, D20, plan prices (D10), live keys on Render.
 
 **Your decisions**
 - ⛔ **D18. Data protection registration.**
