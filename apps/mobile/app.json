@@ -1,0 +1,36 @@
+{
+  "expo": {
+    "name": "School Parents",
+    "slug": "school-parents",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "scheme": "schoolparents",
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "com.schoolplatform.parents"
+    },
+    "android": {
+      "package": "com.schoolplatform.parents",
+      "adaptiveIcon": {
+        "backgroundColor": "#5C0F0F",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "plugins": [
+      [
+        "expo-notifications",
+        {
+          "color": "#5C0F0F",
+          "defaultChannel": "default"
+        }
+      ],
+      "expo-secure-store",
+      "expo-web-browser"
+    ]
+  }
+}
