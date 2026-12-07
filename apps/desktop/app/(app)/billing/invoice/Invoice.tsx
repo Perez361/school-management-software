@@ -1,14 +1,16 @@
 'use client'
 // One invoice: what was charged, every payment against it, and the balance.
-// Payments are corrected by reversing them; an unpaid invoice can be voided.
+// Cash payments are corrected by reversing them; online payments are refunded
+// through Paystack (administrators). An unpaid invoice can be voided.
 import { useCallback, useEffect, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import Link from 'next/link'
-import { ArrowLeft, Download, Plus } from 'lucide-react'
+import { ArrowLeft, Download, Globe, Plus } from 'lucide-react'
 import { CediReceipt } from '@/components/CediIcons'
 import { api, InvoiceDetail } from '@/lib/api'
 import { useAuth } from '@/lib/auth-context'
 import { formatAmount, formatDate } from '@/lib/format'
+import { OnlinePaymentPanel } from './OnlinePayment'
 
 const METHOD_LABELS: Record<string, string> = {
   cash: 'Cash', mobile_money: 'Mobile money', bank_transfer: 'Bank transfer', cheque: 'Cheque', card: 'Card', other: 'Other',
@@ -18,12 +20,13 @@ const small: React.CSSProperties = { padding: '4px 10px', borderRadius: 7, borde
 export default function InvoicePage() {
   const searchParams = useSearchParams()
   const invoiceId = searchParams.get('id') ?? ''
-  const { school } = useAuth()
+  const { school, can } = useAuth()
 
   const [invoice, setInvoice] = useState<InvoiceDetail | null>(null)
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
+  const [payingOnline, setPayingOnline] = useState(false)
 
   const load = useCallback(() => {
     if (!invoiceId) { setLoading(false); return }
@@ -36,6 +39,15 @@ export default function InvoicePage() {
     if (!reason || reason.trim().length < 3) return
     setBusy(paymentId); setError('')
     try { await api.reversePayment(paymentId, reason.trim()); await load() }
+    catch (e: unknown) { setError(e instanceof Error ? e.message : String(e)) }
+    finally { setBusy('') }
+  }
+
+  async function refund(paymentId: string, receiptNo: string | null, amountMinor: number) {
+    const reason = prompt(`Refund GH₵ ${formatAmount(amountMinor)} (${receiptNo ?? 'online payment'}) to the parent through Paystack?\n\nWhy is it being refunded? (e.g. paid twice)`)
+    if (!reason || reason.trim().length < 3) return
+    setBusy(paymentId); setError('')
+    try { await api.refundPayment(paymentId, reason.trim()); await load() }
     catch (e: unknown) { setError(e instanceof Error ? e.message : String(e)) }
     finally { setBusy('') }
   }
@@ -153,6 +165,11 @@ export default function InvoicePage() {
               <Plus size={15} /> Record payment
             </Link>
           )}
+          {!voided && invoice.balanceMinor > 0 && !payingOnline && (
+            <button type="button" onClick={() => setPayingOnline(true)} style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '10px 18px', background: 'var(--surface)', color: 'var(--navy)', border: '1px solid var(--border)', borderRadius: 10, fontFamily: 'system-ui', fontSize: 13, fontWeight: 600, cursor: 'pointer', whiteSpace: 'nowrap' }}>
+              <Globe size={15} /> Take online payment
+            </button>
+          )}
           <button onClick={handleDownload} style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '10px 20px', background: 'var(--navy)', color: 'var(--gold-pale)', border: 'none', borderRadius: 10, fontFamily: 'system-ui', fontSize: 13, fontWeight: 600, cursor: 'pointer', boxShadow: '0 2px 10px rgba(139,26,26,0.2)', whiteSpace: 'nowrap' }}>
             <Download size={15} /> Download PDF
           </button>
@@ -161,6 +178,10 @@ export default function InvoicePage() {
 
       <div style={{ padding: 'clamp(12px,3vw,28px) clamp(16px,4vw,32px)', maxWidth: 720, display: 'flex', flexDirection: 'column', gap: 16 }}>
         {error && <div style={{ padding: '12px 16px', borderRadius: 10, background: '#fef2f2', border: '1px solid #fecaca', fontFamily: 'system-ui', fontSize: 13, color: '#b91c1c' }}>{error}</div>}
+
+        {payingOnline && (
+          <OnlinePaymentPanel invoiceId={invoice.id} balanceMinor={invoice.balanceMinor} onPaid={() => void load()} onClose={() => setPayingOnline(false)} />
+        )}
 
         <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 14, overflow: 'hidden' }}>
           <div style={{ padding: '14px 22px', borderBottom: '1px solid var(--border-soft)', background: 'var(--gold-pale)', display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -223,14 +244,18 @@ export default function InvoicePage() {
             : invoice.payments.map((p, i) => (
               <div key={p.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, padding: '12px 22px', borderBottom: i < invoice.payments.length - 1 ? '1px solid var(--border-soft)' : 'none', fontFamily: 'system-ui', fontSize: 13 }}>
                 <div>
-                  <div style={{ fontWeight: 600, color: 'var(--navy)' }}>{p.receiptNo} · {METHOD_LABELS[p.method] ?? p.method}</div>
+                  <div style={{ fontWeight: 600, color: 'var(--navy)' }}>
+                    {p.receiptNo} · {p.paystackReference ? 'Online · ' : ''}{METHOD_LABELS[p.method] ?? p.method}
+                  </div>
                   <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{formatDate(p.paidAt)}{p.notes ? ` · ${p.notes}` : ''}</div>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                   <span style={{ fontFamily: 'Georgia, serif', fontWeight: 700, color: p.status === 'reversed' ? 'var(--text-muted)' : '#15803d', textDecoration: p.status === 'reversed' ? 'line-through' : 'none' }}>GH₵ {formatAmount(p.amountMinor)}</span>
                   {p.status === 'reversed'
-                    ? <span style={{ fontSize: 11, fontWeight: 600, color: '#b91c1c' }}>Reversed</span>
-                    : <button type="button" onClick={() => reverse(p.id, p.receiptNo)} disabled={busy !== ''} style={{ ...small, color: '#b91c1c' }}>{busy === p.id ? '…' : 'Reverse'}</button>}
+                    ? <span style={{ fontSize: 11, fontWeight: 600, color: '#b91c1c' }}>{p.paystackReference ? 'Refunded' : 'Reversed'}</span>
+                    : p.paystackReference
+                      ? (can('settings') && <button type="button" onClick={() => refund(p.id, p.receiptNo, p.amountMinor)} disabled={busy !== ''} style={{ ...small, color: '#b91c1c' }}>{busy === p.id ? '…' : 'Refund'}</button>)
+                      : <button type="button" onClick={() => reverse(p.id, p.receiptNo)} disabled={busy !== ''} style={{ ...small, color: '#b91c1c' }}>{busy === p.id ? '…' : 'Reverse'}</button>}
                 </div>
               </div>
             ))}

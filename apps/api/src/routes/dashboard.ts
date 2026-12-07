@@ -86,8 +86,32 @@ export const dashboardRoutes: FastifyPluginAsyncZod = async (app) => {
           .orderBy(sql`sum(b.balance_minor)`, 'desc').limit(25).execute()
         for (const o of owing) {
           notes.push({ id: `fee_${o.id}_${o.owedMinor}`, kind: 'fee_owed', severity: 'warning', title: 'Outstanding fees',
-            body: `${o.name} owes GHS ${(o.owedMinor / 100).toFixed(2)} this term`, refId: o.id, refName: o.name })
+            body: `${o.name} owes GH₵ ${(o.owedMinor / 100).toFixed(2)} this term`, refId: o.id, refName: o.name })
         }
+      }
+
+      // Fees paid online in the last three days: the school hears about them without looking.
+      const paidOnline = await tx.selectFrom('payments as p').innerJoin('students as s', 's.id', 'p.studentId')
+        .select(['p.id', 'p.amountMinor', 'p.receiptNo', 'p.invoiceId', 's.name'])
+        .where('p.paystackReference', 'is not', null).where('p.status', '=', 'success').where('p.deletedAt', 'is', null)
+        .where(sql<boolean>`p.paid_at >= now() - interval '3 days'`)
+        .orderBy('p.paidAt', 'desc').limit(25).execute()
+      for (const p of paidOnline) {
+        notes.push({ id: `paid_online_${p.id}`, kind: 'fee_paid_online', severity: 'info', title: 'Fee paid online',
+          body: `GH₵ ${(Number(p.amountMinor) / 100).toFixed(2)} received for ${p.name}${p.receiptNo ? ` (receipt ${p.receiptNo})` : ''}`,
+          refId: p.invoiceId ?? p.id, refName: p.name })
+      }
+
+      // Differences the last payment check with Paystack found.
+      const lastCheck = await tx.selectFrom('feeReconciliations').select(['day', 'problems'])
+        .where('deletedAt', 'is', null).orderBy('day', 'desc').limit(1).executeTakeFirst()
+      const problems = (lastCheck?.problems ?? []) as { reference: string; detail: string }[]
+      for (const p of problems.slice(0, 10)) {
+        notes.push({ id: `payment_check_${lastCheck!.day}_${p.reference}`, kind: 'payment_check', severity: 'error', title: 'Online payment needs checking',
+          body: `${p.reference}: ${p.detail}`, refId: p.reference, refName: p.reference })
+      }
+
+      if (termId) {
 
         const weak = await tx.selectFrom('results as r').innerJoin('students as s', 's.id', 'r.studentId')
           .select(['s.id', 's.name', sql<number>`round(avg(r.total), 1)::float8`.as('average')])

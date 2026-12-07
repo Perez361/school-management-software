@@ -48,11 +48,11 @@ online-first with offline support, bulk reports in the background.
 |---|---|---|---|---|
 | 0 | Monorepo and tooling ✅ done | Technical | 1 wk | none |
 | 1 | Online database ✅ done | Technical | 1–2 wk | ✅ D1, D2 decided |
-| 2 | API server ✅ built, not deployed | Technical | 3–4 wk | ✅ D3, D4 decided |
+| 2 | API server ✅ done, live on Render | Technical | 3–4 wk | ✅ D3, D4 decided |
 | 3 | Desktop app goes online ✅ done | Technical | 2–3 wk | D5 (before Phase 9) |
 | 4 | Offline mode ✅ done | Technical | 2–3 wk | D6, D7 (recommendations used) |
-| 5 | Subscriptions and seats | Business + technical | 1–2 wk | D8, D9, D10, D11 |
-| 6 | School fee collection | Business + technical | 2–3 wk | D12, D13, D14 |
+| 5 | Subscriptions and seats ✅ built | Business + technical | 1–2 wk | D10 prices still open |
+| 6 | School fee collection ✅ built (test-mode payment pending a Paystack test key) | Business + technical | 2–3 wk | ✅ D12, D13, D14 decided |
 | 7 | Bulk reports | Technical | 1–2 wk | ✅ D15 decided |
 | 8 | Parents mobile app | Product | 3–4 wk | D16, D17 |
 | 9 | Release and first school live | Launch | 2 wk | D18, D19, D20 |
@@ -391,32 +391,38 @@ payment, become read-only, pay, and be restored, all in Paystack test mode.
 
 **Goal:** schools bill students and collect fees through Paystack; money goes straight to the school.
 
+**How parents pay (decided 2026-12-07):** in the parents' app (Phase 8), which also alerts them to
+amounts owed and payments made, or in person at the school. Schools do **not** send payment links.
+Until the app exists, the school's accountant can start a Paystack payment (MoMo or card) for a
+parent at the desk; the app reuses the same server flow.
+
 **Technical changes**
-- Fee setup per school: fee items (tuition, PTA, feeding…), per term, per class or whole school.
-- Student invoices per term, with balances; cash payments still recordable at the school.
+- Fee setup per school: fee items (tuition, PTA, feeding…), per term, per class or whole school. ✅ (Phase 2)
+- Student invoices per term, with balances; cash payments still recordable at the school. ✅ (Phase 2)
 - **Paystack subaccount** per school: the admin enters the school's bank or mobile-money payout
   details; the API creates the subaccount with your commission.
-- Payment flow: parent → Pay → Paystack checkout (card or mobile money) → webhook → server confirms
-  with Paystack's **verify** call → payment marked paid → receipt issued → parent and school notified.
+- Payment flow: payer → Paystack checkout (card or mobile money) → webhook → server confirms
+  with Paystack's **verify** call → payment recorded → receipt issued → school notified.
   A payment is never marked paid just because the app says so.
+- Each payment charges the parent the invoice amount **plus Paystack's fee**; the platform's
+  **1.5%** goes to the main account, the rest settles to the school.
 - Daily **reconciliation** job compares Paystack's records with yours and flags differences.
 - Refunds through Paystack's refund API, admin only, recorded in the audit log.
-- The current `Payment` table data is converted into the new invoice/payment model.
 
-**Done when:** a test parent pays a test invoice in Paystack test mode; the school's balance,
+**Done when:** a test payer pays a test invoice in Paystack test mode; the school's balance,
 receipt, and reconciliation report are all correct.
 
+**Status (2026-12-07):** built and tested against a stand-in for Paystack (API, desktop and
+database tests). The real test-mode payment waits for a Paystack **test** secret key in `.env`
+and on Render. Built: payout account → subaccount (Settings), "Take online payment" on an invoice,
+webhook + check + return-page confirmation, refunds (admin), daily reconciliation, and
+notifications for payments received and problems found.
+
 **Your decisions**
-- ⛔ **D12. Where school money goes.**
-  Options: (a) Paystack subaccount per school, money settles straight to the school;
-  (b) all money comes to your account and you pay schools out.
-  *Recommendation:* (a). With (b) you are holding other people's money, which brings licensing,
-  liability and bookkeeping burdens. Confirm with Paystack Ghana that subaccounts fit your setup.
-- ⛔ **D13. Your commission on school fees.**
-  Options: percentage per payment, flat amount per payment, none (subscription only), or different
-  per plan.
-- ⛔ **D14. Who pays Paystack's transaction fee.**
-  Options: the parent (added on top), the school (deducted), or you (from your commission).
+- ✅ **D12. Where school money goes:** a Paystack subaccount per school; money settles straight to
+  the school, so the platform never holds school money.
+- ✅ **D13. Your commission:** 1.5% of each online fee payment (not on cash paid at the school).
+- ✅ **D14. Who pays Paystack's fee:** the parent, added on top at checkout.
 
 ---
 
@@ -449,15 +455,19 @@ receipt, and reconciliation report are all correct.
 
 ## Phase 8 — Parents mobile app
 
-**Goal:** parents see their children's information and pay fees from their phones.
+**Goal:** the parents' window into the school: their children's records and performance, notices
+from the school, and fee payments, from their phones.
 
 **Technical changes**
 - `apps/mobile` with Expo (Android and iOS from one codebase), sharing types and rules with the
   rest through `packages/shared`.
 - Sign in with phone number + SMS code.
-- Per child: attendance, published results and report cards, fee invoices and balance.
-- Pay fees with Paystack (card / mobile money), receipt history.
-- Push notifications: fee reminders, results published, announcements.
+- Per child: school records, attendance, how they are performing (published results and report
+  cards), fee invoices and balance.
+- **Notices from the school:** PTA meetings, events and emergencies, sent from the desktop app;
+  emergencies flagged as urgent.
+- Pay fees with Paystack (card / mobile money) through the Phase 6 flow, receipt history.
+- Push notifications: amounts owed, payments received, results published, notices.
 - Offline: shows the last loaded data; no changes offline.
 
 **Done when:** pilot parents can sign in, see results, pay fees, and receive notifications.
@@ -528,9 +538,9 @@ receipt, and reconciliation report are all correct.
 | D9 | What a seat is | Phase 5 | ✅ One active staff login |
 | D10 | Plans, prices, limits | Phase 5 | ⛔ Limits suggested; you fill in prices |
 | D11 | Trial and lapse rules | Phase 5 | ✅ 30-day trial, 14 days read-only |
-| D12 | Where school money goes | Phase 6 | Paystack subaccounts |
-| D13 | Your commission on fees | Phase 6 | You decide |
-| D14 | Who pays Paystack's fee | Phase 6 | You decide |
+| D12 | Where school money goes | Phase 6 | ✅ Decided: Paystack subaccount per school |
+| D13 | Your commission on fees | Phase 6 | ✅ Decided: 1.5% of online fee payments |
+| D14 | Who pays Paystack's fee | Phase 6 | ✅ Decided: the parent, on top |
 | D15 | File storage | Phase 7 | ✅ Decided: Cloudflare R2 |
 | D16 | SMS provider | Phase 8 | You choose |
 | D17 | Mobile platforms | Phase 8 | Android first |

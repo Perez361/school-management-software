@@ -3,8 +3,8 @@
 import { createHmac, randomBytes, randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { accessFor, addMonths, syncPlans } from '../src/lib/billing.js'
-import { validPaystackSignature, type CheckoutInput, type Paystack, type PaystackTransaction } from '../src/lib/paystack.js'
-import { addStaffLogin, as, hasDatabase, setUp, signUpSchool, TEST_PAYSTACK_KEY, type TestContext, type TestSchool } from './helpers.js'
+import { validPaystackSignature, type PaystackTransaction } from '../src/lib/paystack.js'
+import { addStaffLogin, as, fakePaystack, hasDatabase, setUp, signUpSchool, TEST_PAYSTACK_KEY, type TestContext, type TestSchool } from './helpers.js'
 
 const DAY = 86_400_000
 
@@ -50,33 +50,6 @@ describe('subscription rules', () => {
     await expect(syncPlans(db, [{ ...plan, code: 'trial' }])).rejects.toThrow(/reserved/)
   })
 })
-
-/** Stands in for Paystack: records checkouts, and payments are made by the test. */
-function fakePaystack() {
-  const started: CheckoutInput[] = []
-  const transactions = new Map<string, PaystackTransaction>()
-  const client: Paystack = {
-    async initialize(input) {
-      started.push(input)
-      return { authorizationUrl: `https://checkout.paystack.com/${input.reference}` }
-    },
-    async verify(reference) {
-      if (!started.some((s) => s.reference === reference)) return null
-      return transactions.get(reference) ?? { reference, status: 'abandoned', amount: 0, currency: 'GHS', channel: null, paidAt: null }
-    },
-  }
-  return {
-    client,
-    started,
-    /** The payer completes the Paystack page. */
-    pay(reference: string, overrides: Partial<PaystackTransaction> = {}): PaystackTransaction {
-      const s = started.find((x) => x.reference === reference)!
-      const txn = { reference, status: 'success', amount: s.amountMinor, currency: s.currency, channel: 'mobile_money', paidAt: new Date(), ...overrides }
-      transactions.set(reference, txn)
-      return txn
-    },
-  }
-}
 
 describe.skipIf(!hasDatabase)('subscriptions and seats', () => {
   const paystack = fakePaystack()

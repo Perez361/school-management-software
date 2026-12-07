@@ -26,6 +26,20 @@ const KIND_META: Record<string, {
     bg:    'rgba(29,78,216,0.08)',
     href:  '/billing',
   },
+  fee_paid_online: {
+    label: 'Fees Paid Online',
+    icon:  <CediSign size={14} />,
+    color: '#15803d',
+    bg:    'rgba(22,163,74,0.08)',
+    href:  '/billing',
+  },
+  payment_check: {
+    label: 'Payment Check',
+    icon:  <AlertCircle size={14} />,
+    color: '#b91c1c',
+    bg:    'rgba(185,28,28,0.08)',
+    href:  '/billing',
+  },
   poor_performance: {
     label: 'Low Performance',
     icon:  <TrendingDown size={14} />,
@@ -57,7 +71,7 @@ const KIND_META: Record<string, {
 }
 
 // Display order — critical first, informational last
-const KIND_ORDER = ['absent', 'fee_owed', 'poor_performance', 'unassigned_staff', 'empty_class', 'no_parent'] as const
+const KIND_ORDER = ['payment_check', 'fee_paid_online', 'absent', 'fee_owed', 'poor_performance', 'unassigned_staff', 'empty_class', 'no_parent'] as const
 
 function SeverityIcon({ severity }: { severity: string }) {
   if (severity === 'error')   return <AlertCircle   size={14} color="#b91c1c" />

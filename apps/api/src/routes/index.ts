@@ -5,6 +5,7 @@ import { authRoutes, type AuthRouteOptions } from './auth.js'
 import { billingRoutes } from './billing.js'
 import { classRoutes } from './classes.js'
 import { dashboardRoutes } from './dashboard.js'
+import { feePaymentRoutes } from './fee-payments.js'
 import { feeRoutes } from './fees.js'
 import { parentRoutes } from './parents.js'
 import { promotionRoutes } from './promotion.js'
@@ -38,6 +39,7 @@ export const routes: FastifyPluginAsyncZod<RouteOptions> = async (app, { db, tok
   await app.register(assessmentRoutes)
   await app.register(attendanceRoutes)
   await app.register(feeRoutes)
+  await app.register(feePaymentRoutes, { db, paystack, publicUrl: config.API_PUBLIC_URL ?? null })
   await app.register(promotionRoutes)
   await app.register(reportRoutes)
   await app.register(dashboardRoutes)

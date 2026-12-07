@@ -6,6 +6,7 @@ import { api, School, Device } from '@/lib/api'
 import { useTerms } from '@/lib/terms'
 import { formatAmount, formatDate, toMinor } from '@/lib/format'
 import RoleGuard from '@/components/RoleGuard'
+import { OnlinePaymentsSection } from './OnlinePayments'
 
 interface SettingsFormData {
   name: string; motto?: string; address?: string
@@ -228,7 +229,7 @@ export default function SettingsPage() {
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 6 }}><div style={{ width: 24, height: 3, background: 'var(--gold)', borderRadius: 2 }} /><span style={{ fontFamily: 'system-ui', fontSize: 10, letterSpacing: '0.12em', textTransform: 'uppercase', color: 'var(--gold)', fontWeight: 700 }}>Administration</span></div>
           <h1 style={{ fontFamily: 'Georgia, serif', fontSize: 'clamp(20px,4vw,26px)', fontWeight: 700, color: 'var(--navy)', letterSpacing: '-0.02em' }}>Settings</h1>
-          <p style={{ fontFamily: 'system-ui', fontSize: 12, color: 'var(--text-secondary)', marginTop: 5 }}>School information, academic calendar and computers</p>
+          <p style={{ fontFamily: 'system-ui', fontSize: 12, color: 'var(--text-secondary)', marginTop: 5 }}>School information, academic calendar, online fee payments and computers</p>
         </div>
         {currentTerm && (
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, background: 'var(--navy)', borderRadius: 10, padding: '10px 16px', border: '1px solid rgba(201,168,76,0.2)', flexShrink: 0 }}>
@@ -240,6 +241,7 @@ export default function SettingsPage() {
       <div style={{ padding: 'clamp(12px,3vw,24px) clamp(16px,4vw,32px)', maxWidth: 680 }}>
         <SettingsForm school={school} onSaved={setSchool} />
         <CalendarSection />
+        <OnlinePaymentsSection sectionStyle={sectionStyle} header={(icon, title, subtitle) => <SectionHeader icon={icon} title={title} subtitle={subtitle} />} />
         <ComputersSection />
       </div>
     </div>

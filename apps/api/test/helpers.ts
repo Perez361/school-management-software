@@ -6,7 +6,7 @@ import { purgeSchool } from '@sms/db/admin'
 import { loadEnv } from '@sms/db/env'
 import { buildApp, type App } from '../src/app.js'
 import { loadConfig } from '../src/config.js'
-import type { Paystack } from '../src/lib/paystack.js'
+import type { CheckoutInput, Paystack, PaystackTransaction, SubaccountInput } from '../src/lib/paystack.js'
 
 loadEnv()
 export const databaseUrl = process.env.DATABASE_URL_UNPOOLED
@@ -105,4 +105,67 @@ export async function addStaffLogin(ctx: TestContext, school: TestSchool, role: 
   })
   if (login.statusCode !== 200) throw new Error(`staff login failed: ${login.statusCode} ${login.body}`)
   return { staffNo: staff.body.staffNo as string, userId: user.body.id as string, token: login.json().accessToken as string, password }
+}
+
+/**
+ * Stands in for Paystack: records checkouts, subaccounts and refunds, and the
+ * test plays the payer with pay().
+ */
+export function fakePaystack() {
+  const started: CheckoutInput[] = []
+  const transactions = new Map<string, PaystackTransaction>()
+  const subaccounts: (SubaccountInput & { code: string })[] = []
+  const refunds: { reference: string; note: string; refundReference: string }[] = []
+  const banks = {
+    bank: [{ name: 'GCB Bank', code: '040100', type: 'ghipss' }, { name: 'Ecobank Ghana', code: '130100', type: 'ghipss' }],
+    mobile_money: [{ name: 'MTN Mobile Money', code: 'MTN', type: 'mobile_money' }, { name: 'Telecel Cash', code: 'VOD', type: 'mobile_money' }],
+  }
+  const client: Paystack = {
+    async initialize(input) {
+      started.push(input)
+      return { authorizationUrl: `https://checkout.paystack.com/${input.reference}` }
+    },
+    async verify(reference) {
+      if (!started.some((s) => s.reference === reference)) return null
+      return transactions.get(reference) ?? { reference, status: 'abandoned', amount: 0, currency: 'GHS', channel: null, paidAt: null }
+    },
+    async listTransactions({ from, to }) {
+      const list = [...transactions.values()].filter((t) => t.status === 'success' && t.paidAt && t.paidAt >= from && t.paidAt < to)
+      return { transactions: list, pageCount: 1 }
+    },
+    async listBanks(kind) {
+      return banks[kind]
+    },
+    async createSubaccount(input) {
+      const code = `ACCT_test${subaccounts.length + 1}${Math.random().toString(36).slice(2, 8)}`
+      subaccounts.push({ ...input, code })
+      return { subaccountCode: code, settlementBank: input.bankCode, accountName: 'DEMO SCHOOL ACCOUNT', active: true }
+    },
+    async updateSubaccount(code, input) {
+      const i = subaccounts.findIndex((s) => s.code === code)
+      subaccounts[i] = { ...input, code }
+      return { subaccountCode: code, settlementBank: input.bankCode, accountName: 'DEMO SCHOOL ACCOUNT', active: true }
+    },
+    async refund(reference, note, refundReference) {
+      refunds.push({ reference, note, refundReference })
+      return { id: String(refunds.length), status: 'pending', amount: transactions.get(reference)?.amount ?? 0 }
+    },
+  }
+  return {
+    client,
+    started,
+    subaccounts,
+    refunds,
+    transactions,
+    /** The payer completes the Paystack page. */
+    pay(reference: string, overrides: Partial<PaystackTransaction> = {}): PaystackTransaction {
+      const s = started.find((x) => x.reference === reference)!
+      const txn: PaystackTransaction = {
+        reference, status: 'success', amount: s.amountMinor, currency: s.currency, channel: 'mobile_money', paidAt: new Date(),
+        metadata: s.metadata, ...overrides,
+      }
+      transactions.set(reference, txn)
+      return txn
+    },
+  }
 }

@@ -186,7 +186,7 @@ export const feeRoutes: FastifyPluginAsyncZod = async (app) => {
       const lines = await tx.selectFrom('invoiceLines').select(['id', 'feeItemId', 'description', 'amountMinor'])
         .where('invoiceId', '=', invoice.id).where('deletedAt', 'is', null).orderBy('createdAt').execute()
       const payments = await tx.selectFrom('payments')
-        .select(['id', 'receiptNo', 'amountMinor', 'method', 'status', 'isProvisional', 'paidAt', 'notes'])
+        .select(['id', 'receiptNo', 'amountMinor', 'method', 'status', 'isProvisional', 'paidAt', 'notes', 'paystackReference'])
         .where('invoiceId', '=', invoice.id).where('deletedAt', 'is', null).orderBy('paidAt').execute()
       return { ...invoice, lines, payments }
     }))
@@ -269,8 +269,9 @@ export const feeRoutes: FastifyPluginAsyncZod = async (app) => {
       return selectInvoices(tx).where('i.id', '=', row.id).executeTakeFirstOrThrow()
     }))
 
-  // ── Payments recorded at the school ──────────────────────────────────────
-  // (Online payments through Paystack come in Phase 6.)
+  // ── Payments ─────────────────────────────────────────────────────────────
+  // Recorded at the school here; online payments arrive through
+  // routes/fee-payments.ts with a paystackReference.
 
   app.get('/payments', {
     config: billing,
@@ -282,7 +283,7 @@ export const feeRoutes: FastifyPluginAsyncZod = async (app) => {
         .innerJoin('students as s', 's.id', 'p.studentId')
         .leftJoin('studentInvoices as i', 'i.id', 'p.invoiceId')
         .select(['p.id', 'p.receiptNo', 'p.studentId', 's.name as studentName', 's.studentNo', 'p.invoiceId',
-          'i.invoiceNo', 'p.amountMinor', 'p.currency', 'p.method', 'p.status', 'p.isProvisional', 'p.paidAt', 'p.notes'])
+          'i.invoiceNo', 'p.amountMinor', 'p.currency', 'p.method', 'p.status', 'p.isProvisional', 'p.paidAt', 'p.notes', 'p.paystackReference'])
         .where('p.deletedAt', 'is', null)
       if (studentId) query = query.where('p.studentId', '=', studentId)
       if (invoiceId) query = query.where('p.invoiceId', '=', invoiceId)
@@ -305,6 +306,10 @@ export const feeRoutes: FastifyPluginAsyncZod = async (app) => {
     schema: { params: idParams, body: z.object({ reason: z.string().trim().min(3).max(500) }) },
   }, async (request) =>
     request.withSchool(async (tx) => {
+      const online = await tx.selectFrom('payments').select('paystackReference')
+        .where('id', '=', request.params.id).where('deletedAt', 'is', null).executeTakeFirst()
+      // Reversing an online payment here would leave the parent's money with the school.
+      if (online?.paystackReference) throw conflict('This was paid online. Refund it through Paystack instead, so the parent gets the money back.')
       const row = await tx.updateTable('payments').set({ status: 'reversed' })
         .where('id', '=', request.params.id).where('status', '=', 'success').where('deletedAt', 'is', null)
         .returning(['id', 'receiptNo', 'amountMinor', 'status']).executeTakeFirst()

@@ -155,8 +155,35 @@ Grading is the same as the desktop app:
 | POST | `/invoices/:id/void` | billing | `{ reason }`. Refused while the invoice has payments. |
 | GET | `/payments?studentId&invoiceId&termId` | billing | |
 | POST | `/payments` | billing | `{ studentId, amountMinor, method, invoiceId?, paidAt?, notes? }`. Gives a receipt number (`RCT-000001`). A payment of more than the invoice's balance is refused (409). |
-| POST | `/payments/:id/reverse` | billing | `{ reason }`. Mistakes are reversed, never edited. |
+| POST | `/payments/:id/reverse` | billing | `{ reason }`. Mistakes are reversed, never edited. Refused (409) for an online payment: refund it instead. |
 | GET | `/fees/summary?termId&classId` | billing | `{ totalMinor, collectedMinor, outstandingMinor, invoiceCount }` |
+
+## Online fee payments (Paystack)
+
+Money goes straight to the school through its own Paystack subaccount. The parent pays the amount
+plus Paystack's fee (1.95%), and the platform keeps 1.5% of the amount (`apps/api/src/fee-pricing.ts`).
+Parents will pay from the parents' app (Phase 8); for now the school's accountant can start a
+payment for a parent at the desk. A payment is recorded only once Paystack confirms it, with a
+receipt number like any other payment; payments also carry `paystackReference`.
+
+| Method | Path | Access | Notes |
+|---|---|---|---|
+| GET | `/payouts` | settings | `{ paymentsEnabled, pricing: { commissionPercent, paystackPercent }, account }`. `account` is null until set up; its number shows only the last 4 digits. |
+| GET | `/payouts/banks?kind` | settings | `kind`: `bank` or `mobile_money`. Paystack's Ghana banks or MoMo providers: `[{ name, code, type }]`. |
+| PUT | `/payouts` | settings | `{ kind, bankCode, accountNumber, accountName }`. Creates (or updates) the school's Paystack subaccount with the platform's 1.5% share. 400 when Paystack refuses the details. |
+| GET | `/fees/online-price?amountMinor` | billing | `{ amountMinor, feeMinor, commissionMinor, chargedMinor }`: what the parent pays for that amount. |
+| POST | `/fees/checkout` | billing | `{ invoiceId, amountMinor?, email? }` (amount defaults to the balance; email for Paystack's receipt, else the parent's, else the school's) → `{ reference, authorizationUrl, amountMinor, feeMinor, chargedMinor }`. `503 unavailable` until the school has a payout account. |
+| POST | `/fees/checkouts/:reference/check` | billing | asks Paystack → `{ status: "pending" | "success" | "failed" | "abandoned", receiptNo }` |
+| GET | `/fees/return?reference` | public | the page Paystack sends the payer's browser to; confirms the payment and shows the receipt number |
+| POST | `/payments/:id/refund` | settings | `{ reason }`. Full refund of an online payment through Paystack; the payment becomes `reversed` (owed again) and the refund is tracked until Paystack's `refund.processed` / `refund.failed` webhook. |
+| GET | `/fees/reconciliation` | billing | the last 14 daily checks: `[{ day, checked, matched, fixed, problems: [{ kind, reference, detail }], ranAt }]` |
+| POST | `/fees/reconciliation` | billing | `{ day? }` (default yesterday): compares that day's Paystack payments with ours now. |
+
+The same webhook (`POST /webhooks/paystack`) confirms fee payments (`charge.success` with
+`metadata.purpose = "school_fee"`) and refunds. Once a day the API compares the previous day's
+payments with Paystack: a payment Paystack confirmed but we missed is recorded, checkouts left
+unfinished for over an hour are closed, and anything else is listed as a problem (also shown in
+the school's notifications).
 
 ## Offline changes
 

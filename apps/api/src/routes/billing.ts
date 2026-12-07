@@ -7,11 +7,12 @@
 // the browser landing on /billing/return, or the desktop checking the
 // reference. All three run the same idempotent settlePayment().
 import { createHash, randomBytes } from 'node:crypto'
-import type { Database } from '@sms/db'
+import type { Database, Tx } from '@sms/db'
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod'
 import { z } from 'zod'
 import { billingSummary, settlePayment, type SchoolAccess } from '../lib/billing.js'
 import { AppError, badRequest, notFound, unauthorized } from '../lib/errors.js'
+import { FEE_PURPOSE, paymentIdFromRefundReference, settleFeeCheckout } from '../lib/fee-payments.js'
 import { toTransaction, validPaystackSignature, type Paystack } from '../lib/paystack.js'
 
 export interface BillingRouteOptions {
@@ -182,13 +183,55 @@ export const billingRoutes: FastifyPluginAsyncZod<BillingRouteOptions> = async (
           .values({ id: createHash('sha256').update(raw).digest('hex'), event: String(event.event ?? 'unknown'), reference: ref, payload: raw.toString('utf8') })
           .onConflict((oc) => oc.column('id').doNothing())
           .returning('id').executeTakeFirst()
-        if (!fresh || event.event !== 'charge.success' || !ref) return null
-        return settlePayment(tx, ref, toTransaction(event.data!))
+        if (!fresh) return null
+        if (typeof event.event === 'string' && event.event.startsWith('refund.')) {
+          await applyRefundEvent(tx, event.event, event.data ?? {})
+          return null
+        }
+        if (event.event !== 'charge.success' || !ref) return null
+        const txn = toTransaction(event.data!)
+        // School fees (Phase 6) and subscriptions share the one webhook.
+        if (txn.metadata?.purpose === FEE_PURPOSE) {
+          await settleFeeCheckout(tx, ref, txn)
+          return null
+        }
+        return settlePayment(tx, ref, txn)
       })
       if (outcome?.status === 'success') schoolAccess.forget(outcome.schoolId)
       return reply.status(200).send({ received: true })
     })
   })
+}
+
+/**
+ * Paystack's refund.processed / refund.failed events: marks our refund done or
+ * failed. The payment is found from our refund reference (RF-<payment id>), or
+ * from the refunded transaction's reference; events we can't match are only stored.
+ */
+async function applyRefundEvent(tx: Tx, name: string, data: Record<string, unknown>) {
+  const status = name === 'refund.processed' ? 'processed' : name === 'refund.failed' ? 'failed' : null
+  if (!status) return // refund.pending / refund.processing: nothing to change yet
+  const nested = data.transaction as { reference?: unknown } | undefined
+  const txnRef = typeof data.transaction_reference === 'string' ? data.transaction_reference
+    : typeof nested?.reference === 'string' ? nested.reference : null
+  const paymentId = paymentIdFromRefundReference(data.reference ?? data.refund_reference)
+  const payment = paymentId && /^[0-9a-f-]{36}$/i.test(paymentId)
+    ? await tx.selectFrom('payments').select(['id', 'schoolId', 'paystackReference']).where('id', '=', paymentId).executeTakeFirst()
+    : txnRef
+      ? await tx.selectFrom('payments').select(['id', 'schoolId', 'paystackReference']).where('paystackReference', '=', txnRef).executeTakeFirst()
+      : undefined
+  if (!payment) return
+  const ref = payment.paystackReference
+  const refund = await tx.updateTable('paymentRefunds').set({ status })
+    .where('paymentId', '=', payment.id).where('status', '=', 'pending')
+    .returning('id').executeTakeFirst()
+  if (!refund) return
+  // A failed refund means the school still has the money: the payment stands.
+  if (status === 'failed') await tx.updateTable('payments').set({ status: 'success' }).where('id', '=', payment.id).execute()
+  await tx.insertInto('auditLog').values({
+    schoolId: payment.schoolId, action: `payment.refund_${status}`, entity: 'payments', entityId: payment.id,
+    data: JSON.stringify({ reference: ref }),
+  }).execute()
 }
 
 function returnPage(status: string): string {

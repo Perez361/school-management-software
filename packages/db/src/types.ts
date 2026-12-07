@@ -122,6 +122,31 @@ export interface Devices {
   version: Generated<number>;
 }
 
+export interface FeeCheckouts {
+  amountMinor: number;
+  changeSeq: Generated<number>;
+  channel: string | null;
+  chargedMinor: number;
+  commissionMinor: number;
+  createdAt: Generated<Timestamp>;
+  currency: Generated<string>;
+  deletedAt: Timestamp | null;
+  feeMinor: number;
+  id: Generated<string>;
+  invoiceId: string;
+  paidAt: Timestamp | null;
+  payerEmail: string;
+  paymentId: string | null;
+  reference: string;
+  schoolId: string;
+  startedBy: string | null;
+  status: Generated<string>;
+  studentId: string;
+  subaccountCode: string;
+  updatedAt: Generated<Timestamp>;
+  version: Generated<number>;
+}
+
 export interface FeeItems {
   amountMinor: number;
   changeSeq: Generated<number>;
@@ -133,6 +158,22 @@ export interface FeeItems {
   name: string;
   schoolId: string;
   termId: string;
+  updatedAt: Generated<Timestamp>;
+  version: Generated<number>;
+}
+
+export interface FeeReconciliations {
+  changeSeq: Generated<number>;
+  checked: Generated<number>;
+  createdAt: Generated<Timestamp>;
+  day: string;
+  deletedAt: Timestamp | null;
+  fixed: Generated<number>;
+  id: Generated<string>;
+  matched: Generated<number>;
+  problems: Generated<Json>;
+  ranAt: Generated<Timestamp>;
+  schoolId: string;
   updatedAt: Generated<Timestamp>;
   version: Generated<number>;
 }
@@ -174,6 +215,22 @@ export interface Parents {
   schoolId: string;
   updatedAt: Generated<Timestamp>;
   userId: string | null;
+  version: Generated<number>;
+}
+
+export interface PaymentRefunds {
+  amountMinor: number;
+  changeSeq: Generated<number>;
+  createdAt: Generated<Timestamp>;
+  deletedAt: Timestamp | null;
+  id: Generated<string>;
+  paymentId: string;
+  paystackRefundId: string | null;
+  reason: string;
+  requestedBy: string | null;
+  schoolId: string;
+  status: Generated<string>;
+  updatedAt: Generated<Timestamp>;
   version: Generated<number>;
 }
 
@@ -258,6 +315,25 @@ export interface SchoolCounters {
   name: string;
   schoolId: string;
   value: Generated<number>;
+}
+
+export interface SchoolPayoutAccounts {
+  accountName: string;
+  accountNumber: string;
+  bankCode: string;
+  bankName: string;
+  changeSeq: Generated<number>;
+  createdAt: Generated<Timestamp>;
+  deletedAt: Timestamp | null;
+  id: Generated<string>;
+  isActive: Generated<boolean>;
+  kind: string;
+  percentageCharge: Numeric;
+  schoolId: string;
+  subaccountCode: string | null;
+  updatedAt: Generated<Timestamp>;
+  updatedBy: string | null;
+  version: Generated<number>;
 }
 
 export interface Schools {
@@ -439,16 +515,20 @@ export interface DB {
   classes: Classes;
   classSubjects: ClassSubjects;
   devices: Devices;
+  feeCheckouts: FeeCheckouts;
   feeItems: FeeItems;
+  feeReconciliations: FeeReconciliations;
   invoiceBalances: InvoiceBalances;
   invoiceLines: InvoiceLines;
   parents: Parents;
+  paymentRefunds: PaymentRefunds;
   payments: Payments;
   paystackEvents: PaystackEvents;
   plans: Plans;
   refreshTokens: RefreshTokens;
   results: Results;
   schoolCounters: SchoolCounters;
+  schoolPayoutAccounts: SchoolPayoutAccounts;
   schools: Schools;
   staff: Staff;
   studentInvoices: StudentInvoices;

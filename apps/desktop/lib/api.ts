@@ -272,6 +272,42 @@ export interface Payment {
   isProvisional?: boolean
   paidAt: string
   notes: string | null
+  /** Set for payments made online through Paystack. */
+  paystackReference?: string | null
+}
+
+/** Where the school's online fee payments are paid out (a Paystack subaccount). */
+export interface PayoutAccount {
+  kind: 'bank' | 'mobile_money'
+  bankCode: string
+  bankName: string
+  /** Only the last 4 digits are shown. */
+  accountNumber: string
+  accountName: string
+  isActive: boolean
+}
+
+export interface PayoutInfo {
+  /** False when the server has no Paystack key: online payment is unavailable. */
+  paymentsEnabled: boolean
+  pricing: { commissionPercent: number; paystackPercent: number }
+  account: PayoutAccount | null
+}
+
+export interface PayoutBank { name: string; code: string; type: string | null }
+
+/** What a parent pays online: the amount toward the invoice plus Paystack's fee. */
+export interface OnlinePrice { amountMinor: number; feeMinor: number; commissionMinor: number; chargedMinor: number }
+
+export interface OnlineCheckout { reference: string; authorizationUrl: string; amountMinor: number; feeMinor: number; chargedMinor: number }
+
+export interface FeeReconciliation {
+  day: string
+  checked: number
+  matched: number
+  fixed: number
+  problems: { kind: 'not_recorded' | 'amount_mismatch' | 'not_on_paystack'; reference: string; detail: string }[]
+  ranAt?: string
 }
 
 export interface InvoiceDetail extends Invoice {
@@ -317,7 +353,7 @@ export interface Dashboard {
 
 export interface AppNotification {
   id: string
-  kind: 'absent' | 'fee_owed' | 'poor_performance' | 'unassigned_staff' | 'empty_class' | 'no_parent'
+  kind: 'absent' | 'fee_owed' | 'fee_paid_online' | 'payment_check' | 'poor_performance' | 'unassigned_staff' | 'empty_class' | 'no_parent'
   severity: 'info' | 'warning' | 'error'
   title: string
   body: string
@@ -617,6 +653,20 @@ export const api = {
   ),
   reversePayment: (id: string, reason: string) => post<Payment>(`/payments/${id}/reverse`, { reason }),
   getFeeSummary: (params: { termId?: string; classId?: string } = {}) => get<FeeSummary>(`/fees/summary${query(params)}`),
+
+  // Online fee payments through Paystack (need a connection: never queued offline)
+  getPayouts: () => get<PayoutInfo>('/payouts'),
+  getPayoutBanks: (kind: 'bank' | 'mobile_money') => get<PayoutBank[]>(`/payouts/banks${query({ kind })}`),
+  savePayout: (input: { kind: 'bank' | 'mobile_money'; bankCode: string; accountNumber: string; accountName: string }) =>
+    put<PayoutAccount>('/payouts', input),
+  getOnlinePrice: (amountMinor: number) => get<OnlinePrice>(`/fees/online-price${query({ amountMinor: String(amountMinor) })}`),
+  startOnlinePayment: (input: { invoiceId: string; amountMinor?: number; email?: string }) => post<OnlineCheckout>('/fees/checkout', input),
+  checkOnlinePayment: (reference: string) =>
+    post<{ status: 'pending' | 'success' | 'failed' | 'abandoned'; receiptNo: string | null }>(`/fees/checkouts/${encodeURIComponent(reference)}/check`),
+  refundPayment: (id: string, reason: string) =>
+    post<{ paymentId: string; receiptNo: string | null; refundStatus: 'pending' | 'processed' | 'failed' }>(`/payments/${id}/refund`, { reason }),
+  getReconciliations: () => get<FeeReconciliation[]>('/fees/reconciliation'),
+  runReconciliation: (day?: string) => post<FeeReconciliation>('/fees/reconciliation', day ? { day } : {}),
 
   // Year-end, reports, dashboard
   promoteClass: (input: { classId: string; nextClassId: string | null; repeatStudentIds: string[] }) =>

@@ -13,6 +13,7 @@ import { TermSelect, useSelectedTerm } from '@/lib/terms'
 import { formatAmount } from '@/lib/format'
 import Pagination from '@/components/Pagination'
 import FeeItemsPanel from './FeeItemsPanel'
+import PaymentCheckPanel from './PaymentCheckPanel'
 
 const PAGE_SIZE = 20
 
@@ -91,6 +92,7 @@ export default function BillingPage() {
 
       <div style={{ padding: 'clamp(12px,3vw,24px) clamp(16px,4vw,32px)', display: 'flex', flexDirection: 'column', gap: 'clamp(10px,2vw,16px)' }}>
 
+        <PaymentCheckPanel />
         {showFees && termId && <FeeItemsPanel termId={termId} classes={classes} onBilled={bump} />}
 
         {/* Summary Cards */}

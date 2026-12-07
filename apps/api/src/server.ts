@@ -4,6 +4,8 @@ import { loadEnv } from '@sms/db/env'
 import { buildApp } from './app.js'
 import { loadConfig } from './config.js'
 import { syncPlans } from './lib/billing.js'
+import { startDailyReconciliation } from './lib/fee-payments.js'
+import { paystackClient } from './lib/paystack.js'
 
 loadEnv()
 const config = loadConfig()
@@ -18,7 +20,12 @@ try {
 } catch (err) {
   app.log.error({ err }, 'could not update plans from src/plans.ts')
 }
-if (!config.PAYSTACK_SECRET_KEY) app.log.warn('PAYSTACK_SECRET_KEY is not set: schools cannot pay for their plan')
+if (!config.PAYSTACK_SECRET_KEY) {
+  app.log.warn('PAYSTACK_SECRET_KEY is not set: schools cannot pay for their plan, and parents cannot pay fees online')
+} else {
+  // Compare yesterday's online fee payments with Paystack's, once a day.
+  startDailyReconciliation(db, paystackClient(config.PAYSTACK_SECRET_KEY), app.log)
+}
 
 const shutdown = async (signal: string) => {
   app.log.info({ signal }, 'shutting down')
