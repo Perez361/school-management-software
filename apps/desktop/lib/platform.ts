@@ -58,6 +58,24 @@ export function onPaymentWindowFinished(fn: () => void): () => void {
 }
 
 /**
+ * Calls `fn` when the payment window showing this checkout closes, for
+ * whatever reason (paid, or the payer closed it without paying). A window
+ * closed to make way for another payment does not count. In a development
+ * browser it never fires.
+ */
+export function onPaymentWindowClosed(checkoutUrl: string, fn: () => void): () => void {
+  if (!isTauri) return () => {}
+  const code = checkoutUrl.slice(PAYSTACK_CHECKOUT.length)
+  let stop: (() => void) | null = null
+  let stopped = false
+  import('@tauri-apps/api/event')
+    .then(({ listen }) => listen<string>('payment-window-closed', (event) => { if (event.payload === code) fn() }))
+    .then((unlisten) => { if (stopped) unlisten(); else stop = unlisten })
+    .catch(() => {})
+  return () => { stopped = true; stop?.() }
+}
+
+/**
  * Opens a Paystack checkout page (the only outside page the app opens): in its
  * own app window in the desktop app, in a new browser tab when developing.
  */

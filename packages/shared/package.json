@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./checkout": "./src/checkout.ts",
     "./grades": "./src/grades.ts",
     "./permissions": "./src/permissions.ts",
     "./subjects": "./src/subjects.ts"

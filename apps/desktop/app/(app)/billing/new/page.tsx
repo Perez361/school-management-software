@@ -11,10 +11,10 @@ import { api, Class, Invoice, PaymentMethod, Student } from '@/lib/api'
 import { TermSelect, useSelectedTerm } from '@/lib/terms'
 import { formatAmount, toMinor } from '@/lib/format'
 
-const inp: React.CSSProperties = { width: '100%', padding: '9px 13px', background: 'var(--surface-2)', border: '1.5px solid var(--border)', borderRadius: 8, fontFamily: 'system-ui', fontSize: 13, color: 'var(--text-primary)', outline: 'none', boxSizing: 'border-box' }
-const lbl = (t: string, req = false) => <label style={{ display: 'block', fontFamily: 'system-ui', fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 6 }}>{t}{req && <span style={{ color: '#b91c1c', marginLeft: 2 }}>*</span>}</label>
+const inp: React.CSSProperties = { width: '100%', padding: '9px 13px', background: 'var(--surface-2)', border: '1.5px solid var(--border)', borderRadius: 8, fontFamily: 'var(--font-body)', fontSize: 13, color: 'var(--text-primary)', outline: 'none', boxSizing: 'border-box' }
+const lbl = (t: string, req = false) => <label style={{ display: 'block', fontFamily: 'var(--font-body)', fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 6 }}>{t}{req && <span style={{ color: '#b91c1c', marginLeft: 2 }}>*</span>}</label>
 const card: React.CSSProperties = { background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 14, overflow: 'hidden', marginBottom: 16 }
-const cardHead: React.CSSProperties = { padding: '14px 22px', borderBottom: '1px solid var(--border-soft)', background: 'var(--gold-pale)', fontFamily: 'Georgia, serif', fontSize: 13, fontWeight: 700, color: 'var(--navy)' }
+const cardHead: React.CSSProperties = { padding: '14px 22px', borderBottom: '1px solid var(--border-soft)', background: 'var(--gold-pale)', fontFamily: 'var(--font-heading)', fontSize: 13, fontWeight: 700, color: 'var(--navy)' }
 const grid: React.CSSProperties = { padding: '22px', display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(160px,1fr))', gap: 14 }
 
 const FEE_TYPES = ['Tuition', 'PTA Levy', 'Uniform', 'Books & Supplies', 'Exam Fees', 'Feeding', 'Other']
@@ -104,20 +104,20 @@ export default function NewPaymentPage() {
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 4 }}>
               <div style={{ width: 24, height: 3, background: 'var(--gold)', borderRadius: 2 }} />
-              <span style={{ fontFamily: 'system-ui', fontSize: 10, letterSpacing: '0.12em', textTransform: 'uppercase', color: 'var(--gold)', fontWeight: 700 }}>Billing</span>
+              <span style={{ fontFamily: 'var(--font-body)', fontSize: 10, letterSpacing: '0.12em', textTransform: 'uppercase', color: 'var(--gold)', fontWeight: 700 }}>Billing</span>
             </div>
-            <h1 style={{ fontFamily: 'Georgia, serif', fontSize: 'clamp(18px,4vw,24px)', fontWeight: 700, color: 'var(--navy)', letterSpacing: '-0.02em' }}>Record Payment</h1>
+            <h1 style={{ fontFamily: 'var(--font-heading)', fontSize: 'clamp(18px,4vw,24px)', fontWeight: 700, color: 'var(--navy)', letterSpacing: '-0.02em' }}>Record Payment</h1>
           </div>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, background: 'rgba(22,163,74,0.07)', border: '1px solid rgba(22,163,74,0.15)', borderRadius: 9, padding: '8px 14px', flexShrink: 0 }}>
           <CediReceipt size={14} color="#15803d" />
-          <span style={{ fontFamily: 'system-ui', fontSize: 12, color: '#15803d', fontWeight: 600 }}>A receipt is issued on saving</span>
+          <span style={{ fontFamily: 'var(--font-body)', fontSize: 12, color: '#15803d', fontWeight: 600 }}>A receipt is issued on saving</span>
         </div>
       </div>
 
       <div style={{ padding: 'clamp(12px,3vw,28px) clamp(16px,4vw,32px)', maxWidth: 680 }}>
         <form onSubmit={onSubmit}>
-          {error && <div style={{ marginBottom: 16, padding: '12px 16px', borderRadius: 10, background: '#fef2f2', border: '1px solid #fecaca', fontFamily: 'system-ui', fontSize: 13, color: '#b91c1c' }}>{error}</div>}
+          {error && <div style={{ marginBottom: 16, padding: '12px 16px', borderRadius: 10, background: '#fef2f2', border: '1px solid #fecaca', fontFamily: 'var(--font-body)', fontSize: 13, color: '#b91c1c' }}>{error}</div>}
 
           <div style={card}>
             <div style={cardHead}>Select Student</div>
@@ -148,7 +148,7 @@ export default function NewPaymentPage() {
               <div style={{ ...cardHead, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <span>What is being paid</span>
                 {invoices.length > 0 && (
-                  <button type="button" onClick={() => setNewCharge(v => !v)} style={{ background: 'none', border: 'none', color: 'var(--navy)', fontFamily: 'system-ui', fontSize: 12, fontWeight: 600, cursor: 'pointer', textDecoration: 'underline' }}>
+                  <button type="button" onClick={() => setNewCharge(v => !v)} style={{ background: 'none', border: 'none', color: 'var(--navy)', fontFamily: 'var(--font-body)', fontSize: 12, fontWeight: 600, cursor: 'pointer', textDecoration: 'underline' }}>
                     {newCharge ? 'Pay an existing invoice' : '+ Add a new charge'}
                   </button>
                 )}
@@ -169,7 +169,7 @@ export default function NewPaymentPage() {
               ) : (
                 <div style={{ padding: '16px 22px', display: 'flex', flexDirection: 'column', gap: 8 }}>
                   {invoices.map(i => (
-                    <label key={i.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, padding: '10px 12px', borderRadius: 9, border: `1.5px solid ${i.id === invoiceId ? 'var(--navy)' : 'var(--border)'}`, cursor: i.balanceMinor > 0 ? 'pointer' : 'default', opacity: i.balanceMinor > 0 ? 1 : 0.6, fontFamily: 'system-ui', fontSize: 13 }}>
+                    <label key={i.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, padding: '10px 12px', borderRadius: 9, border: `1.5px solid ${i.id === invoiceId ? 'var(--navy)' : 'var(--border)'}`, cursor: i.balanceMinor > 0 ? 'pointer' : 'default', opacity: i.balanceMinor > 0 ? 1 : 0.6, fontFamily: 'var(--font-body)', fontSize: 13 }}>
                       <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                         <input type="radio" name="invoice" checked={i.id === invoiceId} disabled={i.balanceMinor <= 0} onChange={() => setInvoiceId(i.id)} />
                         <span style={{ fontWeight: 600, color: 'var(--navy)' }}>{i.invoiceNo}</span>
@@ -207,17 +207,17 @@ export default function NewPaymentPage() {
 
           <div style={{ borderRadius: 12, padding: '16px 20px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 20, background: isFullyPaid ? 'rgba(22,163,74,0.07)' : 'rgba(217,119,6,0.07)', border: `1px solid ${isFullyPaid ? 'rgba(22,163,74,0.2)' : 'rgba(217,119,6,0.2)'}` }}>
             <div>
-              <div style={{ fontFamily: 'system-ui', fontSize: 11, fontWeight: 700, color: isFullyPaid ? '#15803d' : '#b45309', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 2 }}>Balance after this payment</div>
-              <div style={{ fontFamily: 'system-ui', fontSize: 11, color: isFullyPaid ? '#15803d' : '#b45309' }}>{isFullyPaid ? 'Fully paid — no balance remaining' : `GH₵ ${formatAmount(paidMinor ?? 0)} of GH₵ ${formatAmount(owedMinor)} owed`}</div>
+              <div style={{ fontFamily: 'var(--font-body)', fontSize: 11, fontWeight: 700, color: isFullyPaid ? '#15803d' : '#b45309', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 2 }}>Balance after this payment</div>
+              <div style={{ fontFamily: 'var(--font-body)', fontSize: 11, color: isFullyPaid ? '#15803d' : '#b45309' }}>{isFullyPaid ? 'Fully paid — no balance remaining' : `GH₵ ${formatAmount(paidMinor ?? 0)} of GH₵ ${formatAmount(owedMinor)} owed`}</div>
             </div>
-            <div style={{ fontFamily: 'Georgia, serif', fontSize: 24, fontWeight: 700, color: isFullyPaid ? '#15803d' : '#b45309' }}>GH₵ {formatAmount(balanceAfter)}</div>
+            <div style={{ fontFamily: 'var(--font-heading)', fontSize: 24, fontWeight: 700, color: isFullyPaid ? '#15803d' : '#b45309' }}>GH₵ {formatAmount(balanceAfter)}</div>
           </div>
 
           <div style={{ display: 'flex', gap: 10 }}>
-            <button type="submit" disabled={loading} style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '10px 22px', background: loading ? 'var(--surface-2)' : 'var(--navy)', color: loading ? 'var(--text-muted)' : 'var(--gold-pale)', border: loading ? '1px solid var(--border)' : 'none', borderRadius: 10, fontFamily: 'system-ui', fontSize: 13, fontWeight: 600, cursor: loading ? 'not-allowed' : 'pointer' }}>
+            <button type="submit" disabled={loading} style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '10px 22px', background: loading ? 'var(--surface-2)' : 'var(--navy)', color: loading ? 'var(--text-muted)' : 'var(--gold-pale)', border: loading ? '1px solid var(--border)' : 'none', borderRadius: 10, fontFamily: 'var(--font-body)', fontSize: 13, fontWeight: 600, cursor: loading ? 'not-allowed' : 'pointer' }}>
               <Save size={15} /> {loading ? 'Saving…' : newCharge && !paidMinor ? 'Save Charge' : 'Record Payment'}
             </button>
-            <Link href="/billing" style={{ display: 'inline-flex', alignItems: 'center', padding: '10px 20px', background: 'var(--surface)', color: 'var(--text-secondary)', border: '1px solid var(--border)', borderRadius: 10, fontFamily: 'system-ui', fontSize: 13, textDecoration: 'none' }}>Cancel</Link>
+            <Link href="/billing" style={{ display: 'inline-flex', alignItems: 'center', padding: '10px 20px', background: 'var(--surface)', color: 'var(--text-secondary)', border: '1px solid var(--border)', borderRadius: 10, fontFamily: 'var(--font-body)', fontSize: 13, textDecoration: 'none' }}>Cancel</Link>
           </div>
         </form>
       </div>

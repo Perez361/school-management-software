@@ -51,7 +51,9 @@ const RETURN_PATHS: &[&str] = &["/v1/billing/return", "/v1/fees/return"];
 /// The window shows Paystack's page and nothing of the app: no capability is
 /// granted to it, so the page cannot call any app command. When Paystack sends
 /// the payer back to the API's return page, the main window is told (it then
-/// confirms the payment at once) and this window closes a moment later.
+/// confirms the payment at once) and this window closes a moment later. When
+/// the window closes, for whatever reason, the main window is told which
+/// checkout it showed: a payer who closed it without paying is told so.
 ///
 /// async: creating a window from a synchronous command can deadlock on Windows.
 #[tauri::command]
@@ -73,7 +75,7 @@ async fn open_payment_page(app: tauri::AppHandle, url: String) -> Result<(), Str
     }
 
     let handle = app.clone();
-    WebviewWindowBuilder::new(&app, PAYMENT_WINDOW, WebviewUrl::External(parsed))
+    let window = WebviewWindowBuilder::new(&app, PAYMENT_WINDOW, WebviewUrl::External(parsed))
         .title("Secure payment — Paystack")
         .inner_size(480.0, 760.0)
         .min_inner_size(380.0, 560.0)
@@ -99,6 +101,16 @@ async fn open_payment_page(app: tauri::AppHandle, url: String) -> Result<(), Str
         })
         .build()
         .map_err(|e| e.to_string())?;
+
+    // Says which checkout closed, so a window closed to make way for a new
+    // payment is not mistaken for the payer leaving the new one.
+    let closed = app.clone();
+    let checkout = code.to_string();
+    window.on_window_event(move |event| {
+        if let tauri::WindowEvent::Destroyed = event {
+            let _ = closed.emit_to("main", "payment-window-closed", checkout.clone());
+        }
+    });
     Ok(())
 }
 

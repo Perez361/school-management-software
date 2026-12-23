@@ -40,6 +40,13 @@ const KIND_META: Record<string, {
     bg:    'rgba(185,28,28,0.08)',
     href:  '/billing',
   },
+  credit: {
+    label: 'Credit to Sort Out',
+    icon:  <CediSign size={14} />,
+    color: '#b45309',
+    bg:    'rgba(180,83,9,0.08)',
+    href:  '/billing',
+  },
   poor_performance: {
     label: 'Low Performance',
     icon:  <TrendingDown size={14} />,
@@ -71,7 +78,7 @@ const KIND_META: Record<string, {
 }
 
 // Display order — critical first, informational last
-const KIND_ORDER = ['payment_check', 'fee_paid_online', 'absent', 'fee_owed', 'poor_performance', 'unassigned_staff', 'empty_class', 'no_parent'] as const
+const KIND_ORDER = ['payment_check', 'credit', 'fee_paid_online', 'absent', 'fee_owed', 'poor_performance', 'unassigned_staff', 'empty_class', 'no_parent'] as const
 
 function SeverityIcon({ severity }: { severity: string }) {
   if (severity === 'error')   return <AlertCircle   size={14} color="#b91c1c" />
@@ -89,10 +96,10 @@ function NotifItem({ n, onDismiss }: { n: AppNotification; onDismiss: () => void
       <div style={{ flex: 1, minWidth: 0 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 3 }}>
           <SeverityIcon severity={n.severity} />
-          <span style={{ fontFamily: 'system-ui', fontSize: 12, fontWeight: 700, color: 'var(--navy)' }}>{n.title}</span>
+          <span style={{ fontFamily: 'var(--font-body)', fontSize: 12, fontWeight: 700, color: 'var(--navy)' }}>{n.title}</span>
         </div>
-        <p style={{ fontFamily: 'system-ui', fontSize: 12, color: 'var(--text-secondary)', margin: 0, lineHeight: 1.45, wordBreak: 'break-word' }}>{n.body}</p>
-        <Link href={meta.href} style={{ display: 'inline-flex', alignItems: 'center', gap: 3, marginTop: 5, fontFamily: 'system-ui', fontSize: 11, color: meta.color, fontWeight: 600, textDecoration: 'none' }}>
+        <p style={{ fontFamily: 'var(--font-body)', fontSize: 12, color: 'var(--text-secondary)', margin: 0, lineHeight: 1.45, wordBreak: 'break-word' }}>{n.body}</p>
+        <Link href={meta.href} style={{ display: 'inline-flex', alignItems: 'center', gap: 3, marginTop: 5, fontFamily: 'var(--font-body)', fontSize: 11, color: meta.color, fontWeight: 600, textDecoration: 'none' }}>
           View <ChevronRight size={12} />
         </Link>
       </div>
@@ -136,10 +143,10 @@ export default function NotificationPanel() {
         {/* Header */}
         <div style={{ padding: '18px 20px', borderBottom: '1px solid var(--border)', display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0 }}>
           <Bell size={16} color="var(--gold)" />
-          <span style={{ fontFamily: 'Georgia, serif', fontSize: 16, fontWeight: 700, color: 'var(--navy)', flex: 1 }}>
+          <span style={{ fontFamily: 'var(--font-heading)', fontSize: 16, fontWeight: 700, color: 'var(--navy)', flex: 1 }}>
             Notifications
             {notifications.length > 0 && (
-              <span style={{ marginLeft: 8, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', minWidth: 20, height: 20, borderRadius: 10, background: '#dc2626', color: '#fff', fontFamily: 'system-ui', fontSize: 11, fontWeight: 700, padding: '0 5px' }}>
+              <span style={{ marginLeft: 8, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', minWidth: 20, height: 20, borderRadius: 10, background: '#dc2626', color: '#fff', fontFamily: 'var(--font-body)', fontSize: 11, fontWeight: 700, padding: '0 5px' }}>
                 {notifications.length}
               </span>
             )}
@@ -166,7 +173,7 @@ export default function NotificationPanel() {
             {kinds.map(k => {
               const meta = KIND_META[k]
               return (
-                <span key={k} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '4px 10px', borderRadius: 20, background: meta.bg, color: meta.color, fontFamily: 'system-ui', fontSize: 11, fontWeight: 700 }}>
+                <span key={k} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, padding: '4px 10px', borderRadius: 20, background: meta.bg, color: meta.color, fontFamily: 'var(--font-body)', fontSize: 11, fontWeight: 700 }}>
                   {meta.icon} {grouped[k].length} {meta.label}
                 </span>
               )
@@ -181,8 +188,8 @@ export default function NotificationPanel() {
               <div style={{ width: 52, height: 52, borderRadius: 16, background: 'var(--gold-pale)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                 <CheckCircle2 size={24} color="var(--gold)" />
               </div>
-              <div style={{ fontFamily: 'Georgia, serif', fontSize: 15, fontWeight: 700, color: 'var(--navy)' }}>All clear!</div>
-              <div style={{ fontFamily: 'system-ui', fontSize: 12, color: 'var(--text-muted)', textAlign: 'center' }}>No absences, fee issues, performance<br/>concerns, or admin gaps detected.</div>
+              <div style={{ fontFamily: 'var(--font-heading)', fontSize: 15, fontWeight: 700, color: 'var(--navy)' }}>All clear!</div>
+              <div style={{ fontFamily: 'var(--font-body)', fontSize: 12, color: 'var(--text-muted)', textAlign: 'center' }}>No absences, fee issues, performance<br/>concerns, or admin gaps detected.</div>
             </div>
           ) : (
             kinds.map(kind => (
@@ -191,7 +198,7 @@ export default function NotificationPanel() {
                 <div style={{ position: 'sticky', top: 0, background: 'var(--surface)', padding: '14px 0 6px', zIndex: 1 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                     <span style={{ color: KIND_META[kind].color }}>{KIND_META[kind].icon}</span>
-                    <span style={{ fontFamily: 'system-ui', fontSize: 10, fontWeight: 700, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.1em' }}>
+                    <span style={{ fontFamily: 'var(--font-body)', fontSize: 10, fontWeight: 700, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.1em' }}>
                       {KIND_META[kind].label} ({grouped[kind].length})
                     </span>
                   </div>
@@ -209,7 +216,7 @@ export default function NotificationPanel() {
           <div style={{ padding: '14px 20px', borderTop: '1px solid var(--border)', display: 'flex', justifyContent: 'flex-end', flexShrink: 0 }}>
             <button
               onClick={dismissAll}
-              style={{ fontFamily: 'system-ui', fontSize: 12, fontWeight: 600, color: 'var(--text-muted)', background: 'none', border: '1px solid var(--border)', borderRadius: 8, padding: '7px 14px', cursor: 'pointer' }}
+              style={{ fontFamily: 'var(--font-body)', fontSize: 12, fontWeight: 600, color: 'var(--text-muted)', background: 'none', border: '1px solid var(--border)', borderRadius: 8, padding: '7px 14px', cursor: 'pointer' }}
             >
               Dismiss all
             </button>

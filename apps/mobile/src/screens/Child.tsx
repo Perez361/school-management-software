@@ -6,6 +6,7 @@ import { Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } 
 import { api, isOffline, type Attendance, type ChildOverview, type Fees, type TermResults } from '../api'
 import { APP_SCHEME } from '../config'
 import { cedis, day, firstName, ordinal } from '../format'
+import { isSettled, onPaymentProgress, payerIsBack, rememberPayment, usePaymentProgress } from '../payments'
 import { colors, serif } from '../theme'
 import { Button, Card, Loading, Pill, Problem, Row, SavedNotice, SectionTitle, styles as ui } from '../ui'
 
@@ -209,6 +210,13 @@ function FeesTab({ id, name }: { id: string; name: string }) {
   const fetcher = useCallback(() => api.fees(id), [id])
   const { data, saved, error, control, load } = useLoad<Fees>(fetcher)
   const [paying, setPaying] = useState('')
+  const progress = usePaymentProgress()
+  const checkingInvoice = progress && !isSettled(progress.watch.state) ? progress.payment.invoiceId : null
+
+  // When a payment for this child settles, show the new balance.
+  useEffect(() => onPaymentProgress((p) => {
+    if (p && p.payment.childId === id && isSettled(p.watch.state)) void load()
+  }), [id, load])
 
   async function pay(invoiceId: string) {
     setPaying(invoiceId)
@@ -220,18 +228,12 @@ function FeesTab({ id, name }: { id: string; name: string }) {
         [{ text: 'Cancel', style: 'cancel', onPress: () => resolve(false) }, { text: 'Continue', onPress: () => resolve(true) }],
       ))
       if (!ok) return
+      // Kept on the phone first: if the phone closes the app while Paystack's page is open, it carries on later.
+      await rememberPayment({ reference: checkout.reference, invoiceId, childId: id, childName: name, chargedMinor: checkout.chargedMinor, startedAt: Date.now() })
       // Paystack's page; the API's return page hands back to the app when done.
       await WebBrowser.openAuthSessionAsync(checkout.authorizationUrl, `${APP_SCHEME}://payment`)
-      // Ask the server (which asks Paystack) a few times: confirmation can take a moment.
-      let result = await api.checkPayment(checkout.reference)
-      for (let i = 0; i < 4 && result.status === 'pending'; i++) {
-        await new Promise((r) => setTimeout(r, 3000))
-        result = await api.checkPayment(checkout.reference)
-      }
-      if (result.status === 'success') Alert.alert('Payment received', `Thank you. Receipt ${result.receiptNo ?? ''}`.trim())
-      else if (result.status === 'pending') Alert.alert('Confirming', 'Paystack is still confirming the payment. It will show here shortly, and you will get a notification.')
-      else Alert.alert('Not paid', 'The payment did not go through. Nothing was charged.')
-      await load()
+      // Back from Paystack: checked now and on the shared schedule; the banner and a message say how it went.
+      payerIsBack()
     } catch (e) {
       Alert.alert('Payment', e instanceof Error ? e.message : 'Could not start the payment.')
     } finally {
@@ -264,7 +266,9 @@ function FeesTab({ id, name }: { id: string; name: string }) {
           {inv.balanceMinor > 0 && (
             <View style={{ marginTop: 12 }}>
               {data.onlinePayments
-                ? <Button title={paying === inv.id ? 'Starting…' : `Pay ${cedis(inv.balanceMinor)}`} onPress={() => pay(inv.id)} disabled={!!paying || saved} />
+                ? <Button
+                    title={paying === inv.id ? 'Starting…' : checkingInvoice === inv.id ? 'Checking the payment…' : `Pay ${cedis(inv.balanceMinor)}`}
+                    onPress={() => pay(inv.id)} disabled={!!paying || saved || checkingInvoice !== null} />
                 : <Text style={ui.muted}>Pay at the school. Online payment isn’t set up for this school yet.</Text>}
             </View>
           )}

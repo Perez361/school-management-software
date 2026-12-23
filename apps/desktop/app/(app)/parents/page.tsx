@@ -52,12 +52,12 @@ export default function ParentsPage() {
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 6 }}>
             <div style={{ width: 24, height: 3, background: 'var(--gold)', borderRadius: 2 }} />
-            <span style={{ fontFamily: 'system-ui', fontSize: 10, letterSpacing: '0.12em', textTransform: 'uppercase', color: 'var(--gold)', fontWeight: 700 }}>People</span>
+            <span style={{ fontFamily: 'var(--font-body)', fontSize: 10, letterSpacing: '0.12em', textTransform: 'uppercase', color: 'var(--gold)', fontWeight: 700 }}>People</span>
           </div>
-          <h1 style={{ fontFamily: 'Georgia, serif', fontSize: 'clamp(20px,4vw,26px)', fontWeight: 700, color: 'var(--navy)', letterSpacing: '-0.02em' }}>Parents & Guardians</h1>
-          <span style={{ fontFamily: 'system-ui', fontSize: 12, color: 'var(--text-secondary)' }}>{parents.length} registered</span>
+          <h1 style={{ fontFamily: 'var(--font-heading)', fontSize: 'clamp(20px,4vw,26px)', fontWeight: 700, color: 'var(--navy)', letterSpacing: '-0.02em' }}>Parents & Guardians</h1>
+          <span style={{ fontFamily: 'var(--font-body)', fontSize: 12, color: 'var(--text-secondary)' }}>{parents.length} registered</span>
         </div>
-        <Link href="/parents/new" style={{ display: 'inline-flex', alignItems: 'center', gap: 7, padding: '10px 20px', background: 'var(--navy)', color: 'var(--gold-pale)', borderRadius: 10, fontFamily: 'system-ui', fontSize: 13, fontWeight: 600, textDecoration: 'none', boxShadow: '0 2px 10px rgba(139,26,26,0.2)', whiteSpace: 'nowrap' }}>
+        <Link href="/parents/new" style={{ display: 'inline-flex', alignItems: 'center', gap: 7, padding: '10px 20px', background: 'var(--navy)', color: 'var(--gold-pale)', borderRadius: 10, fontFamily: 'var(--font-body)', fontSize: 13, fontWeight: 600, textDecoration: 'none', boxShadow: '0 2px 10px rgba(139,26,26,0.2)', whiteSpace: 'nowrap' }}>
           <Plus size={15} /> Add Parent
         </Link>
       </div>
@@ -71,13 +71,13 @@ export default function ParentsPage() {
               value={query}
               onChange={e => { setQuery(e.target.value); setPage(1) }}
               placeholder="Search by name, phone, or email…"
-              style={{ width: '100%', padding: '9px 13px 9px 36px', background: 'var(--surface-2)', border: '1.5px solid var(--border)', borderRadius: 8, fontFamily: 'system-ui', fontSize: 13, color: 'var(--text-primary)', outline: 'none', boxSizing: 'border-box' }}
+              style={{ width: '100%', padding: '9px 13px 9px 36px', background: 'var(--surface-2)', border: '1.5px solid var(--border)', borderRadius: 8, fontFamily: 'var(--font-body)', fontSize: 13, color: 'var(--text-primary)', outline: 'none', boxSizing: 'border-box' }}
             />
           </div>
         </div>
         <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 14, overflow: 'hidden' }}>
           <div style={{ overflowX: 'auto' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontFamily: 'system-ui', minWidth: 440 }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontFamily: 'var(--font-body)', minWidth: 440 }}>
               <thead>
                 <tr style={{ background: 'var(--gold-pale)', borderBottom: '1px solid var(--border)' }}>
                   {['Parent / Guardian', 'Contact', 'Students', 'Address', 'Actions'].map(h => (
@@ -100,26 +100,26 @@ export default function ParentsPage() {
                   <tr key={p.id} style={{ borderBottom: i < paged.length - 1 ? '1px solid var(--border-soft)' : 'none' }}>
                     <td style={{ padding: '13px 18px' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 11 }}>
-                        <div style={{ width: 36, height: 36, borderRadius: '50%', background: 'rgba(22,163,74,0.08)', border: '1px solid rgba(22,163,74,0.15)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: 'system-ui', fontSize: 11, fontWeight: 700, color: '#15803d', flexShrink: 0 }}>
+                        <div style={{ width: 36, height: 36, borderRadius: '50%', background: 'rgba(22,163,74,0.08)', border: '1px solid rgba(22,163,74,0.15)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: 'var(--font-body)', fontSize: 11, fontWeight: 700, color: '#15803d', flexShrink: 0 }}>
                           {toTitleCase(p.name).split(' ').map(n => n[0]).join('').slice(0, 2)}
                         </div>
-                        <span style={{ fontFamily: 'system-ui', fontSize: 13, fontWeight: 600, color: 'var(--navy)' }}>{toTitleCase(p.name)}</span>
+                        <span style={{ fontFamily: 'var(--font-body)', fontSize: 13, fontWeight: 600, color: 'var(--navy)' }}>{toTitleCase(p.name)}</span>
                       </div>
                     </td>
                     <td style={{ padding: '13px 18px' }}>
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                        <a href={`tel:${p.phone}`} style={{ display: 'flex', alignItems: 'center', gap: 6, textDecoration: 'none' }}><Phone size={11} color="var(--text-muted)" /><span style={{ fontFamily: 'system-ui', fontSize: 12, color: 'var(--text-secondary)' }}>{p.phone}</span></a>
-                        {p.email && <a href={`mailto:${p.email}`} style={{ display: 'flex', alignItems: 'center', gap: 6, textDecoration: 'none' }}><Mail size={11} color="var(--text-muted)" /><span style={{ fontFamily: 'system-ui', fontSize: 11, color: '#2563eb' }}>{p.email}</span></a>}
+                        <a href={`tel:${p.phone}`} style={{ display: 'flex', alignItems: 'center', gap: 6, textDecoration: 'none' }}><Phone size={11} color="var(--text-muted)" /><span style={{ fontFamily: 'var(--font-body)', fontSize: 12, color: 'var(--text-secondary)' }}>{p.phone}</span></a>
+                        {p.email && <a href={`mailto:${p.email}`} style={{ display: 'flex', alignItems: 'center', gap: 6, textDecoration: 'none' }}><Mail size={11} color="var(--text-muted)" /><span style={{ fontFamily: 'var(--font-body)', fontSize: 11, color: '#2563eb' }}>{p.email}</span></a>}
                       </div>
                     </td>
                     <td style={{ padding: '13px 18px' }}>
-                      <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', minWidth: 24, height: 24, borderRadius: 12, background: (p.studentCount ?? 0) > 0 ? 'rgba(22,163,74,0.1)' : 'var(--border-soft)', color: (p.studentCount ?? 0) > 0 ? '#15803d' : 'var(--text-muted)', fontFamily: 'system-ui', fontSize: 12, fontWeight: 700, padding: '0 7px' }}>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', minWidth: 24, height: 24, borderRadius: 12, background: (p.studentCount ?? 0) > 0 ? 'rgba(22,163,74,0.1)' : 'var(--border-soft)', color: (p.studentCount ?? 0) > 0 ? '#15803d' : 'var(--text-muted)', fontFamily: 'var(--font-body)', fontSize: 12, fontWeight: 700, padding: '0 7px' }}>
                         {p.studentCount ?? 0}
                       </span>
                     </td>
                     <td style={{ padding: '13px 18px' }}>
                       {p.address
-                        ? <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}><MapPin size={11} color="var(--text-muted)" /><span style={{ fontFamily: 'system-ui', fontSize: 12, color: 'var(--text-secondary)' }}>{p.address}</span></div>
+                        ? <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}><MapPin size={11} color="var(--text-muted)" /><span style={{ fontFamily: 'var(--font-body)', fontSize: 12, color: 'var(--text-secondary)' }}>{p.address}</span></div>
                         : <span style={{ color: 'var(--text-muted)', fontSize: 12 }}>—</span>}
                     </td>
                     <td style={{ padding: '13px 18px' }}>
@@ -142,7 +142,7 @@ export default function ParentsPage() {
                     <div className="empty-state">
                       <div className="empty-icon-wrap"><UserCheck size={24} color="var(--gold)" /></div>
                       <div className="empty-title">{parents.length === 0 ? 'No parents registered yet' : 'No parents match your search'}</div>
-                      {parents.length === 0 && <Link href="/parents/new" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '9px 18px', background: 'var(--navy)', color: 'var(--gold-pale)', borderRadius: 9, textDecoration: 'none', fontFamily: 'system-ui', fontSize: 12, fontWeight: 600 }}><Plus size={13} /> Add First Parent</Link>}
+                      {parents.length === 0 && <Link href="/parents/new" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '9px 18px', background: 'var(--navy)', color: 'var(--gold-pale)', borderRadius: 9, textDecoration: 'none', fontFamily: 'var(--font-body)', fontSize: 12, fontWeight: 600 }}><Plus size={13} /> Add First Parent</Link>}
                     </div>
                   </td></tr>
                 )}

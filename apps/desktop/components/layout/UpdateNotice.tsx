@@ -39,7 +39,7 @@ export function UpdateNotice() {
 
   if (!update || dismissed) return null
   return (
-    <div role="status" style={{ position: 'sticky', top: 0, zIndex: 48, background: '#ecfdf5', color: '#065f46', padding: '10px 18px', fontFamily: 'system-ui', fontSize: 13, fontWeight: 600, display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', borderBottom: '1px solid #a7f3d0' }}>
+    <div role="status" style={{ position: 'sticky', top: 0, zIndex: 48, background: '#ecfdf5', color: '#065f46', padding: '10px 18px', fontFamily: 'var(--font-body)', fontSize: 13, fontWeight: 600, display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', borderBottom: '1px solid #a7f3d0' }}>
       <span>Version {update.version} of the app is ready{update.body ? `: ${update.body.split('\n')[0]}` : '.'}</span>
       <button type="button" onClick={() => install(update)} disabled={installing} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '5px 12px', borderRadius: 7, border: 'none', background: '#047857', color: '#fff', fontWeight: 700, fontSize: 12, cursor: installing ? 'wait' : 'pointer' }}>
         <Download size={13} /> {installing ? `Installing${percent(progress)}` : 'Install and restart'}
@@ -67,7 +67,7 @@ export function UpdatesSection({ sectionStyle, header }: { sectionStyle: React.C
     } catch { setState('failed') }
   }
 
-  const text: React.CSSProperties = { fontFamily: 'system-ui', fontSize: 13, color: 'var(--text-secondary)' }
+  const text: React.CSSProperties = { fontFamily: 'var(--font-body)', fontSize: 13, color: 'var(--text-secondary)' }
   return (
     <div style={sectionStyle}>
       {header(<RefreshCw size={15} color="var(--gold)" />, 'App Updates', `This computer runs version ${version}`)}
@@ -77,14 +77,14 @@ export function UpdatesSection({ sectionStyle, header }: { sectionStyle: React.C
             <div style={{ ...text, color: '#065f46', fontWeight: 600 }}>Version {update.version} is ready.</div>
             {update.body && <div style={{ ...text, whiteSpace: 'pre-wrap' }}>{update.body}</div>}
             <div>
-              <button type="button" onClick={() => install(update)} disabled={installing} style={{ padding: '8px 16px', borderRadius: 8, border: 'none', background: '#047857', color: '#fff', fontFamily: 'system-ui', fontSize: 13, fontWeight: 700, cursor: installing ? 'wait' : 'pointer' }}>
+              <button type="button" onClick={() => install(update)} disabled={installing} style={{ padding: '8px 16px', borderRadius: 8, border: 'none', background: '#047857', color: '#fff', fontFamily: 'var(--font-body)', fontSize: 13, fontWeight: 700, cursor: installing ? 'wait' : 'pointer' }}>
                 {installing ? `Installing${percent(progress)}` : 'Install and restart'}
               </button>
             </div>
           </>
         ) : (
           <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-            <button type="button" onClick={check} disabled={state === 'checking'} style={{ padding: '7px 14px', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--surface-2)', color: 'var(--navy)', fontFamily: 'system-ui', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>
+            <button type="button" onClick={check} disabled={state === 'checking'} style={{ padding: '7px 14px', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--surface-2)', color: 'var(--navy)', fontFamily: 'var(--font-body)', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>
               {state === 'checking' ? 'Checking…' : 'Check for updates'}
             </button>
             {state === 'none' && <span style={{ ...text, color: '#15803d' }}>This is the latest version.</span>}

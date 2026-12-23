@@ -1,0 +1,785 @@
+<!doctype html>
+<!--
+  PROTOTYPE: throwaway. Do not ship this page.
+  Question: can one checkout flow, shared by the parents' app and the office desktop, tell the
+  payer the truth in every outcome of an online fee payment? Today each app has its own copy
+  (apps/mobile/src/screens/Child.tsx FeesTab, apps/desktop/.../OnlinePayment.tsx) and they disagree.
+  Open it by double-clicking. The logic is the pure `Checkout` module in the first <script>.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prototype · Paying fees online: does every outcome tell the truth?</title>
+<meta name="claude:search" content="An interactive demo of paying school fees online through Paystack from a parents' phone app or a school desktop. Follow guided walkthroughs for card, mobile money, abandoned and double payments to see what the payer is told, and compare today's behaviour with proposed rules. Shows the phone screen, Paystack and the school's records side by side with a running log.">
+
+<style>
+:root {
+  --accent: #5C0F0F; --accent-soft: #F5ECEB;
+  --ink: #231B1B; --ink-2: #5F5656; --ink-3: #8E8585;
+  --line: #E7E1DB; --line-2: #F1ECE7; --paper: #FAF8F5; --card: #FFFFFF;
+  --good: #17603A; --warn: #8A4B0B; --bad: #9B1C1C;
+  --changed: #FFF3C4;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--paper); color: var(--ink); font: 14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+button { font: inherit; }
+.wrap { max-width: 1480px; margin: 0 auto; padding: 28px 28px 64px; }
+.eyebrow { font-size: 11px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--accent); margin: 0 0 6px; }
+h1 { font: 700 30px/1.15 Georgia, "Times New Roman", serif; margin: 0 0 10px; letter-spacing: -.01em; }
+h2 { font: 700 17px/1.25 Georgia, "Times New Roman", serif; margin: 0; }
+h3 { font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); margin: 0 0 6px; }
+.lede { max-width: 900px; color: var(--ink-2); font-size: 15px; margin: 0 0 14px; }
+.question { max-width: 900px; border-left: 3px solid var(--accent); background: var(--card); padding: 10px 14px; border-radius: 0 10px 10px 0; margin: 0 0 10px; }
+.note { max-width: 900px; color: var(--ink-3); font-size: 12.5px; margin: 0 0 22px; }
+.muted { color: var(--ink-3); }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
+.rules { padding: 16px 18px; margin-bottom: 22px; }
+.rules-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+.presets { display: flex; gap: 6px; flex-wrap: wrap; }
+.rule-list { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.rule { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--line-2); border-radius: 10px; cursor: pointer; }
+.rule.on { border-color: var(--accent); background: var(--accent-soft); }
+.rule input { margin-top: 3px; accent-color: var(--accent); }
+.rule strong { display: block; }
+.rule span.muted { font-size: 12.5px; }
+.layout { display: grid; grid-template-columns: minmax(0, 3fr) minmax(320px, 2fr); gap: 24px; align-items: start; }
+.state { position: sticky; top: 14px; max-height: calc(100vh - 28px); overflow: auto; padding-bottom: 4px; }
+.panels { display: grid; grid-template-columns: 1.1fr 1fr; gap: 14px; }
+.panels .stack { display: flex; flex-direction: column; gap: 14px; }
+@media (max-width: 1180px) {
+  .layout { grid-template-columns: 1fr; }
+  .state { position: static; max-height: none; }
+  .rule-list { grid-template-columns: 1fr 1fr; }
+}
+@media (max-width: 760px) { .panels, .rule-list { grid-template-columns: 1fr; } }
+.callout { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin-bottom: 14px; }
+.callout ul { margin: 0; padding: 0; list-style: none; }
+.event { padding: 3px 0 3px 10px; border-left: 3px solid var(--line); margin: 3px 0; }
+.event.good { border-color: var(--good); }
+.event.warn { border-color: #D9A441; }
+.event.bad { border-color: var(--bad); }
+.event.bad .text { color: var(--bad); }
+.panel { padding: 14px 16px 10px; }
+.panel .sub { color: var(--ink-3); font-size: 12.5px; margin: 3px 0 10px; }
+.section { margin: 12px 0 4px; }
+.row { display: flex; justify-content: space-between; gap: 12px; padding: 4px 8px; margin: 0 -8px; border-radius: 6px; border-bottom: 1px solid var(--line-2); }
+.row:last-child { border-bottom: none; }
+.row .k { color: var(--ink-2); }
+.row .v { text-align: right; }
+.empty { color: var(--ink-3); font-size: 13px; padding: 2px 0 6px; }
+.tag { display: inline-block; font-size: 10.5px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; padding: 1px 6px; border-radius: 5px; background: var(--line-2); color: var(--ink-2); margin-left: 4px; white-space: nowrap; }
+.tag.warn { background: #FBF1E1; color: var(--warn); }
+.tag.bad { background: #FBEAEA; color: var(--bad); }
+.tag.good { background: #E8F3EC; color: var(--good); }
+.changed { background: var(--changed) !important; }
+.screen { border: 1px solid var(--line); border-radius: 14px; padding: 14px; background: var(--paper); margin: 6px 0 4px; }
+.screen .title { font-weight: 700; margin-bottom: 6px; }
+.screen .msg { border-radius: 10px; padding: 10px 12px; background: var(--card); border: 1px solid var(--line); }
+.screen .msg.good { border-color: #BFE0CB; }
+.screen .msg.warn { border-color: #EDD3A5; }
+.screen .msg.bad { border-color: #EEC2C2; }
+.screen .msg strong { display: block; margin-bottom: 2px; }
+.btn { border: 1px solid var(--line); background: var(--card); color: var(--ink); border-radius: 8px; padding: 7px 11px; cursor: pointer; text-align: left; }
+.btn:hover { border-color: var(--accent); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn.quiet { color: var(--ink-3); }
+.btn:disabled { cursor: default; opacity: .45; border-color: var(--line); }
+.btn.small { padding: 4px 9px; font-size: 13px; }
+.controls { display: flex; flex-direction: column; gap: 18px; }
+.controls .card { padding: 14px 16px; }
+.group { margin-bottom: 12px; }
+.group:last-child { margin-bottom: 0; }
+.group .buttons { display: flex; flex-wrap: wrap; gap: 6px; }
+.tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 12px; }
+.tab { border: 1px solid var(--line); background: var(--card); border-radius: 999px; padding: 5px 11px; cursor: pointer; font-size: 13px; }
+.tab[aria-selected="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+.walk p { margin: 0 0 8px; }
+.walk .watch { background: var(--paper); border-radius: 8px; padding: 8px 10px; color: var(--ink-2); font-size: 13px; }
+.steps { list-style: none; padding: 0; margin: 10px 0; display: flex; flex-direction: column; gap: 6px; }
+.steps li { display: flex; align-items: center; gap: 8px; }
+.steps .n { width: 22px; height: 22px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; background: var(--line-2); color: var(--ink-3); flex-shrink: 0; }
+.steps li.done .n { background: var(--good); color: #fff; }
+.steps li.next .n { background: var(--accent); color: #fff; }
+.steps .btn { flex: 1; }
+.finished { color: var(--good); font-weight: 600; margin: 4px 0 8px; }
+.history { list-style: none; padding: 0; margin: 0; max-height: 360px; overflow: auto; }
+.history .day { color: var(--ink-3); font-size: 12px; margin-right: 6px; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; }
+.seg button { border: none; background: var(--card); padding: 5px 12px; cursor: pointer; font-size: 13px; }
+.seg button[aria-pressed="true"] { background: var(--accent); color: #fff; }
+</style>
+</head>
+<body>
+
+<script>
+/* ═════════════════════════════════════════════════════════════════════════════
+   THE LOGIC: a pure module, no DOM. Liftable:
+     the payer's side (pay / returned / check / wait / open)  → packages/shared/src/checkout.ts,
+       used by BOTH apps (mobile Child.tsx FeesTab, desktop OnlinePayment.tsx)
+     start / settle / reconcile                               → apps/api/src/lib/fee-payments.ts
+   Today's rules = what each app does now. The four RULES are proposals.
+   ═════════════════════════════════════════════════════════════════════════════ */
+const Checkout = (() => {
+  const CHECK_MINUTES = 15
+  const RULES = {
+    sayNotPaid: {
+      name: 'Say when nothing was paid',
+      about: 'If the payer left Paystack’s page before paying, the check says so, and the app shows “Nothing was charged” with Try again, instead of “Confirming”.',
+    },
+    remember: {
+      name: 'Remember the payment in progress',
+      about: 'The app keeps the payment’s reference until it is settled. If the app is closed mid-payment, opening it again carries on checking.',
+    },
+    oneSchedule: {
+      name: 'One checking schedule',
+      about: `Phone and office check on the same schedule: straight away, then for up to ${CHECK_MINUTES} minutes, then hand over to the notification. Today the phone stops after 15 seconds and the office never stops.`,
+    },
+    flagDouble: {
+      name: 'Flag double payments',
+      about: 'A payment that lands on a bill already paid is kept as credit on the pupil’s account and flagged to the school, instead of silently pushing the balance below zero.',
+    },
+  }
+  const NO_RULES = { sayNotPaid: false, remember: false, oneSchedule: false, flagDouble: false }
+  const ALL_RULES = { sayNotPaid: true, remember: true, oneSchedule: true, flagDouble: true }
+
+  const clone = (x) => JSON.parse(JSON.stringify(x))
+  const money = (minor) => `GH₵ ${(minor / 100).toLocaleString('en-GH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+  /** D14: the payer pays Paystack's 1.95% on top (Paystack's own gross-up formula, as in fee-pricing.ts). */
+  const price = (amountMinor) => {
+    const chargedMinor = Math.ceil(amountMinor / (1 - 0.0195)) + 1
+    return { amountMinor, feeMinor: chargedMinor - amountMinor, chargedMinor }
+  }
+  const clock = (minute) => {
+    const total = Math.round(minute * 60)
+    const h = 8 + Math.floor(total / 3600)
+    const m = Math.floor((total % 3600) / 60)
+    const sec = total % 60
+    return `${h}:${String(m).padStart(2, '0')}${sec ? `:${String(sec).padStart(2, '0')}` : ''}`
+  }
+
+  function initialState(rules = NO_RULES, who = 'phone') {
+    return {
+      rules: { ...NO_RULES, ...rules },
+      who, // 'phone': the parent in the parents' app · 'office': a parent paying at the school's desktop
+      minute: 0, // minutes since 8:00
+      server: {
+        totalMinor: 120000,
+        payments: [{ receipt: 'RCT-000412', amountMinor: 70000, how: 'mobile money', at: -1440, credit: false }],
+        nextReceipt: 431,
+        checkouts: {}, // reference -> { amountMinor, chargedMinor, status, receipt, startedAt }
+        flags: [], // things the school must look at
+        pushes: [], // notifications sent to the parent's phone
+      },
+      paystack: {}, // reference -> { status: 'abandoned' | 'ongoing' | 'success' | 'failed', pageOpen, method }
+      device: { open: true, screen: 'bill', message: null, reference: null, kept: null, checkUntil: null, seenBalanceMinor: 50000 },
+      nextId: 1,
+      history: [],
+      latest: [],
+    }
+  }
+
+  // ── The server (mirrors lib/fee-payments.ts) ──────────────────────────────────
+  const paidOnBill = (sv) => sv.payments.filter((p) => !p.credit).reduce((n, p) => n + p.amountMinor, 0)
+  const balanceOf = (sv) => sv.totalMinor - paidOnBill(sv)
+  const receiptNo = (sv) => `RCT-${String(sv.nextReceipt++).padStart(6, '0')}`
+
+  function start(s) {
+    const sv = s.server
+    const balance = balanceOf(sv)
+    if (balance <= 0) return { error: 'This bill is already paid.' }
+    const reference = `FEE-DEMO1-${String(s.nextId++).padStart(3, '0')}`
+    const p = price(balance)
+    sv.checkouts[reference] = { ...p, status: 'pending', receipt: null, startedAt: s.minute }
+    s.paystack[reference] = { status: 'abandoned', pageOpen: false, method: null } // Paystack's word for "not paid yet"
+    return { reference, ...p }
+  }
+
+  /** Paystack said something about a payment: record a success exactly once, close a failure. */
+  function settle(s, reference, { final = false } = {}) {
+    const sv = s.server
+    const c = sv.checkouts[reference]
+    const ps = s.paystack[reference]
+    if (!c || c.status === 'success') return { fresh: false }
+    if (ps.status === 'success') {
+      const receipt = receiptNo(sv)
+      const double = c.amountMinor > balanceOf(sv)
+      const asCredit = double && s.rules.flagDouble
+      sv.payments.push({ receipt, amountMinor: c.amountMinor, how: `Paystack, ${ps.method === 'momo' ? 'mobile money' : 'card'}`, at: s.minute, credit: asCredit })
+      c.status = 'success'
+      c.receipt = receipt
+      if (asCredit) sv.flags.push(`Paid twice: ${money(c.amountMinor)} came in online (receipt ${receipt}) for a bill that was already paid. Kept as credit on Ama’s account: refund it or carry it to next term.`)
+      sv.pushes.push({ at: s.minute, text: asCredit
+        ? `Payment received: ${money(c.amountMinor)} for Ama, receipt ${receipt}. Her bill was already paid, so the school is keeping it as credit and will be in touch.`
+        : `Payment received: ${money(c.amountMinor)} for Ama’s fees. Receipt ${receipt}.` })
+      return { fresh: true, double, asCredit }
+    }
+    if (c.status === 'pending' && (ps.status === 'failed' || (final && ps.status === 'abandoned'))) {
+      c.status = ps.status === 'failed' ? 'failed' : 'abandoned'
+    }
+    return { fresh: false }
+  }
+
+  /** What a check from the app gets back (POST …/check). */
+  function check(s, reference) {
+    settle(s, reference)
+    const c = s.server.checkouts[reference]
+    return { status: c.status, receipt: c.receipt, paystack: s.paystack[reference].status }
+  }
+
+  // ── The payer's side: what the app does and says ─────────────────────────────
+  const tell = (s, tone, title, text) => { s.device.message = { tone, title, text } }
+  const forget = (s) => { s.device.reference = null; s.device.kept = null; s.device.checkUntil = null }
+
+  /** Show what a check said. Returns true when the payment is settled one way or another. */
+  function show(s, r, say) {
+    const d = s.device
+    d.seenBalanceMinor = balanceOf(s.server) // the app reloads the bill with each answer
+    const c = s.server.checkouts[d.reference]
+    if (r.status === 'success') {
+      const credit = s.server.payments.find((p) => p.receipt === r.receipt)?.credit
+      tell(s, 'good', 'Payment received', credit
+        ? `Thank you. Receipt ${r.receipt}. Ama’s bill had already been paid at the school, so this ${money(c.amountMinor)} is kept as credit; the school will be in touch.`
+        : `Thank you. Receipt ${r.receipt}.`)
+      say(`The ${s.who === 'phone' ? 'app' : 'desktop'} shows: payment received, receipt ${r.receipt}.`, 'good')
+      d.screen = 'bill'
+      forget(s)
+      return true
+    }
+    if (r.status === 'failed' || r.status === 'abandoned') {
+      tell(s, 'bad', 'Not paid', 'The payment did not go through. Nothing was charged. You can try again.')
+      say(`Shown: not paid, nothing charged${r.status === 'abandoned' ? ` (${Math.round(s.minute - s.server.checkouts[d.reference].startedAt)} minutes after the payer left)` : ''}.`, 'info')
+      d.screen = 'bill'
+      forget(s)
+      return true
+    }
+    if (s.rules.sayNotPaid && r.paystack === 'abandoned') {
+      tell(s, 'bad', 'Nothing was paid', 'You left Paystack’s page before paying. Nothing was charged. Try again when you are ready.')
+      say('Shown: nothing was paid (Paystack says the page was left before paying).', 'info')
+      d.screen = 'bill'
+      forget(s)
+      return true
+    }
+    return false
+  }
+
+  /** The app gets control back from Paystack's page (the browser closed or sent the payer back). */
+  function returned(s, say) {
+    const d = s.device
+    if (!d.open || !d.reference) return
+    const r = check(s, d.reference)
+    d.seenBalanceMinor = balanceOf(s.server)
+    if (show(s, r, say)) return
+    // Still pending: momo waiting for approval, or (today) a page left without paying.
+    if (s.rules.oneSchedule) {
+      d.screen = 'checking'
+      d.checkUntil = s.minute + CHECK_MINUTES
+      tell(s, 'warn', 'Checking your payment', r.paystack === 'ongoing'
+        ? `Approve the ${money(s.server.checkouts[d.reference].chargedMinor)} mobile money prompt on your phone. This page keeps checking for ${CHECK_MINUTES} minutes.`
+        : `Paystack hasn’t confirmed it yet. This page keeps checking for ${CHECK_MINUTES} minutes.`)
+      say(`The ${s.who === 'phone' ? 'app' : 'desktop'} keeps checking until ${clock(d.checkUntil)}.`, 'info')
+      return
+    }
+    if (s.who === 'office') {
+      d.screen = 'checking'
+      tell(s, 'warn', `Waiting for the parent to pay ${money(s.server.checkouts[d.reference].chargedMinor)}`, 'This updates by itself once Paystack confirms it.')
+      say('The desktop waits, checking every 5 seconds, with no end.', 'info')
+      return
+    }
+    // Today's phone: 5 checks over 15 seconds, then it gives up and forgets the payment.
+    tell(s, 'warn', 'Confirming', 'Paystack is still confirming the payment. It will show here shortly, and you will get a notification.')
+    say('The app checked 5 times in 15 seconds, then showed “Confirming… you will get a notification” and forgot the payment.', r.paystack === 'abandoned' ? 'bad' : 'warn')
+    d.screen = 'bill'
+    forget(s)
+  }
+
+  function passTime(s, minutes, say) {
+    const d = s.device
+    s.minute += minutes
+    say(`${minutes < 1 ? `${Math.round(minutes * 60)} seconds pass` : minutes === 1 ? 'A minute passes' : minutes >= 60 ? 'An hour passes' : `${minutes} minutes pass`}. It is now ${clock(s.minute)}.`)
+    if (minutes >= 60) {
+      // Reconciliation closes checkouts nobody finished.
+      for (const [ref, c] of Object.entries(s.server.checkouts)) {
+        if (c.status !== 'pending') continue
+        settle(s, ref, { final: true })
+        if (c.status === 'abandoned') say(`The daily payment check closes ${ref}: never paid. Nobody is told.`, 'info')
+      }
+    }
+    if (!d.open || d.screen !== 'checking' || !d.reference) return
+    if (s.rules.oneSchedule && s.minute > d.checkUntil) {
+      const r = check(s, d.reference)
+      if (show(s, r, say)) return
+      tell(s, 'warn', 'Still not confirmed', 'Paystack hasn’t confirmed the payment yet. You’ll get a notification when it does; you can close this.')
+      say(`${CHECK_MINUTES} minutes are up: the ${s.who === 'phone' ? 'app' : 'desktop'} stops checking and hands over to the notification.`, 'info')
+      d.screen = 'bill'
+      forget(s)
+      return
+    }
+    const r = check(s, d.reference)
+    if (!show(s, r, say)) say(s.who === 'office' && !s.rules.oneSchedule ? 'The desktop checked again: still waiting.' : 'Checked again: not confirmed yet.')
+  }
+
+  const HANDLERS = {
+    setRules(s, a, say) {
+      s.rules = { ...s.rules, ...a.rules }
+      const on = Object.keys(RULES).filter((k) => s.rules[k]).map((k) => RULES[k].name)
+      say(on.length ? `Rules now: ${on.join(', ')}.` : 'Rules now: today’s apps (no proposed rules).')
+    },
+    pay(s, a, say) {
+      const d = s.device
+      if (!d.open) { say('The app is closed: open it first.', 'warn'); return }
+      if (d.screen !== 'bill') { say('A payment is already in progress on this screen.', 'warn'); return }
+      d.seenBalanceMinor = balanceOf(s.server)
+      const r = start(s)
+      if (r.error) {
+        tell(s, 'bad', 'Can’t pay', r.error)
+        say(`The server refuses to start a payment: ${r.error}`, 'bad')
+        return
+      }
+      d.reference = r.reference
+      if (s.rules.remember) d.kept = r.reference
+      d.message = null
+      if (s.who === 'phone') {
+        d.screen = 'confirm'
+        say(`Payment ${r.reference} started. The app asks: you pay ${money(r.chargedMinor)}: ${money(r.amountMinor)} for Ama’s fees plus ${money(r.feeMinor)} Paystack fee.`)
+      } else {
+        d.screen = 'paystack'
+        s.paystack[r.reference].pageOpen = true
+        say(`Payment ${r.reference} started: Paystack’s payment window opens on the desktop for ${money(r.chargedMinor)}.`)
+      }
+    },
+    confirm(s, a, say) {
+      const d = s.device
+      if (d.screen !== 'confirm') { say('There is no price to confirm right now.', 'warn'); return }
+      d.screen = 'paystack'
+      s.paystack[d.reference].pageOpen = true
+      say('Paystack’s page opens in the phone’s browser.')
+    },
+    cancel(s, a, say) {
+      const d = s.device
+      if (d.screen !== 'confirm') { say('There is nothing to cancel.', 'warn'); return }
+      d.screen = 'bill'
+      say(`Cancelled before Paystack. ${d.reference} stays open on the server until the daily check closes it.`)
+      forget(s)
+    },
+    payCard(s, a, say) {
+      const ps = s.paystack[s.device.reference]
+      if (!ps?.pageOpen || ps.status === 'ongoing') { say('Paystack’s page is not open for a card payment.', 'warn'); return }
+      ps.status = 'success'
+      ps.method = 'card'
+      ps.pageOpen = false
+      const r = settle(s, s.device.reference)
+      say(`Card payment approved. Paystack tells the server at once (webhook); the server records receipt ${s.server.checkouts[s.device.reference].receipt}${r.double ? r.asCredit ? ', as credit: the bill was already paid' : ', although the bill was already paid' : ''}.`, r.double && !r.asCredit ? 'bad' : 'good')
+      returned(s, say)
+    },
+    payMomo(s, a, say) {
+      const ps = s.paystack[s.device.reference]
+      if (!ps?.pageOpen || ps.status !== 'abandoned') { say('Paystack’s page is not waiting for a payment.', 'warn'); return }
+      ps.status = 'ongoing'
+      ps.method = 'momo'
+      say('Mobile money chosen. A prompt goes to the parent’s phone to approve; Paystack’s page says “approve on your phone”.')
+    },
+    approveMomo(s, a, say) {
+      const ref = s.device.reference ?? s.device.kept ?? Object.keys(s.paystack).find((k) => s.paystack[k].status === 'ongoing')
+      const ps = ref && s.paystack[ref]
+      if (!ps || ps.status !== 'ongoing') { say('No mobile money prompt is waiting.', 'warn'); return }
+      ps.status = 'success'
+      const r = settle(s, ref)
+      say(`The parent approves the prompt. Paystack tells the server (webhook); it records receipt ${s.server.checkouts[ref].receipt}${r.double ? ' for a bill that was already paid' : ''} and sends a notification to the phone.`, 'good')
+      if (ps.pageOpen) { ps.pageOpen = false; returned(s, say) }
+    },
+    decline(s, a, say) {
+      const ps = s.paystack[s.device.reference]
+      if (!ps?.pageOpen) { say('Paystack’s page is not open.', 'warn'); return }
+      ps.status = 'failed'
+      ps.pageOpen = false
+      settle(s, s.device.reference)
+      say('The card is declined. Paystack tells the server, which closes the payment as failed.', 'info')
+      returned(s, say)
+    },
+    leavePage(s, a, say) {
+      const ps = s.paystack[s.device.reference]
+      if (!ps?.pageOpen) { say('Paystack’s page is not open.', 'warn'); return }
+      ps.pageOpen = false
+      say(ps.status === 'ongoing'
+        ? 'The parent goes back to the app before approving the prompt. Paystack still waits for the approval.'
+        : 'The payer closes Paystack’s page without paying. To Paystack this is “abandoned”, which only becomes final after an hour.')
+      returned(s, say)
+    },
+    stopWaiting(s, a, say) {
+      const d = s.device
+      if (d.screen !== 'checking') { say('Nothing is being waited for.', 'warn'); return }
+      d.screen = 'bill'
+      d.message = null
+      say(`${s.who === 'office' ? 'Staff press “Stop waiting”' : 'The parent leaves the page'}: the ${s.who === 'office' ? 'desktop' : 'app'} forgets the payment. If it is paid later, the school sees it on the bill.`)
+      forget(s)
+    },
+    killApp(s, a, say) {
+      const d = s.device
+      if (s.who !== 'phone') { say('Only the phone closes apps by itself.', 'warn'); return }
+      if (!d.open) { say('The app is already closed.'); return }
+      d.open = false
+      d.screen = 'bill'
+      d.message = null
+      d.reference = null
+      d.checkUntil = null
+      const ps = Object.values(s.paystack).find((p) => p.pageOpen)
+      if (ps) ps.pageOpen = false
+      say(`The phone closes the app (low memory) while the parent is away from it. Everything in memory is lost${d.kept ? '; the kept payment reference survives' : ', including which payment was in progress'}.`, 'warn')
+    },
+    openApp(s, a, say) {
+      const d = s.device
+      if (d.open) { say('The app is already open.'); return }
+      d.open = true
+      d.seenBalanceMinor = balanceOf(s.server) // the app loads fresh data when it opens
+      if (s.rules.remember && d.kept) {
+        d.reference = d.kept
+        const r = check(s, d.reference)
+        say('The app opens and finds a payment in progress, so it checks it.')
+        if (show(s, r, say)) return
+        d.screen = 'checking'
+        d.checkUntil = s.minute + CHECK_MINUTES
+        tell(s, 'warn', 'Checking your payment', r.paystack === 'ongoing' ? 'Approve the mobile money prompt on your phone. This page keeps checking.' : 'Paystack hasn’t confirmed it yet. This page keeps checking.')
+        return
+      }
+      say(`The app opens on the home screen. It doesn’t know a payment was in progress; the bill shows ${money(Math.max(balanceOf(s.server), 0))} owed${s.server.pushes.length ? ' and the notification is on the phone' : ''}.`)
+    },
+    wait(s, a, say) { passTime(s, a.minutes, say) },
+    officeTakesCash(s, a, say) {
+      const sv = s.server
+      const balance = balanceOf(sv)
+      if (balance <= 0) { say('Ama’s bill is already paid.'); return }
+      const receipt = receiptNo(sv)
+      sv.payments.push({ receipt, amountMinor: balance, how: 'cash at the school', at: s.minute, credit: false })
+      say(`Meanwhile Ama’s father pays the ${money(balance)} balance in cash at the school office: receipt ${receipt}. The bill is paid.`)
+    },
+  }
+
+  /** (state, action) => state. Never mutates its input. */
+  function reduce(previous, action) {
+    const s = clone(previous)
+    s.latest = []
+    const say = (text, tone = 'info') => {
+      const e = { minute: s.minute, text, tone }
+      s.history.push(e)
+      s.latest.push(e)
+    }
+    const handler = HANDLERS[action.type]
+    if (!handler) throw new Error(`Unknown action ${action.type}`)
+    handler(s, action, say)
+    return s
+  }
+
+  function billView(s) {
+    const sv = s.server
+    return { totalMinor: sv.totalMinor, paidMinor: paidOnBill(sv), balanceMinor: balanceOf(sv), payments: sv.payments }
+  }
+
+  return { initialState, reduce, billView, price, money, clock, RULES, NO_RULES, ALL_RULES, CHECK_MINUTES }
+})()
+</script>
+
+<div class="wrap">
+  <p class="eyebrow">Prototype · throwaway · parents’ app and desktop · paying fees online</p>
+  <h1>Paying fees online: does every outcome tell the truth?</h1>
+  <p class="lede">A parent pays a school bill through Paystack, from the parents’ app or at the school’s desktop. The money can arrive at once (card), minutes later (mobile money approved on the phone), or never (the page was closed). Meanwhile the app can be closed by the phone, or the bill paid some other way.</p>
+  <p class="question"><strong>The question:</strong> can one checkout flow, shared by both apps, tell the payer the truth in every case? Today the phone and the desktop each have their own copy and disagree. Run a walkthrough with today’s rules, then with the proposed rules, and compare what the payer is told.</p>
+  <p class="note">Modelled on <code>apps/api/src/lib/fee-payments.ts</code> (start, settle, daily check), the parents’ app’s Fees tab and the desktop’s online payment panel. One bill: Ama owes GH₵ 500.00 of GH₵ 1,200.00. Paystack’s webhook is assumed to arrive at once. Nothing here touches real data, and nothing is saved.</p>
+
+  <section class="rules card" id="rules"></section>
+
+  <div class="layout">
+    <section class="state">
+      <div class="callout" id="callout"></div>
+      <div class="panels">
+        <div class="card panel" id="device"></div>
+        <div class="stack">
+          <div class="card panel" id="paystack"></div>
+          <div class="card panel" id="server"></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="controls">
+      <div class="card">
+        <h2>Walkthroughs</h2>
+        <p class="muted" style="margin:4px 0 0">Each one starts from the beginning, with the rules you have chosen.</p>
+        <div class="tabs" role="tablist" id="tabs"></div>
+        <div class="walk" id="walk"></div>
+      </div>
+      <div class="card">
+        <h2>Try anything</h2>
+        <p class="muted" style="margin:4px 0 12px">Every button works at any time; some are refused when they make no sense yet.</p>
+        <div class="group"><h3>Who is paying</h3><div class="seg" id="who"></div></div>
+        <div id="freeplay"></div>
+        <div style="margin-top:12px"><button class="btn quiet small" data-reset>Start over</button></div>
+      </div>
+      <div class="card">
+        <h2>Everything that happened</h2>
+        <p class="muted" style="margin:4px 0 10px">Newest first.</p>
+        <ol class="history" id="history"></ol>
+      </div>
+    </section>
+  </div>
+</div>
+
+<script>
+/* ═════════════════════════════════════════════════════════════════════════════
+   THE PAGE: throwaway shell. Calls into Checkout; nothing flows back.
+   ═════════════════════════════════════════════════════════════════════════════ */
+const C = Checkout
+
+const ACTIONS = {
+  pay: { label: 'Tap “Pay GH₵ 500.00”', group: 'payer' },
+  confirm: { label: 'Continue to Paystack', group: 'payer' },
+  cancel: { label: 'Cancel at the price', group: 'payer' },
+  stopWaiting: { label: 'Stop waiting', group: 'payer' },
+  payCard: { label: 'Pay by card', group: 'paystack' },
+  payMomo: { label: 'Choose mobile money', group: 'paystack' },
+  approveMomo: { label: 'Approve the prompt on the phone', group: 'paystack' },
+  decline: { label: 'Card is declined', group: 'paystack' },
+  leavePage: { label: 'Leave Paystack’s page', group: 'paystack' },
+  killApp: { label: 'The phone closes the app', group: 'world' },
+  openApp: { label: 'Open the app again', group: 'world' },
+  wait15s: { label: '15 seconds pass', group: 'world', action: { type: 'wait', minutes: 0.25 } },
+  wait10: { label: '10 minutes pass', group: 'world', action: { type: 'wait', minutes: 10 } },
+  wait60: { label: 'An hour passes (daily check)', group: 'world', action: { type: 'wait', minutes: 60 } },
+  officeTakesCash: { label: 'The bill is paid in cash at the office', group: 'world' },
+}
+const GROUPS = [
+  { id: 'payer', title: 'In the app (or at the desktop)' },
+  { id: 'paystack', title: 'On Paystack’s page' },
+  { id: 'world', title: 'Meanwhile' },
+]
+
+const WALKS = [
+  {
+    id: 'card', who: 'phone', title: 'Card, straight through',
+    story: 'Ama’s mother taps Pay in the parents’ app, sees the price with Paystack’s fee, and pays by card.',
+    watch: 'The happy path is the same under every rule: the receipt arrives at once.',
+    steps: ['pay', 'confirm', 'payCard'],
+  },
+  {
+    id: 'momo', who: 'phone', title: 'Mobile money, approved later',
+    story: 'She chooses mobile money, goes back to the app before approving the prompt, then approves it a few seconds later.',
+    watch: 'Today the app says “Confirming… you will get a notification” and forgets the payment; the receipt comes only as a notification. With “One checking schedule” the app keeps checking and shows the receipt itself.',
+    steps: ['pay', 'confirm', 'payMomo', 'leavePage', 'approveMomo', 'wait15s'],
+  },
+  {
+    id: 'left', who: 'phone', title: 'Changed her mind',
+    story: 'She opens Paystack’s page, then closes it without paying.',
+    watch: 'Today the app says Paystack is “confirming” and that a notification will come. None ever does: an hour later the daily check quietly closes the payment. With “Say when nothing was paid” she is told straight away that nothing was charged.',
+    steps: ['pay', 'confirm', 'leavePage', 'wait10', 'wait60'],
+  },
+  {
+    id: 'killed', who: 'phone', title: 'The phone closes the app',
+    story: 'She chooses mobile money. While she finds the prompt, the phone closes the parents’ app to save memory. She approves the prompt and opens the app again.',
+    watch: 'Today the reopened app knows nothing about the payment; only the notification tells her. With “Remember the payment in progress” (and “One checking schedule”) the app picks up where it left off and shows the receipt.',
+    steps: ['pay', 'confirm', 'payMomo', 'killApp', 'openApp', 'approveMomo', 'wait15s'],
+  },
+  {
+    id: 'double', who: 'phone', title: 'Paid twice',
+    story: 'She is on Paystack’s page when Ama’s father pays the same balance in cash at the school office. Then she pays by card.',
+    watch: 'Paystack takes the money, so it must be recorded. Today the bill silently goes GH₵ 500 below zero and nobody is told. With “Flag double payments” it is kept as credit, the school is asked to refund it or carry it over, and she is told why.',
+    steps: ['pay', 'confirm', 'officeTakesCash', 'payCard'],
+  },
+  {
+    id: 'declined', who: 'phone', title: 'Declined, then paid',
+    story: 'Her card is declined. She tries again with another card.',
+    watch: 'A decline closes the payment straight away and says nothing was charged; the second attempt is a new payment. The same under every rule.',
+    steps: ['pay', 'confirm', 'decline', 'pay', 'confirm', 'payCard'],
+  },
+  {
+    id: 'office', who: 'office', title: 'At the office desk',
+    story: 'A parent pays at the school’s desktop. The payment window opens; the parent closes it without paying, and the staff member waits.',
+    watch: 'Today the desktop shows “Waiting for the parent to pay” and checks every 5 seconds until the daily check closes the payment, more than an hour later (or someone presses Stop waiting). Under the proposed rules it behaves exactly like the phone: it says straight away that nothing was paid.',
+    steps: ['pay', 'leavePage', 'wait15s', 'wait10', 'wait60'],
+  },
+]
+
+let state = C.initialState()
+let walk = { id: WALKS[0].id, step: 0 }
+let previousText = null
+
+const esc = (v) => String(v).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch])
+const actionOf = (key) => ACTIONS[key].action ?? { type: key }
+const stepOf = (step) => (typeof step === 'string' ? { label: ACTIONS[step].label, action: actionOf(step) } : step)
+const row = (key, k, v) => `<div class="row" data-key="${key}"><span class="k">${k}</span><span class="v">${v}</span></div>`
+const section = (title, body) => `<div class="section"><h3>${title}</h3>${body || '<div class="empty">Nothing yet.</div>'}</div>`
+
+function dispatch(action) {
+  state = C.reduce(state, action)
+  render()
+}
+
+const SCREEN = {
+  bill: 'Ama’s fees',
+  confirm: 'Pay school fees?',
+  paystack: 'Paystack’s page is open',
+  checking: 'Payment in progress',
+}
+
+function renderDevice() {
+  const d = state.device
+  const balance = d.seenBalanceMinor // what the app last loaded, not the server's live figure
+  const owed = Math.max(balance, 0)
+  const ref = d.reference
+  const checkout = ref ? state.server.checkouts[ref] : null
+  let body = ''
+  if (!d.open) {
+    body = '<div class="msg"><strong>The app is closed</strong>Nothing is running on the phone.</div>'
+  } else if (d.screen === 'confirm' && checkout) {
+    body = `<div class="msg"><strong>Pay school fees</strong>You pay ${C.money(checkout.chargedMinor)}: ${C.money(checkout.amountMinor)} for Ama’s fees plus ${C.money(checkout.chargedMinor - checkout.amountMinor)} Paystack fee. Pay by mobile money or card on the next page.<br><span class="muted">[Cancel] [Continue]</span></div>`
+  } else if (d.screen === 'paystack') {
+    body = '<div class="msg"><strong>Paystack</strong>Card or mobile money. The app waits for the payer to come back.</div>'
+  } else {
+    body = `${d.message ? `<div class="msg ${d.message.tone}" data-key="d-msg"><strong>${esc(d.message.title)}</strong>${esc(d.message.text)}</div>` : ''}
+      <div class="msg" style="margin-top:8px" data-key="d-bill">Balance <strong style="display:inline">${C.money(owed)}</strong>${balance < 0 ? ` <span class="tag bad">${C.money(-balance)} over</span>` : ''}${d.screen === 'bill' && owed > 0 ? ' <span class="muted">[Pay ' + C.money(owed) + ']</span>' : ''}</div>`
+  }
+  const who = state.who === 'phone' ? 'The parent’s phone' : 'The school’s desktop'
+  return `
+    <h2>${who}</h2>
+    <p class="sub">${state.who === 'phone' ? 'The parents’ app. What Ama’s mother sees and is told.' : 'The online payment panel on an invoice. What the parent and the staff member see.'}</p>
+    <div class="screen" data-key="d-screen"><div class="title">${esc(d.open ? SCREEN[d.screen] : 'Phone home screen')}</div>${body}</div>
+    ${section('In the app’s memory', [
+      row('d-ref', 'Payment in progress', d.reference ? esc(d.reference) : '<span class="muted">none</span>'),
+      row('d-kept', 'Kept on the phone', d.kept ? esc(d.kept) : '<span class="muted">nothing</span>'),
+      row('d-until', 'Checking until', d.checkUntil !== null ? C.clock(d.checkUntil) : d.screen === 'checking' ? 'no end' : '<span class="muted">not checking</span>'),
+    ].join(''))}
+    ${state.who === 'phone' ? section('Notifications on the phone', state.server.pushes.map((p, i) => row(`d-push-${i}`, C.clock(p.at), esc(p.text))).join('')) : ''}`
+}
+
+function renderPaystack() {
+  const entries = Object.entries(state.paystack)
+  const word = { abandoned: 'not paid (“abandoned”)', ongoing: 'waiting for mobile money approval', success: 'paid', failed: 'declined' }
+  return `
+    <h2>Paystack</h2>
+    <p class="sub">Where the money is taken.</p>
+    ${entries.length === 0 ? '<div class="empty">No payment started.</div>' : entries.map(([ref, p]) =>
+      row(`p-${ref}`, esc(ref), `${word[p.status]}${p.pageOpen ? ' <span class="tag">page open</span>' : ''}`)).join('')}`
+}
+
+function renderServer() {
+  const bill = C.billView(state)
+  const sv = state.server
+  const status = { pending: '<span class="tag warn">pending</span>', success: '<span class="tag good">paid</span>', failed: '<span class="tag bad">failed</span>', abandoned: '<span class="tag">closed, never paid</span>' }
+  return `
+    <h2>The school’s server</h2>
+    <p class="sub">The real records. The bill as the school sees it.</p>
+    ${section('Ama’s bill INV-000231', [
+      row('s-bill', 'Billed · paid', `${C.money(bill.totalMinor)} · ${C.money(bill.paidMinor)}`),
+      row('s-balance', 'Balance', bill.balanceMinor < 0 ? `<strong style="color:var(--bad)">${C.money(bill.balanceMinor)}</strong>` : `<strong>${C.money(bill.balanceMinor)}</strong>`),
+      ...bill.payments.map((p) => row(`s-pay-${p.receipt}`, esc(p.receipt), `${C.money(p.amountMinor)} · ${esc(p.how)}${p.credit ? ' <span class="tag">credit</span>' : ''}`)),
+    ].join(''))}
+    ${section('Online payments', Object.entries(sv.checkouts).map(([ref, c]) => row(`s-co-${ref}`, esc(ref), `${C.money(c.chargedMinor)} ${status[c.status]}`)).join(''))}
+    ${section('For the school to look at', sv.flags.map((f, i) => row(`s-flag-${i}`, '<span class="tag bad">check</span>', esc(f))).join(''))}`
+}
+
+function renderRules() {
+  const r = state.rules
+  const count = Object.values(r).filter(Boolean).length
+  const total = Object.keys(C.RULES).length
+  const now = count === 0 ? 'Today’s apps' : count === total ? 'All proposed rules' : `${count} of ${total} proposed rules`
+  return `
+    <div class="rules-head">
+      <div><h2>Rules</h2><span class="muted">Now: ${now}</span></div>
+      <div class="presets">
+        <button class="btn small${count === 0 ? ' primary' : ''}" data-preset="none">Today’s apps</button>
+        <button class="btn small${count === total ? ' primary' : ''}" data-preset="all">All proposed rules</button>
+      </div>
+    </div>
+    <div class="rule-list">
+      ${Object.entries(C.RULES).map(([key, rule]) => `
+        <label class="rule${r[key] ? ' on' : ''}">
+          <input type="checkbox" data-rule="${key}"${r[key] ? ' checked' : ''}>
+          <span><strong>${esc(rule.name)}</strong><span class="muted">${esc(rule.about)}</span></span>
+        </label>`).join('')}
+    </div>`
+}
+
+function renderCallout() {
+  const items = state.latest.length ? state.latest : [{ text: 'Nothing yet. Pick a walkthrough, or press any button.', tone: 'info' }]
+  return `<h3>What just happened · ${C.clock(state.minute)}</h3><ul>${items.map((e) => `<li class="event ${e.tone}"><span class="text">${esc(e.text)}</span></li>`).join('')}</ul>`
+}
+
+function renderWalk() {
+  const w = WALKS.find((x) => x.id === walk.id)
+  const steps = w.steps.map(stepOf)
+  return `
+    <p><span class="tag">${w.who === 'phone' ? 'parents’ app' : 'desktop'}</span> ${esc(w.story)}</p>
+    <p class="watch"><strong>Watch for:</strong> ${esc(w.watch)}</p>
+    <ol class="steps">
+      ${steps.map((st, i) => `
+        <li class="${i < walk.step ? 'done' : i === walk.step ? 'next' : ''}">
+          <span class="n">${i < walk.step ? '✓' : i + 1}</span>
+          <button class="btn${i === walk.step ? ' primary' : ''}" data-step="${i}"${i === walk.step ? '' : ' disabled'}>${esc(st.label)}</button>
+        </li>`).join('')}
+    </ol>
+    ${walk.step >= steps.length ? '<p class="finished">Done. Now change the rules and run it again.</p>' : ''}
+    <button class="btn quiet small" data-restart>Start this walkthrough again</button>`
+}
+
+function renderFreeplay() {
+  return GROUPS.map((g) => `
+    <div class="group">
+      <h3>${esc(g.title)}</h3>
+      <div class="buttons">${Object.entries(ACTIONS).filter(([, a]) => a.group === g.id).map(([key, a]) => `<button class="btn small" data-act="${key}">${esc(a.label)}</button>`).join('')}</div>
+    </div>`).join('')
+}
+
+function render(quiet = false) {
+  document.getElementById('rules').innerHTML = renderRules()
+  document.getElementById('callout').innerHTML = renderCallout()
+  document.getElementById('device').innerHTML = renderDevice()
+  document.getElementById('paystack').innerHTML = renderPaystack()
+  document.getElementById('server').innerHTML = renderServer()
+  document.getElementById('who').innerHTML = ['phone', 'office'].map((w) => `<button data-who="${w}" aria-pressed="${state.who === w}">${w === 'phone' ? 'Parent in the app' : 'Parent at the office desktop'}</button>`).join('')
+  document.getElementById('tabs').innerHTML = WALKS.map((w) => `<button class="tab" role="tab" aria-selected="${w.id === walk.id}" data-walk="${w.id}">${esc(w.title)}</button>`).join('')
+  document.getElementById('walk').innerHTML = renderWalk()
+  document.getElementById('history').innerHTML = [...state.history].reverse()
+    .map((e) => `<li class="event ${e.tone}"><span class="day">${C.clock(e.minute)}</span><span class="text">${esc(e.text)}</span></li>`).join('')
+  const now = new Map()
+  document.querySelectorAll('[data-key]').forEach((el) => {
+    const text = el.textContent.replace(/\s+/g, ' ').trim()
+    now.set(el.dataset.key, text)
+    if (!quiet && previousText && previousText.get(el.dataset.key) !== text) el.classList.add('changed')
+  })
+  previousText = now
+}
+
+function startOver(who = state.who) {
+  state = C.initialState(state.rules, who)
+  render(true)
+}
+
+document.getElementById('freeplay').innerHTML = renderFreeplay()
+
+document.addEventListener('click', (event) => {
+  const el = event.target.closest('button')
+  if (!el) return
+  if (el.dataset.act) dispatch(actionOf(el.dataset.act))
+  else if (el.dataset.preset) dispatch({ type: 'setRules', rules: el.dataset.preset === 'all' ? C.ALL_RULES : C.NO_RULES })
+  else if (el.dataset.who) startOver(el.dataset.who)
+  else if (el.dataset.walk) { walk = { id: el.dataset.walk, step: 0 }; startOver(WALKS.find((w) => w.id === el.dataset.walk).who) }
+  else if (el.dataset.restart !== undefined) { walk = { ...walk, step: 0 }; startOver(WALKS.find((w) => w.id === walk.id).who) }
+  else if (el.dataset.reset !== undefined) { walk = { ...walk, step: 0 }; startOver() }
+  else if (el.dataset.step !== undefined) {
+    const i = Number(el.dataset.step)
+    if (i !== walk.step) return
+    const w = WALKS.find((x) => x.id === walk.id)
+    if (i === 0) startOver(w.who)
+    walk = { ...walk, step: i + 1 }
+    dispatch(stepOf(w.steps[i]).action)
+  }
+})
+
+document.addEventListener('change', (event) => {
+  const el = event.target
+  if (el.dataset.rule) dispatch({ type: 'setRules', rules: { [el.dataset.rule]: el.checked } })
+})
+
+render(true)
+</script>
+</body>
+</html>

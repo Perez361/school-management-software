@@ -6,7 +6,9 @@
 // each in its own transaction; one failing does not stop the rest.
 //
 // Outcomes:
-//   applied   saved
+//   applied   saved. A register, CA scores or exam scores naming pupils who
+//             moved class or are not on the records save for everyone else,
+//             and list those pupils in `leftOut` ("save what fits").
 //   conflict  someone changed the same thing meanwhile; the conflicting part
 //             was NOT saved (the rest was). Resend with force: true to
 //             overwrite after the user reviewed it.
@@ -15,8 +17,9 @@ import type { Database, Tx } from '@sms/db'
 import { can, type Feature } from '@sms/shared/permissions'
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod'
 import { z } from 'zod'
-import type { Actor } from '../lib/actor.js'
+import { writeAudit, type Actor } from '../lib/actor.js'
 import { AppError } from '../lib/errors.js'
+import type { LeftOut } from '../lib/queries.js'
 import { addCAEntries, caEntriesInput, resultsInput, saveResults } from './assessment.js'
 import { attendanceInput, saveAttendance } from './attendance.js'
 import { recordPayment, paymentInput } from './fees.js'
@@ -24,9 +27,27 @@ import { createParent, parentBody, updateParent } from './parents.js'
 import { createStudent, studentBody, studentChanges, updateStudent } from './students.js'
 
 type Outcome =
-  | { status: 'applied'; result: unknown }
-  | { status: 'conflict'; result: unknown; conflicts: unknown[] }
+  | { status: 'applied'; result: unknown; leftOut?: LeftOut[] }
+  | { status: 'conflict'; result: unknown; conflicts: unknown[]; leftOut?: LeftOut[] }
   | { status: 'rejected'; error: { code: string; message: string; details?: unknown } }
+
+/** Only says who was left out when someone was. */
+const withLeftOut = (leftOut: LeftOut[]) => (leftOut.length > 0 ? { leftOut } : {})
+
+/**
+ * Cash taken offline that the server refused, then handed back to the payer:
+ * recorded so the money is accounted for ("cash can't vanish"). The pupil may
+ * no longer be on the records, so it is not checked.
+ */
+const handBackInput = z.object({
+  studentId: z.uuid(),
+  amountMinor: z.number().int().positive(),
+  /** The refused payment's change. */
+  refusedOpId: z.uuid().optional(),
+  /** Why the server refused the payment. */
+  reason: z.string().trim().max(500).optional(),
+  note: z.string().trim().max(500).optional(),
+})
 
 const force = z.boolean().optional()
 
@@ -47,6 +68,7 @@ const OPERATIONS = {
   'parent.create': { feature: 'parents', schema: parentBody.extend({ id: z.uuid() }) },
   'parent.update': { feature: 'parents', schema: editOf(parentBody.partial()) },
   'payment.record': { feature: 'billing', schema: paymentInput.extend({ id: z.uuid() }) },
+  'payment.handBack': { feature: 'billing', schema: handBackInput },
 } satisfies Record<string, { feature: Feature; schema: z.ZodTypeAny }>
 
 type OpType = keyof typeof OPERATIONS
@@ -78,17 +100,29 @@ async function mergeEdit(
 
 async function run(tx: Tx, actor: Actor, type: OpType, payload: any): Promise<Outcome> {
   switch (type) {
-    case 'attendance.save':
-      return { status: 'applied', result: await saveAttendance(tx, actor, payload) }
-    case 'ca.add':
-      return { status: 'applied', result: await addCAEntries(tx, actor, payload) }
+    case 'attendance.save': {
+      const { saved, leftOut } = await saveAttendance(tx, actor, payload, { saveWhatFits: true })
+      return { status: 'applied', result: { saved }, ...withLeftOut(leftOut) }
+    }
+    case 'ca.add': {
+      const { rows, leftOut } = await addCAEntries(tx, actor, payload, { saveWhatFits: true })
+      return { status: 'applied', result: rows, ...withLeftOut(leftOut) }
+    }
     case 'result.save': {
       const { force: overwrite, ...input } = payload
       const entries = overwrite ? input.entries.map(({ base: _b, ...e }: { base?: unknown }) => e) : input.entries
-      const { saved, conflicts } = await saveResults(tx, actor, { ...input, entries })
+      const { saved, conflicts, leftOut } = await saveResults(tx, actor, { ...input, entries }, { saveWhatFits: true })
       return conflicts.length > 0
-        ? { status: 'conflict', result: { saved }, conflicts }
-        : { status: 'applied', result: { saved } }
+        ? { status: 'conflict', result: { saved }, conflicts, ...withLeftOut(leftOut) }
+        : { status: 'applied', result: { saved }, ...withLeftOut(leftOut) }
+    }
+    case 'payment.handBack': {
+      const { studentId, amountMinor, refusedOpId, reason, note } = payload
+      await writeAudit(tx, actor, {
+        action: 'payment.cash_handed_back', entity: 'students', entityId: studentId,
+        data: { amountMinor, refusedOpId, reason, note },
+      })
+      return { status: 'applied', result: { recorded: true } }
     }
     case 'student.create':
       return { status: 'applied', result: await createStudent(tx, actor, payload) }

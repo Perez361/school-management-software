@@ -15,20 +15,20 @@ interface SettingsFormData {
   reportNextTermName?: string; reportNextTermFee?: string
 }
 
-const labelStyle: React.CSSProperties = { display: 'block', fontFamily: 'system-ui', fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 6, letterSpacing: '0.01em' }
-const inputStyle: React.CSSProperties = { width: '100%', padding: '9px 13px', background: 'var(--surface-2)', border: '1.5px solid var(--border)', borderRadius: 8, fontFamily: 'system-ui', fontSize: 13, color: 'var(--text-primary)', outline: 'none', transition: 'border-color 0.15s, box-shadow 0.15s', boxSizing: 'border-box' }
+const labelStyle: React.CSSProperties = { display: 'block', fontFamily: 'var(--font-body)', fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 6, letterSpacing: '0.01em' }
+const inputStyle: React.CSSProperties = { width: '100%', padding: '9px 13px', background: 'var(--surface-2)', border: '1.5px solid var(--border)', borderRadius: 8, fontFamily: 'var(--font-body)', fontSize: 13, color: 'var(--text-primary)', outline: 'none', transition: 'border-color 0.15s, box-shadow 0.15s', boxSizing: 'border-box' }
 const sectionStyle: React.CSSProperties = { background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 14, overflow: 'hidden', marginBottom: 16 }
 const sectionHeaderStyle: React.CSSProperties = { display: 'flex', alignItems: 'center', gap: 12, padding: '16px 22px', borderBottom: '1px solid var(--border-soft)', background: 'var(--gold-pale)' }
 const sectionBodyStyle: React.CSSProperties = { padding: '22px', display: 'flex', flexDirection: 'column', gap: 16 }
-const smallButton: React.CSSProperties = { padding: '5px 12px', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--surface-2)', color: 'var(--navy)', fontFamily: 'system-ui', fontSize: 12, fontWeight: 600, cursor: 'pointer' }
+const smallButton: React.CSSProperties = { padding: '5px 12px', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--surface-2)', color: 'var(--navy)', fontFamily: 'var(--font-body)', fontSize: 12, fontWeight: 600, cursor: 'pointer' }
 
 function SectionHeader({ icon, title, subtitle }: { icon: React.ReactNode; title: string; subtitle: string }) {
   return (
     <div style={sectionHeaderStyle}>
       <div style={{ width: 32, height: 32, borderRadius: 8, background: 'rgba(201,168,76,0.1)', border: '1px solid rgba(201,168,76,0.2)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{icon}</div>
       <div>
-        <div style={{ fontFamily: 'Georgia, serif', fontSize: 14, fontWeight: 700, color: 'var(--navy)' }}>{title}</div>
-        <div style={{ fontFamily: 'system-ui', fontSize: 11, color: 'var(--text-muted)' }}>{subtitle}</div>
+        <div style={{ fontFamily: 'var(--font-heading)', fontSize: 14, fontWeight: 700, color: 'var(--navy)' }}>{title}</div>
+        <div style={{ fontFamily: 'var(--font-body)', fontSize: 11, color: 'var(--text-muted)' }}>{subtitle}</div>
       </div>
     </div>
   )
@@ -67,7 +67,7 @@ function SettingsForm({ school, onSaved }: { school: School; onSaved: (s: School
 
   return (
     <form onSubmit={handleSubmit(onSubmit)}>
-      {error && <div style={{ marginBottom: 16, padding: '12px 16px', borderRadius: 10, background: '#fef2f2', border: '1px solid #fecaca', fontFamily: 'system-ui', fontSize: 13, color: '#b91c1c' }}>{error}</div>}
+      {error && <div style={{ marginBottom: 16, padding: '12px 16px', borderRadius: 10, background: '#fef2f2', border: '1px solid #fecaca', fontFamily: 'var(--font-body)', fontSize: 13, color: '#b91c1c' }}>{error}</div>}
 
       <div style={sectionStyle}>
         <SectionHeader icon={<Building2 size={15} color="var(--gold)" />} title="School Information" subtitle="Displayed on all generated documents and reports" />
@@ -105,16 +105,16 @@ function SettingsForm({ school, onSaved }: { school: School; onSaved: (s: School
             <input {...register('reportNextTermFee')} inputMode="decimal" style={inputStyle} placeholder="e.g. 350.00" />
           </div>
         </div>
-        <div style={{ padding: '0 22px 16px', fontFamily: 'system-ui', fontSize: 11, color: 'var(--text-muted)' }}>
+        <div style={{ padding: '0 22px 16px', fontFamily: 'var(--font-body)', fontSize: 11, color: 'var(--text-muted)' }}>
           Leave blank if fees for the next term have not been decided yet.
         </div>
       </div>
 
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 24 }}>
-        <button type="submit" disabled={saving} style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '10px 22px', background: saving ? 'var(--surface-2)' : 'var(--navy)', color: saving ? 'var(--text-muted)' : 'var(--gold-pale)', border: saving ? '1px solid var(--border)' : 'none', borderRadius: 10, fontFamily: 'system-ui', fontSize: 13, fontWeight: 600, cursor: saving ? 'not-allowed' : 'pointer', boxShadow: saving ? 'none' : '0 2px 10px rgba(139,26,26,0.2)' }}>
+        <button type="submit" disabled={saving} style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '10px 22px', background: saving ? 'var(--surface-2)' : 'var(--navy)', color: saving ? 'var(--text-muted)' : 'var(--gold-pale)', border: saving ? '1px solid var(--border)' : 'none', borderRadius: 10, fontFamily: 'var(--font-body)', fontSize: 13, fontWeight: 600, cursor: saving ? 'not-allowed' : 'pointer', boxShadow: saving ? 'none' : '0 2px 10px rgba(139,26,26,0.2)' }}>
           <Save size={15} />{saving ? 'Saving…' : 'Save Settings'}
         </button>
-        {saved && <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontFamily: 'system-ui', fontSize: 13, color: '#15803d', fontWeight: 600 }}><CheckCircle size={15} /> Settings saved successfully!</div>}
+        {saved && <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontFamily: 'var(--font-body)', fontSize: 13, color: '#15803d', fontWeight: 600 }}><CheckCircle size={15} /> Settings saved successfully!</div>}
       </div>
     </form>
   )
@@ -147,18 +147,18 @@ function CalendarSection() {
     <div style={sectionStyle}>
       <SectionHeader icon={<Calendar size={15} color="var(--gold)" />} title="Academic Calendar" subtitle="The current term is the default for CA, results, attendance, fees and reports" />
       <div style={sectionBodyStyle}>
-        {error && <div style={{ padding: '10px 14px', borderRadius: 8, background: '#fef2f2', border: '1px solid #fecaca', fontFamily: 'system-ui', fontSize: 13, color: '#b91c1c' }}>{error}</div>}
+        {error && <div style={{ padding: '10px 14px', borderRadius: 8, background: '#fef2f2', border: '1px solid #fecaca', fontFamily: 'var(--font-body)', fontSize: 13, color: '#b91c1c' }}>{error}</div>}
         {years.map((y) => (
           <div key={y.id}>
-            <div style={{ fontFamily: 'system-ui', fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 8 }}>{y.name}</div>
+            <div style={{ fontFamily: 'var(--font-body)', fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 8 }}>{y.name}</div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               {y.terms.map((t) => (
                 <div key={t.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '8px 12px', borderRadius: 8, background: t.isCurrent ? 'rgba(22,163,74,0.07)' : 'var(--surface-2)', border: `1px solid ${t.isCurrent ? 'rgba(22,163,74,0.25)' : 'var(--border-soft)'}` }}>
-                  <span style={{ fontFamily: 'system-ui', fontSize: 13, fontWeight: 600, color: 'var(--navy)' }}>
+                  <span style={{ fontFamily: 'var(--font-body)', fontSize: 13, fontWeight: 600, color: 'var(--navy)' }}>
                     {t.name}{t.startsOn ? <span style={{ fontWeight: 400, color: 'var(--text-muted)' }}> · {formatDate(t.startsOn)} – {formatDate(t.endsOn)}</span> : null}
                   </span>
                   {t.isCurrent
-                    ? <span style={{ fontFamily: 'system-ui', fontSize: 12, fontWeight: 700, color: '#15803d' }}>Current term</span>
+                    ? <span style={{ fontFamily: 'var(--font-body)', fontSize: 12, fontWeight: 700, color: '#15803d' }}>Current term</span>
                     : <button type="button" onClick={() => makeCurrent(t.id)} disabled={busy !== ''} style={smallButton}>{busy === t.id ? '…' : 'Make current'}</button>}
                 </div>
               ))}
@@ -196,17 +196,17 @@ function ComputersSection() {
     <div style={sectionStyle}>
       <SectionHeader icon={<Monitor size={15} color="var(--gold)" />} title="Computers" subtitle="Computers that have signed in to this school" />
       <div style={{ ...sectionBodyStyle, gap: 8 }}>
-        {devices.length === 0 && <div style={{ fontFamily: 'system-ui', fontSize: 13, color: 'var(--text-muted)' }}>No computers yet.</div>}
+        {devices.length === 0 && <div style={{ fontFamily: 'var(--font-body)', fontSize: 13, color: 'var(--text-muted)' }}>No computers yet.</div>}
         {devices.map((d) => (
           <div key={d.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, padding: '8px 12px', borderRadius: 8, background: 'var(--surface-2)', border: '1px solid var(--border-soft)', opacity: d.revokedAt ? 0.6 : 1 }}>
             <div>
-              <div style={{ fontFamily: 'system-ui', fontSize: 13, fontWeight: 600, color: 'var(--navy)' }}>{d.name}</div>
-              <div style={{ fontFamily: 'system-ui', fontSize: 11, color: 'var(--text-muted)' }}>
+              <div style={{ fontFamily: 'var(--font-body)', fontSize: 13, fontWeight: 600, color: 'var(--navy)' }}>{d.name}</div>
+              <div style={{ fontFamily: 'var(--font-body)', fontSize: 11, color: 'var(--text-muted)' }}>
                 Last used {formatDate(d.lastSeenAt)}{d.activatedByName ? ` · first signed in by ${d.activatedByName}` : ''}{d.appVersion ? ` · v${d.appVersion}` : ''}
               </div>
             </div>
             {d.revokedAt
-              ? <span style={{ fontFamily: 'system-ui', fontSize: 12, fontWeight: 600, color: '#b91c1c' }}>Removed</span>
+              ? <span style={{ fontFamily: 'var(--font-body)', fontSize: 12, fontWeight: 600, color: '#b91c1c' }}>Removed</span>
               : <button type="button" onClick={() => remove(d)} disabled={busy === d.id} style={{ ...smallButton, color: '#b91c1c' }}>{busy === d.id ? '…' : 'Remove'}</button>}
           </div>
         ))}
@@ -221,21 +221,21 @@ export default function SettingsPage() {
 
   useEffect(() => { api.getSchool().then(setSchool).catch(() => {}) }, [])
 
-  if (!school) return <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100vh', fontFamily: 'system-ui', color: 'var(--text-muted)' }}>Loading…</div>
+  if (!school) return <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100vh', fontFamily: 'var(--font-body)', color: 'var(--text-muted)' }}>Loading…</div>
 
   return (
     <RoleGuard feature="settings">
     <div style={{ minHeight: '100vh', background: 'var(--cream)' }}>
       <div style={{ padding: 'clamp(16px,4vw,28px) clamp(16px,4vw,32px) clamp(14px,3vw,24px)', background: 'var(--surface)', borderBottom: '1px solid var(--border-soft)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
         <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 6 }}><div style={{ width: 24, height: 3, background: 'var(--gold)', borderRadius: 2 }} /><span style={{ fontFamily: 'system-ui', fontSize: 10, letterSpacing: '0.12em', textTransform: 'uppercase', color: 'var(--gold)', fontWeight: 700 }}>Administration</span></div>
-          <h1 style={{ fontFamily: 'Georgia, serif', fontSize: 'clamp(20px,4vw,26px)', fontWeight: 700, color: 'var(--navy)', letterSpacing: '-0.02em' }}>Settings</h1>
-          <p style={{ fontFamily: 'system-ui', fontSize: 12, color: 'var(--text-secondary)', marginTop: 5 }}>School information, academic calendar, online fee payments and computers</p>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 6 }}><div style={{ width: 24, height: 3, background: 'var(--gold)', borderRadius: 2 }} /><span style={{ fontFamily: 'var(--font-body)', fontSize: 10, letterSpacing: '0.12em', textTransform: 'uppercase', color: 'var(--gold)', fontWeight: 700 }}>Administration</span></div>
+          <h1 style={{ fontFamily: 'var(--font-heading)', fontSize: 'clamp(20px,4vw,26px)', fontWeight: 700, color: 'var(--navy)', letterSpacing: '-0.02em' }}>Settings</h1>
+          <p style={{ fontFamily: 'var(--font-body)', fontSize: 12, color: 'var(--text-secondary)', marginTop: 5 }}>School information, academic calendar, online fee payments and computers</p>
         </div>
         {currentTerm && (
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, background: 'var(--navy)', borderRadius: 10, padding: '10px 16px', border: '1px solid rgba(201,168,76,0.2)', flexShrink: 0 }}>
             <SchoolIcon size={14} color="#c9a84c" />
-            <span style={{ fontFamily: 'system-ui', fontSize: 12, color: 'var(--gold-light)', fontWeight: 600 }}>{currentTerm.label}</span>
+            <span style={{ fontFamily: 'var(--font-body)', fontSize: 12, color: 'var(--gold-light)', fontWeight: 600 }}>{currentTerm.label}</span>
           </div>
         )}
       </div>

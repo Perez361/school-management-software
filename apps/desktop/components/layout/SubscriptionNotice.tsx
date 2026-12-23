@@ -19,7 +19,7 @@ export function coveredByLock(billing: BillingSummary | null, pathname: string):
 
 const bar = (background: string, color: string): React.CSSProperties => ({
   position: 'sticky', top: 0, zIndex: 49, background, color, padding: '10px 18px',
-  fontFamily: 'system-ui', fontSize: 13, fontWeight: 600, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap',
+  fontFamily: 'var(--font-body)', fontSize: 13, fontWeight: 600, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap',
 })
 const linkStyle: React.CSSProperties = { color: 'inherit', textDecoration: 'underline', fontWeight: 700 }
 
@@ -66,17 +66,17 @@ export function LockedScreen({ billing }: { billing: BillingSummary }) {
         <div style={{ width: 56, height: 56, borderRadius: '50%', background: '#fef2f2', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 16px' }}>
           <Lock size={24} color="#b91c1c" />
         </div>
-        <h1 style={{ fontFamily: 'Georgia, serif', fontSize: 22, fontWeight: 700, color: 'var(--navy)', marginBottom: 10 }}>
+        <h1 style={{ fontFamily: 'var(--font-heading)', fontSize: 22, fontWeight: 700, color: 'var(--navy)', marginBottom: 10 }}>
           {suspended ? 'This school’s account is not active' : 'The school’s account is locked'}
         </h1>
-        <p style={{ fontFamily: 'system-ui', fontSize: 14, lineHeight: 1.6, color: 'var(--text-secondary)', marginBottom: 20 }}>
+        <p style={{ fontFamily: 'var(--font-body)', fontSize: 14, lineHeight: 1.6, color: 'var(--text-secondary)', marginBottom: 20 }}>
           {suspended
             ? 'Contact support to have it turned back on.'
             : <>The subscription ended on {formatDate(billing.endsAt)}. Nothing has been deleted: everything is back as soon as it is renewed.</>}
         </p>
         {!suspended && (can('subscription')
-          ? <Link href="/subscription" style={{ display: 'inline-block', padding: '11px 22px', borderRadius: 10, background: 'var(--navy)', color: 'var(--gold-pale)', fontFamily: 'system-ui', fontSize: 14, fontWeight: 700, textDecoration: 'none' }}>Renew the subscription</Link>
-          : <p style={{ fontFamily: 'system-ui', fontSize: 13, fontWeight: 600, color: 'var(--navy)' }}>Ask your administrator to renew it.</p>)}
+          ? <Link href="/subscription" style={{ display: 'inline-block', padding: '11px 22px', borderRadius: 10, background: 'var(--navy)', color: 'var(--gold-pale)', fontFamily: 'var(--font-body)', fontSize: 14, fontWeight: 700, textDecoration: 'none' }}>Renew the subscription</Link>
+          : <p style={{ fontFamily: 'var(--font-body)', fontSize: 13, fontWeight: 600, color: 'var(--navy)' }}>Ask your administrator to renew it.</p>)}
       </div>
     </div>
   )

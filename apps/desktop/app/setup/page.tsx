@@ -53,14 +53,14 @@ export default function SetupPage() {
     }
   }
 
-  const inp: React.CSSProperties = { width:'100%', padding:'12px 15px', fontSize:14, background:'#fdf8f0', border:'2px solid #e2d9c8', borderRadius:9, outline:'none', fontFamily:'system-ui', color:'#2C0A0A', boxSizing:'border-box' }
+  const inp: React.CSSProperties = { width:'100%', padding:'12px 15px', fontSize:14, background:'#fdf8f0', border:'2px solid #e2d9c8', borderRadius:9, outline:'none', fontFamily: 'var(--font-body)', color:'#2C0A0A', boxSizing:'border-box' }
   const lbl: React.CSSProperties = { display:'block', fontSize:13, fontWeight:600, color:'#2C0A0A', marginBottom:6 }
   const hint: React.CSSProperties = { fontWeight:400, color:'#999', fontSize:11 }
 
   return (
     <>
       <style>{`
-        .setup-shell { min-height:100vh; display:flex; font-family:system-ui,sans-serif; background:#8B1A1A; }
+        .setup-shell { min-height:100vh; display:flex; font-family: var(--font-body); background:#8B1A1A; }
         .setup-brand { width:36%; background:linear-gradient(170deg,#4A0A0A 0%,#7A1515 40%,#5C1010 100%); display:flex; flex-direction:column; align-items:center; justify-content:center; padding:clamp(32px,5vw,48px) clamp(24px,4vw,40px); position:relative; overflow:hidden; flex-shrink:0; }
         .setup-panel { flex:1; display:flex; align-items:center; justify-content:center; padding:clamp(24px,5vw,40px); background:#f5f0e8; overflow-y:auto; }
         .setup-grid { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
@@ -137,7 +137,7 @@ export default function SetupPage() {
                 {confirm && confirm !== password && <p style={{ color:'#dc2626', fontSize:11, marginTop:4 }}>Passwords do not match</p>}
               </div>
 
-              <button type="submit" disabled={loading} style={{ width:'100%', padding:'14px', marginTop:4, background: loading ? '#94a3b8' : 'linear-gradient(135deg,#8B1A1A 0%,#B52424 100%)', color:'#fdf5e6', border:'none', borderRadius:10, fontSize:14, fontWeight:700, cursor: loading ? 'not-allowed' : 'pointer', fontFamily:'system-ui' }}>
+              <button type="submit" disabled={loading} style={{ width:'100%', padding:'14px', marginTop:4, background: loading ? '#94a3b8' : 'linear-gradient(135deg,#8B1A1A 0%,#B52424 100%)', color:'#fdf5e6', border:'none', borderRadius:10, fontSize:14, fontWeight:700, cursor: loading ? 'not-allowed' : 'pointer', fontFamily: 'var(--font-body)' }}>
                 {loading ? 'Setting up your school…' : 'Create School & Start'}
               </button>
             </form>
@@ -182,7 +182,7 @@ function SchoolReady({ school, onContinue }: { school: { name: string; code: str
         <div style={step}><span style={num}>3</span><span>Give each teacher a login in <strong>Users</strong>.</span></div>
       </div>
 
-      <button type="button" onClick={onContinue} style={{ width:'100%', padding:'14px', background:'linear-gradient(135deg,#8B1A1A 0%,#B52424 100%)', color:'#fdf5e6', border:'none', borderRadius:10, fontSize:14, fontWeight:700, cursor:'pointer', fontFamily:'system-ui' }}>
+      <button type="button" onClick={onContinue} style={{ width:'100%', padding:'14px', background:'linear-gradient(135deg,#8B1A1A 0%,#B52424 100%)', color:'#fdf5e6', border:'none', borderRadius:10, fontSize:14, fontWeight:700, cursor:'pointer', fontFamily: 'var(--font-body)' }}>
         Go to the dashboard
       </button>
     </div>

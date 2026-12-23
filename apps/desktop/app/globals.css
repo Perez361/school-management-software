@@ -1,5 +1,15 @@
 @import "tailwindcss";
 
+/* ── Fonts ──────────────────────────────────────────── */
+/* One typeface, Inter (loaded in app/layout.tsx and shipped with the app, so
+   it works offline). Every screen uses these: headings, body text, and text
+   that just inherits from <body>. */
+:root {
+  --font-heading: var(--font-inter), system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-body:    var(--font-inter), system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-base:    var(--font-inter), system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+
 /* ── Design Tokens ──────────────────────────────────── */
 :root {
   --navy:           #5C0F0F;
@@ -52,7 +62,7 @@ body {
   height: 100%;
   background: var(--cream);
   color: var(--text-primary);
-  font-family: 'Georgia', 'Times New Roman', serif;
+  font-family: var(--font-base);
   font-size: 14px;
   line-height: 1.6;
   -webkit-font-smoothing: antialiased;
@@ -65,6 +75,15 @@ body {
   height: 100vh;
   overflow: hidden;
   width: 100%;
+  position: relative;
+}
+
+/* Sidebar beside the page; stacked on narrow windows (see the 768px rules). */
+.app-row {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
   position: relative;
 }
 
@@ -127,12 +146,12 @@ body {
   display: flex; align-items: center; justify-content: center; flex-shrink: 0;
 }
 .sidebar-logo-title {
-  font-family: 'Georgia', serif; font-size: 15px; font-weight: 700;
+  font-family: var(--font-heading); font-size: 15px; font-weight: 700;
   color: var(--gold-light); letter-spacing: -0.01em; white-space: nowrap;
   overflow: hidden; text-overflow: ellipsis; /* school names vary in length */
 }
 .sidebar-logo-sub {
-  font-family: system-ui, sans-serif; font-size: 10px;
+  font-family: var(--font-body); font-size: 10px;
   color: var(--on-crimson-faint); letter-spacing: 0.06em;
   text-transform: uppercase; margin-top: 2px;
 }
@@ -157,7 +176,7 @@ body {
 .sidebar-nav::-webkit-scrollbar { display: none; }
 
 .sidebar-nav-label {
-  font-family: system-ui, sans-serif; font-size: 9px; font-weight: 700;
+  font-family: var(--font-body); font-size: 9px; font-weight: 700;
   letter-spacing: 0.14em; text-transform: uppercase;
   color: rgba(201,168,76,0.55);
   padding: 0 10px; margin-bottom: 6px; margin-top: 4px;
@@ -166,7 +185,7 @@ body {
 .nav-link {
   display: flex; align-items: center; gap: 10px;
   padding: 8px 10px; border-radius: 9px;
-  font-family: system-ui, sans-serif; font-size: 13px; font-weight: 400;
+  font-family: var(--font-body); font-size: 13px; font-weight: 400;
   color: var(--on-crimson-muted);
   text-decoration: none; transition: all 0.14s ease;
   margin-bottom: 1px; position: relative;
@@ -202,15 +221,15 @@ body {
   width: 34px; height: 34px; border-radius: 50%;
   background: rgba(201,168,76,0.12); border: 1.5px solid rgba(201,168,76,0.25);
   display: flex; align-items: center; justify-content: center;
-  font-family: system-ui, sans-serif; font-size: 11px; font-weight: 700;
+  font-family: var(--font-body); font-size: 11px; font-weight: 700;
   color: var(--gold-light); flex-shrink: 0;
 }
 .sidebar-user-name {
-  font-family: system-ui, sans-serif; font-size: 12px; font-weight: 600;
+  font-family: var(--font-body); font-size: 12px; font-weight: 600;
   color: var(--on-crimson-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .sidebar-user-role {
-  font-family: system-ui, sans-serif; font-size: 10px;
+  font-family: var(--font-body); font-size: 10px;
   color: var(--on-crimson-faint); text-transform: uppercase; letter-spacing: 0.05em;
 }
 .sidebar-logout {
@@ -236,7 +255,7 @@ body {
   flex-shrink: 0;
 }
 .mobile-topbar-title {
-  font-family: 'Georgia', serif; font-size: 16px; font-weight: 700;
+  font-family: var(--font-heading); font-size: 16px; font-weight: 700;
   color: var(--gold-light); flex: 1;
 }
 .hamburger-btn {
@@ -255,17 +274,17 @@ body {
   flex-wrap: wrap; gap: 12px;
 }
 .page-title {
-  font-family: 'Georgia', serif; font-size: 26px; font-weight: 700;
+  font-family: var(--font-heading); font-size: 26px; font-weight: 700;
   color: var(--navy); letter-spacing: -0.02em; line-height: 1.1;
 }
 .page-subtitle {
-  font-family: system-ui, sans-serif; font-size: 12px;
+  font-family: var(--font-body); font-size: 12px;
   color: var(--text-secondary); margin-top: 5px;
 }
 .page-eyebrow { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
 .page-eyebrow-bar { width: 24px; height: 3px; background: var(--gold); border-radius: 2px; }
 .page-eyebrow-text {
-  font-family: system-ui, sans-serif; font-size: 10px;
+  font-family: var(--font-body); font-size: 10px;
   letter-spacing: 0.12em; text-transform: uppercase; color: var(--gold); font-weight: 700;
 }
 .page-body { padding: 24px 32px; display: flex; flex-direction: column; gap: 16px; }
@@ -294,7 +313,7 @@ body {
 .btn-primary {
   display: inline-flex; align-items: center; gap: 7px; padding: 10px 20px;
   background: var(--navy); color: var(--gold-pale);
-  border: none; border-radius: 10px; font-family: system-ui, sans-serif;
+  border: none; border-radius: 10px; font-family: var(--font-body);
   font-size: 13px; font-weight: 600; cursor: pointer; text-decoration: none;
   transition: all 0.15s ease; letter-spacing: 0.01em;
   box-shadow: 0 2px 10px rgba(92,15,15,0.25); white-space: nowrap;
@@ -306,7 +325,7 @@ body {
   display: inline-flex; align-items: center; gap: 7px; padding: 9px 18px;
   background: var(--surface); color: var(--text-primary);
   border: 1px solid var(--border); border-radius: 9px;
-  font-family: system-ui, sans-serif; font-size: 13px; font-weight: 500;
+  font-family: var(--font-body); font-size: 13px; font-weight: 500;
   cursor: pointer; text-decoration: none; transition: all 0.15s ease; white-space: nowrap;
 }
 .btn-secondary:hover { border-color: var(--gold); color: var(--navy); background: var(--gold-pale); }
@@ -315,20 +334,20 @@ body {
 .btn-danger {
   display: inline-flex; align-items: center; gap: 7px; padding: 9px 18px;
   background: #fef2f2; color: var(--red); border: 1px solid #fecaca; border-radius: 9px;
-  font-family: system-ui, sans-serif; font-size: 13px; font-weight: 600;
+  font-family: var(--font-body); font-size: 13px; font-weight: 600;
   cursor: pointer; text-decoration: none; transition: all 0.15s ease;
 }
 .btn-danger:hover { background: #fee2e2; }
 
 /* ── Form Elements ──────────────────────────────────── */
 .label {
-  display: block; font-family: system-ui, sans-serif; font-size: 12px; font-weight: 600;
+  display: block; font-family: var(--font-body); font-size: 12px; font-weight: 600;
   color: var(--text-secondary); margin-bottom: 6px; letter-spacing: 0.01em;
 }
 .input {
   width: 100%; padding: 9px 13px; background: var(--surface-2);
   border: 1.5px solid var(--border); border-radius: 8px;
-  font-family: system-ui, sans-serif; font-size: 13px; color: var(--text-primary);
+  font-family: var(--font-body); font-size: 13px; color: var(--text-primary);
   outline: none; transition: border-color 0.15s, box-shadow 0.15s;
 }
 .input:focus { border-color: var(--navy); background: var(--surface); box-shadow: 0 0 0 3px rgba(92,15,15,0.07); }
@@ -337,7 +356,7 @@ select.input { cursor: pointer; }
 /* ── Badges ─────────────────────────────────────────── */
 .badge {
   display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px; border-radius: 20px;
-  font-family: system-ui, sans-serif; font-size: 11px; font-weight: 600;
+  font-family: var(--font-body); font-size: 11px; font-weight: 600;
 }
 .badge-blue  { background: rgba(92,15,15,0.07);   color: var(--navy); }
 .badge-green { background: rgba(22,163,74,0.08);  color: #15803d; }
@@ -348,7 +367,7 @@ select.input { cursor: pointer; }
 
 /* ── Tables ─────────────────────────────────────────── */
 .table-container { overflow-x: auto; -webkit-overflow-scrolling: touch; }
-.table { width: 100%; border-collapse: collapse; font-family: system-ui, sans-serif; min-width: 520px; }
+.table { width: 100%; border-collapse: collapse; font-family: var(--font-body); min-width: 520px; }
 .table thead tr { background: var(--gold-pale); border-bottom: 1px solid var(--border); }
 .table th {
   padding: 11px 18px; text-align: left; font-size: 10px; font-weight: 700;
@@ -393,13 +412,13 @@ select.input { cursor: pointer; }
   background: var(--gold-pale); border: 1px solid var(--border);
   display: flex; align-items: center; justify-content: center; margin: 0 auto 16px;
 }
-.empty-title { font-family: 'Georgia', serif; font-size: 15px; font-weight: 700; color: var(--navy); margin-bottom: 6px; }
-.empty-desc  { font-family: system-ui, sans-serif; font-size: 13px; color: var(--text-muted); margin-bottom: 20px; max-width: 280px; }
+.empty-title { font-family: var(--font-heading); font-size: 15px; font-weight: 700; color: var(--navy); margin-bottom: 6px; }
+.empty-desc  { font-family: var(--font-body); font-size: 13px; color: var(--text-muted); margin-bottom: 20px; max-width: 280px; }
 
 /* ── Error Banner ────────────────────────────────────── */
 .error-banner {
   padding: 12px 16px; border-radius: 10px; background: #fef2f2; border: 1px solid #fecaca;
-  font-family: system-ui, sans-serif; font-size: 13px; color: var(--red);
+  font-family: var(--font-body); font-size: 13px; color: var(--red);
   margin-bottom: 16px; display: flex; align-items: center; gap: 8px;
 }
 
@@ -409,7 +428,7 @@ select.input { cursor: pointer; }
 .search-input {
   width: 100%; padding: 9px 13px 9px 36px; background: var(--surface-2);
   border: 1.5px solid var(--border); border-radius: 8px;
-  font-family: system-ui, sans-serif; font-size: 13px; color: var(--text-primary);
+  font-family: var(--font-body); font-size: 13px; color: var(--text-primary);
   outline: none; transition: border-color 0.15s, box-shadow 0.15s;
 }
 .search-input:focus { border-color: var(--navy); background: var(--surface); box-shadow: 0 0 0 3px rgba(92,15,15,0.07); }
@@ -423,12 +442,12 @@ select.input { cursor: pointer; }
 .section-card-header {
   display: flex; align-items: center; gap: 12px; padding: 14px 22px;
   border-bottom: 1px solid var(--border-soft); background: var(--gold-pale);
-  font-family: 'Georgia', serif; font-size: 13px; font-weight: 700; color: var(--navy);
+  font-family: var(--font-heading); font-size: 13px; font-weight: 700; color: var(--navy);
 }
 .section-card-body { padding: 22px; }
 
 /* ── Avatar ─────────────────────────────────────────── */
-.avatar { border-radius: 50%; display: flex; align-items: center; justify-content: center; font-family: system-ui, sans-serif; font-weight: 700; flex-shrink: 0; }
+.avatar { border-radius: 50%; display: flex; align-items: center; justify-content: center; font-family: var(--font-body); font-weight: 700; flex-shrink: 0; }
 .avatar-sm { width: 32px; height: 32px; font-size: 10px; }
 .avatar-md { width: 36px; height: 36px; font-size: 11px; }
 .avatar-lg { width: 48px; height: 48px; font-size: 14px; }
@@ -446,7 +465,7 @@ select.input { cursor: pointer; }
 /* ── Action Links ────────────────────────────────────── */
 .action-link {
   display: inline-flex; align-items: center; font-size: 12px; font-weight: 600;
-  font-family: system-ui, sans-serif; color: var(--navy);
+  font-family: var(--font-body); color: var(--navy);
   background: rgba(92,15,15,0.06); padding: 4px 12px; border-radius: 7px;
   text-decoration: none; border: 1px solid rgba(92,15,15,0.1); transition: all 0.15s; white-space: nowrap;
 }
@@ -454,7 +473,7 @@ select.input { cursor: pointer; }
 
 .action-link-ghost {
   display: inline-flex; align-items: center; font-size: 12px; font-weight: 500;
-  font-family: system-ui, sans-serif; color: var(--text-secondary);
+  font-family: var(--font-body); color: var(--text-secondary);
   background: var(--surface-2); padding: 4px 12px; border-radius: 7px;
   text-decoration: none; border: 1px solid var(--border); transition: all 0.15s; white-space: nowrap;
 }
@@ -467,18 +486,18 @@ select.input { cursor: pointer; }
   transition: box-shadow 0.2s, transform 0.2s;
 }
 .stats-strip-item:hover { box-shadow: 0 4px 20px rgba(92,15,15,0.07); transform: translateY(-1px); }
-.stats-strip-label { font-family: system-ui, sans-serif; font-size: 10px; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.07em; margin-bottom: 6px; }
-.stats-strip-value { font-family: 'Georgia', serif; font-size: 24px; font-weight: 700; color: var(--navy); line-height: 1; }
+.stats-strip-label { font-family: var(--font-body); font-size: 10px; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.07em; margin-bottom: 6px; }
+.stats-strip-value { font-family: var(--font-heading); font-size: 24px; font-weight: 700; color: var(--navy); line-height: 1; }
 
 /* ── Card Table Header ───────────────────────────────── */
 .card-table-header { display: flex; align-items: center; gap: 10px; padding: 14px 22px; border-bottom: 1px solid var(--border-soft); background: var(--gold-pale); }
-.card-table-title  { font-family: 'Georgia', serif; font-size: 14px; font-weight: 700; color: var(--navy); }
-.card-table-subtitle { font-family: system-ui, sans-serif; font-size: 11px; color: var(--text-muted); margin-top: 1px; }
+.card-table-title  { font-family: var(--font-heading); font-size: 14px; font-weight: 700; color: var(--navy); }
+.card-table-subtitle { font-family: var(--font-body); font-size: 11px; color: var(--text-muted); margin-top: 1px; }
 
 /* ── Term Badge ───────────────────────────────────────── */
 .term-badge { display: flex; align-items: center; gap: 8px; background: var(--navy); border-radius: 10px; padding: 10px 16px; border: 1px solid rgba(201,168,76,0.2); }
 .term-badge-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--gold); animation: pulse-dot 2.5s ease infinite; }
-.term-badge-text { font-family: system-ui, sans-serif; font-size: 12px; color: var(--gold-light); font-weight: 600; }
+.term-badge-text { font-family: var(--font-body); font-size: 12px; color: var(--gold-light); font-weight: 600; }
 
 /* ── Grade / Status ──────────────────────────────────── */
 .grade-a { color: #15803d; background: rgba(22,163,74,0.08); }
@@ -488,9 +507,9 @@ select.input { cursor: pointer; }
 .grade-e { color: #c2410c; background: rgba(194,65,12,0.07); }
 .grade-f { color: #b91c1c; background: rgba(185,28,28,0.07); }
 
-.status-paid    { display:inline-flex;align-items:center;gap:4px;background:rgba(22,163,74,0.08);color:#15803d;font-size:11px;font-weight:600;padding:4px 10px;border-radius:20px;font-family:system-ui; }
-.status-owing   { display:inline-flex;align-items:center;gap:4px;background:rgba(185,28,28,0.08);color:#b91c1c;font-size:11px;font-weight:600;padding:4px 10px;border-radius:20px;font-family:system-ui; }
-.status-partial { display:inline-flex;align-items:center;gap:4px;background:rgba(217,119,6,0.08);color:#b45309;font-size:11px;font-weight:600;padding:4px 10px;border-radius:20px;font-family:system-ui; }
+.status-paid    { display:inline-flex;align-items:center;gap:4px;background:rgba(22,163,74,0.08);color:#15803d;font-size:11px;font-weight:600;padding:4px 10px;border-radius:20px;font-family: var(--font-body); }
+.status-owing   { display:inline-flex;align-items:center;gap:4px;background:rgba(185,28,28,0.08);color:#b91c1c;font-size:11px;font-weight:600;padding:4px 10px;border-radius:20px;font-family: var(--font-body); }
+.status-partial { display:inline-flex;align-items:center;gap:4px;background:rgba(217,119,6,0.08);color:#b45309;font-size:11px;font-weight:600;padding:4px 10px;border-radius:20px;font-family: var(--font-body); }
 
 /* ── Mono tag ────────────────────────────────────────── */
 .mono-tag { font-family: monospace; font-size: 11px; color: var(--text-muted); background: var(--surface-2); padding: 3px 8px; border-radius: 5px; border: 1px solid var(--border-soft); }
@@ -527,11 +546,12 @@ select.input { cursor: pointer; }
   }
   .sidebar-close-btn { display: flex; }
 
-  /* Mobile top bar visible */
+  /* Top bar visible, above the page rather than beside it */
+  .app-row { flex-direction: column; }
   .mobile-topbar { display: flex; }
 
-  /* Main content takes full width */
-  .main-content { width: 100%; }
+  /* Main content takes full width, and scrolls under the top bar */
+  .main-content { width: 100%; min-height: 0; }
 
   /* Page header stacks */
   .page-header {

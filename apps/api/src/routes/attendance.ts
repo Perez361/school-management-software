@@ -4,7 +4,7 @@ import { sql } from 'kysely'
 import { z } from 'zod'
 import { badRequest } from '../lib/errors.js'
 import { writeAudit, type Actor } from '../lib/actor.js'
-import { isoDate, mustExist, resolveTermId } from '../lib/queries.js'
+import { isoDate, mustExist, resolveTermId, whyLeftOut } from '../lib/queries.js'
 
 const STATUS = z.enum(['present', 'absent', 'late', 'excused'])
 
@@ -15,15 +15,27 @@ export const attendanceInput = z.object({
   records: z.array(z.object({ studentId: z.uuid(), status: STATUS })).min(1).max(500),
 })
 
-/** Takes (or corrects) the register for a class on one day. Last save wins per student and day. */
-export async function saveAttendance(tx: Tx, actor: Actor, input: z.infer<typeof attendanceInput>) {
-  const { classId, date, records } = input
+/**
+ * Takes (or corrects) the register for a class on one day. Last save wins per
+ * student and day.
+ *
+ * A register taken offline (`saveWhatFits`) may name pupils who have since
+ * moved class or were never admitted: everyone still in the class is saved
+ * and the rest are listed in `leftOut`. Nothing is saved if nobody fits.
+ */
+export async function saveAttendance(tx: Tx, actor: Actor, input: z.infer<typeof attendanceInput>, { saveWhatFits = false } = {}) {
+  const { classId, date } = input
   await mustExist(tx, 'classes', classId, 'Class')
   const termId = await resolveTermId(tx, input.termId)
-  const ids = [...new Set(records.map((r) => r.studentId))]
-  const inClass = await tx.selectFrom('students').select('id')
-    .where('id', 'in', ids).where('classId', '=', classId).where('deletedAt', 'is', null).execute()
-  if (inClass.length !== ids.length) throw badRequest('Some students are not in this class')
+  const ids = [...new Set(input.records.map((r) => r.studentId))]
+  const inClass = new Set((await tx.selectFrom('students').select('id')
+    .where('id', 'in', ids).where('classId', '=', classId).where('deletedAt', 'is', null).execute()).map((s) => s.id))
+  const missing = ids.filter((id) => !inClass.has(id))
+  if (missing.length > 0 && !saveWhatFits) throw badRequest('Some students are not in this class')
+  if (missing.length > 0 && inClass.size === 0) {
+    throw badRequest('None of these students are in this class any more', { leftOut: await whyLeftOut(tx, missing) })
+  }
+  const records = input.records.filter((r) => inClass.has(r.studentId))
 
   for (const r of records) {
     await tx.insertInto('attendance')
@@ -33,7 +45,7 @@ export async function saveAttendance(tx: Tx, actor: Actor, input: z.infer<typeof
       .execute()
   }
   await writeAudit(tx, actor, { action: 'attendance.save', entity: 'attendance', data: { classId, date, count: records.length } })
-  return { saved: records.length }
+  return { saved: records.length, leftOut: await whyLeftOut(tx, missing) }
 }
 
 const countByStatus = {

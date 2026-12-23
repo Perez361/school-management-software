@@ -26,7 +26,7 @@ export default function OfflineSupport() {
 
   if (!readOnly) return null
   return (
-    <div role="alert" style={{ position: 'sticky', top: 0, zIndex: 50, background: '#7f1d1d', color: '#fef2f2', padding: '10px 18px', fontFamily: 'system-ui', fontSize: 13, fontWeight: 600 }}>
+    <div role="alert" style={{ position: 'sticky', top: 0, zIndex: 50, background: '#7f1d1d', color: '#fef2f2', padding: '10px 18px', fontFamily: 'var(--font-body)', fontSize: 13, fontWeight: 600 }}>
       This computer has not reached the server for more than 7 days, so changes are paused. You can still look things up. Connect to the internet to continue.
     </div>
   )

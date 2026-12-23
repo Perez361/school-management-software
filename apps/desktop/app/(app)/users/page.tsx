@@ -29,11 +29,11 @@ const ROLE_DESC: Record<string, string> = {
 const inputStyle: React.CSSProperties = {
   width: '100%', padding: '9px 13px', background: 'var(--surface-2)',
   border: '1.5px solid var(--border)', borderRadius: 8,
-  fontFamily: 'system-ui', fontSize: 13, color: 'var(--text-primary)',
+  fontFamily: 'var(--font-body)', fontSize: 13, color: 'var(--text-primary)',
   outline: 'none', boxSizing: 'border-box',
 }
 const labelStyle: React.CSSProperties = {
-  display: 'block', fontFamily: 'system-ui', fontSize: 12, fontWeight: 600,
+  display: 'block', fontFamily: 'var(--font-body)', fontSize: 12, fontWeight: 600,
   color: 'var(--text-secondary)', marginBottom: 6,
 }
 
@@ -105,7 +105,7 @@ function UserModal({
     <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: 16 }}>
       <div style={{ background: 'var(--surface)', borderRadius: 16, padding: 28, width: '100%', maxWidth: 480, border: '1px solid var(--border)', maxHeight: '90vh', overflowY: 'auto' }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 22 }}>
-          <h2 style={{ fontFamily: 'Georgia, serif', fontSize: 18, fontWeight: 700, color: 'var(--navy)', margin: 0 }}>
+          <h2 style={{ fontFamily: 'var(--font-heading)', fontSize: 18, fontWeight: 700, color: 'var(--navy)', margin: 0 }}>
             {isEdit ? 'Edit User' : 'Create User'}
           </h2>
           <button onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', padding: 4 }}>
@@ -116,7 +116,7 @@ function UserModal({
         {/* Staff picker — new user only */}
         {!isEdit && staff.length > 0 && (
           <div style={{ marginBottom: 20, padding: '14px 16px', background: 'var(--cream)', border: '1.5px solid var(--border)', borderRadius: 12 }}>
-            <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontFamily: 'system-ui', fontSize: 11, fontWeight: 700, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 8 }}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontFamily: 'var(--font-body)', fontSize: 11, fontWeight: 700, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 8 }}>
               <UserSquare2 size={13} /> Staff record {role === 'admin' ? '(optional)' : '*'}
             </label>
             <select
@@ -133,20 +133,20 @@ function UserModal({
             </select>
             {pickedStaff && (
               <div style={{ marginTop: 8, display: 'flex', alignItems: 'center', gap: 8, padding: '7px 10px', background: 'rgba(22,101,52,0.06)', border: '1px solid rgba(22,101,52,0.15)', borderRadius: 8 }}>
-                <div style={{ width: 28, height: 28, borderRadius: '50%', background: 'rgba(22,101,52,0.12)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: 'system-ui', fontSize: 10, fontWeight: 700, color: '#15803d', flexShrink: 0 }}>
+                <div style={{ width: 28, height: 28, borderRadius: '50%', background: 'rgba(22,101,52,0.12)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: 'var(--font-body)', fontSize: 10, fontWeight: 700, color: '#15803d', flexShrink: 0 }}>
                   {pickedStaff.name.split(' ').map(n => n[0]).join('').slice(0, 2)}
                 </div>
                 <div>
-                  <div style={{ fontFamily: 'system-ui', fontSize: 12, fontWeight: 600, color: 'var(--navy)' }}>{pickedStaff.name}</div>
-                  <div style={{ fontFamily: 'system-ui', fontSize: 11, color: 'var(--text-muted)' }}>{pickedStaff.staffNo} · {pickedStaff.jobTitle}</div>
+                  <div style={{ fontFamily: 'var(--font-body)', fontSize: 12, fontWeight: 600, color: 'var(--navy)' }}>{pickedStaff.name}</div>
+                  <div style={{ fontFamily: 'var(--font-body)', fontSize: 11, color: 'var(--text-muted)' }}>{pickedStaff.staffNo} · {pickedStaff.jobTitle}</div>
                 </div>
-                <div style={{ marginLeft: 'auto', fontFamily: 'system-ui', fontSize: 10, color: '#15803d', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 4 }}><CheckCircle2 size={12} /> Details filled in</div>
+                <div style={{ marginLeft: 'auto', fontFamily: 'var(--font-body)', fontSize: 10, color: '#15803d', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 4 }}><CheckCircle2 size={12} /> Details filled in</div>
               </div>
             )}
           </div>
         )}
 
-        {error && <div style={{ marginBottom: 16, padding: '10px 14px', background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 8, fontFamily: 'system-ui', fontSize: 13, color: '#b91c1c' }}>{error}</div>}
+        {error && <div style={{ marginBottom: 16, padding: '10px 14px', background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 8, fontFamily: 'var(--font-body)', fontSize: 13, color: '#b91c1c' }}>{error}</div>}
 
         <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           <div><label style={labelStyle}>Full Name *</label>
@@ -154,7 +154,7 @@ function UserModal({
           </div>
           <div><label style={labelStyle}>Email {role === 'admin' ? '*' : '(optional)'}</label>
             <input value={email} onChange={e => setEmail(e.target.value)} type="email" style={inputStyle} placeholder="e.g. kwame@school.edu" />
-            <div style={{ marginTop: 5, fontFamily: 'system-ui', fontSize: 11, color: 'var(--text-muted)' }}>
+            <div style={{ marginTop: 5, fontFamily: 'var(--font-body)', fontSize: 11, color: 'var(--text-muted)' }}>
               {role === 'admin' ? 'Admins sign in with this email.' : 'Teachers and accountants sign in with the school code and their staff ID.'}
             </div>
           </div>
@@ -163,7 +163,7 @@ function UserModal({
             <select value={role} onChange={e => setRole(e.target.value as UiRole)} style={{ ...inputStyle, cursor: 'pointer' } as React.CSSProperties}>
               {ROLES.map(r => <option key={r} value={r}>{r.charAt(0).toUpperCase() + r.slice(1)}</option>)}
             </select>
-            <div style={{ marginTop: 5, fontFamily: 'system-ui', fontSize: 11, color: 'var(--text-muted)' }}>{ROLE_DESC[role]}</div>
+            <div style={{ marginTop: 5, fontFamily: 'var(--font-body)', fontSize: 11, color: 'var(--text-muted)' }}>{ROLE_DESC[role]}</div>
           </div>
           {!isEdit && (
             <div>
@@ -182,10 +182,10 @@ function UserModal({
             </div>
           )}
           <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', marginTop: 6 }}>
-            <button type="button" onClick={onClose} style={{ padding: '9px 18px', background: 'var(--surface-2)', color: 'var(--text-secondary)', border: '1px solid var(--border)', borderRadius: 10, fontFamily: 'system-ui', fontSize: 13, fontWeight: 600, cursor: 'pointer' }}>
+            <button type="button" onClick={onClose} style={{ padding: '9px 18px', background: 'var(--surface-2)', color: 'var(--text-secondary)', border: '1px solid var(--border)', borderRadius: 10, fontFamily: 'var(--font-body)', fontSize: 13, fontWeight: 600, cursor: 'pointer' }}>
               Cancel
             </button>
-            <button type="submit" disabled={saving} style={{ padding: '9px 18px', background: 'var(--navy)', color: 'var(--gold-pale)', border: 'none', borderRadius: 10, fontFamily: 'system-ui', fontSize: 13, fontWeight: 600, cursor: saving ? 'not-allowed' : 'pointer' }}>
+            <button type="submit" disabled={saving} style={{ padding: '9px 18px', background: 'var(--navy)', color: 'var(--gold-pale)', border: 'none', borderRadius: 10, fontFamily: 'var(--font-body)', fontSize: 13, fontWeight: 600, cursor: saving ? 'not-allowed' : 'pointer' }}>
               {saving ? 'Saving…' : isEdit ? 'Save Changes' : 'Create User'}
             </button>
           </div>
@@ -221,14 +221,14 @@ function PasswordModal({ user, onClose }: { user: AppUser; onClose: () => void }
     <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: 16 }}>
       <div style={{ background: 'var(--surface)', borderRadius: 16, padding: 28, width: '100%', maxWidth: 400, border: '1px solid var(--border)' }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 20 }}>
-          <h2 style={{ fontFamily: 'Georgia, serif', fontSize: 17, fontWeight: 700, color: 'var(--navy)', margin: 0 }}>Change Password</h2>
+          <h2 style={{ fontFamily: 'var(--font-heading)', fontSize: 17, fontWeight: 700, color: 'var(--navy)', margin: 0 }}>Change Password</h2>
           <button onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)' }}><X size={18} /></button>
         </div>
-        <div style={{ marginBottom: 16, fontFamily: 'system-ui', fontSize: 13, color: 'var(--text-secondary)' }}>
+        <div style={{ marginBottom: 16, fontFamily: 'var(--font-body)', fontSize: 13, color: 'var(--text-secondary)' }}>
           Setting new password for <strong>{user.name}</strong>
         </div>
-        {error && <div style={{ marginBottom: 14, padding: '10px 14px', background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 8, fontFamily: 'system-ui', fontSize: 13, color: '#b91c1c' }}>{error}</div>}
-        {done && <div style={{ marginBottom: 14, padding: '10px 14px', background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: 8, fontFamily: 'system-ui', fontSize: 13, color: '#15803d' }}>Password updated!</div>}
+        {error && <div style={{ marginBottom: 14, padding: '10px 14px', background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 8, fontFamily: 'var(--font-body)', fontSize: 13, color: '#b91c1c' }}>{error}</div>}
+        {done && <div style={{ marginBottom: 14, padding: '10px 14px', background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: 8, fontFamily: 'var(--font-body)', fontSize: 13, color: '#15803d' }}>Password updated!</div>}
         <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           <div>
             <label style={labelStyle}>New Password</label>
@@ -246,8 +246,8 @@ function PasswordModal({ user, onClose }: { user: AppUser; onClose: () => void }
               type="password" style={inputStyle} placeholder="Re-enter password" />
           </div>
           <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
-            <button type="button" onClick={onClose} style={{ padding: '9px 18px', background: 'var(--surface-2)', color: 'var(--text-secondary)', border: '1px solid var(--border)', borderRadius: 10, fontFamily: 'system-ui', fontSize: 13, fontWeight: 600, cursor: 'pointer' }}>Cancel</button>
-            <button type="submit" disabled={saving || done} style={{ padding: '9px 18px', background: 'var(--navy)', color: 'var(--gold-pale)', border: 'none', borderRadius: 10, fontFamily: 'system-ui', fontSize: 13, fontWeight: 600, cursor: saving ? 'not-allowed' : 'pointer' }}>
+            <button type="button" onClick={onClose} style={{ padding: '9px 18px', background: 'var(--surface-2)', color: 'var(--text-secondary)', border: '1px solid var(--border)', borderRadius: 10, fontFamily: 'var(--font-body)', fontSize: 13, fontWeight: 600, cursor: 'pointer' }}>Cancel</button>
+            <button type="submit" disabled={saving || done} style={{ padding: '9px 18px', background: 'var(--navy)', color: 'var(--gold-pale)', border: 'none', borderRadius: 10, fontFamily: 'var(--font-body)', fontSize: 13, fontWeight: 600, cursor: saving ? 'not-allowed' : 'pointer' }}>
               {saving ? 'Saving…' : 'Update Password'}
             </button>
           </div>
@@ -299,12 +299,12 @@ export default function UsersPage() {
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 6 }}>
             <div style={{ width: 24, height: 3, background: 'var(--gold)', borderRadius: 2 }} />
-            <span style={{ fontFamily: 'system-ui', fontSize: 10, letterSpacing: '0.12em', textTransform: 'uppercase', color: 'var(--gold)', fontWeight: 700 }}>Administration</span>
+            <span style={{ fontFamily: 'var(--font-body)', fontSize: 10, letterSpacing: '0.12em', textTransform: 'uppercase', color: 'var(--gold)', fontWeight: 700 }}>Administration</span>
           </div>
-          <h1 style={{ fontFamily: 'Georgia, serif', fontSize: 'clamp(20px,4vw,26px)', fontWeight: 700, color: 'var(--navy)', letterSpacing: '-0.02em' }}>User Accounts</h1>
-          <p style={{ fontFamily: 'system-ui', fontSize: 12, color: 'var(--text-secondary)', marginTop: 5 }}>Manage staff login accounts and role permissions</p>
+          <h1 style={{ fontFamily: 'var(--font-heading)', fontSize: 'clamp(20px,4vw,26px)', fontWeight: 700, color: 'var(--navy)', letterSpacing: '-0.02em' }}>User Accounts</h1>
+          <p style={{ fontFamily: 'var(--font-body)', fontSize: 12, color: 'var(--text-secondary)', marginTop: 5 }}>Manage staff login accounts and role permissions</p>
         </div>
-        <button onClick={() => setEditUser('new')} style={{ display: 'inline-flex', alignItems: 'center', gap: 7, padding: '10px 18px', background: 'var(--navy)', color: 'var(--gold-pale)', border: 'none', borderRadius: 10, fontFamily: 'system-ui', fontSize: 13, fontWeight: 600, cursor: 'pointer', whiteSpace: 'nowrap' }}>
+        <button onClick={() => setEditUser('new')} style={{ display: 'inline-flex', alignItems: 'center', gap: 7, padding: '10px 18px', background: 'var(--navy)', color: 'var(--gold-pale)', border: 'none', borderRadius: 10, fontFamily: 'var(--font-body)', fontSize: 13, fontWeight: 600, cursor: 'pointer', whiteSpace: 'nowrap' }}>
           <Plus size={15} /> Add User
         </button>
       </div>
@@ -315,16 +315,16 @@ export default function UsersPage() {
           {ROLES.map(r => (
             <div key={r} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '5px 12px', borderRadius: 20, background: ROLE_COLORS[r].bg, border: `1px solid ${ROLE_COLORS[r].color}22` }}>
               <ShieldCheck size={11} color={ROLE_COLORS[r].color} />
-              <span style={{ fontFamily: 'system-ui', fontSize: 11, fontWeight: 600, color: ROLE_COLORS[r].color, textTransform: 'capitalize' }}>{r}</span>
-              <span style={{ fontFamily: 'system-ui', fontSize: 11, color: 'var(--text-muted)' }}>— {ROLE_DESC[r]}</span>
+              <span style={{ fontFamily: 'var(--font-body)', fontSize: 11, fontWeight: 600, color: ROLE_COLORS[r].color, textTransform: 'capitalize' }}>{r}</span>
+              <span style={{ fontFamily: 'var(--font-body)', fontSize: 11, color: 'var(--text-muted)' }}>— {ROLE_DESC[r]}</span>
             </div>
           ))}
         </div>
 
-        {error && <div style={{ marginBottom: 16, padding: '12px 16px', borderRadius: 10, background: '#fef2f2', border: '1px solid #fecaca', fontFamily: 'system-ui', fontSize: 13, color: '#b91c1c' }}>{error}</div>}
+        {error && <div style={{ marginBottom: 16, padding: '12px 16px', borderRadius: 10, background: '#fef2f2', border: '1px solid #fecaca', fontFamily: 'var(--font-body)', fontSize: 13, color: '#b91c1c' }}>{error}</div>}
 
         {loading ? (
-          <div style={{ fontFamily: 'system-ui', fontSize: 13, color: 'var(--text-muted)', padding: 32, textAlign: 'center' }}>Loading…</div>
+          <div style={{ fontFamily: 'var(--font-body)', fontSize: 13, color: 'var(--text-muted)', padding: 32, textAlign: 'center' }}>Loading…</div>
         ) : (
           <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 14, overflow: 'hidden' }}>
             {users.map((u, i) => {
@@ -333,28 +333,28 @@ export default function UsersPage() {
               return (
                 <div key={u.id} style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '14px 20px', borderBottom: i < users.length - 1 ? '1px solid var(--border-soft)' : undefined, flexWrap: 'wrap' }}>
                   {/* Avatar */}
-                  <div style={{ width: 38, height: 38, borderRadius: '50%', background: 'var(--navy)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, fontSize: 14, fontWeight: 700, color: '#c9a84c', fontFamily: 'Georgia, serif' }}>
+                  <div style={{ width: 38, height: 38, borderRadius: '50%', background: 'var(--navy)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, fontSize: 14, fontWeight: 700, color: '#c9a84c', fontFamily: 'var(--font-heading)' }}>
                     {toTitleCase(u.name).split(' ').map(n => n[0]).join('').slice(0, 2)}
                   </div>
                   {/* Info */}
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                      <span style={{ fontFamily: 'system-ui', fontSize: 14, fontWeight: 600, color: 'var(--text-primary)' }}>{toTitleCase(u.name)}</span>
-                      {isMe && <span style={{ fontFamily: 'system-ui', fontSize: 10, background: 'rgba(201,168,76,0.15)', color: 'var(--gold)', padding: '2px 7px', borderRadius: 10, fontWeight: 600 }}>You</span>}
-                      <span style={{ fontFamily: 'system-ui', fontSize: 11, fontWeight: 600, color: rc.color, background: rc.bg, padding: '2px 9px', borderRadius: 20, textTransform: 'capitalize' }}>{toUiRole(u.role)}</span>{u.status === 'disabled' && <span style={{ marginLeft: 6, fontFamily: 'system-ui', fontSize: 11, fontWeight: 600, color: '#b91c1c' }}>Disabled</span>}
+                      <span style={{ fontFamily: 'var(--font-body)', fontSize: 14, fontWeight: 600, color: 'var(--text-primary)' }}>{toTitleCase(u.name)}</span>
+                      {isMe && <span style={{ fontFamily: 'var(--font-body)', fontSize: 10, background: 'rgba(201,168,76,0.15)', color: 'var(--gold)', padding: '2px 7px', borderRadius: 10, fontWeight: 600 }}>You</span>}
+                      <span style={{ fontFamily: 'var(--font-body)', fontSize: 11, fontWeight: 600, color: rc.color, background: rc.bg, padding: '2px 9px', borderRadius: 20, textTransform: 'capitalize' }}>{toUiRole(u.role)}</span>{u.status === 'disabled' && <span style={{ marginLeft: 6, fontFamily: 'var(--font-body)', fontSize: 11, fontWeight: 600, color: '#b91c1c' }}>Disabled</span>}
                     </div>
-                    <div style={{ fontFamily: 'system-ui', fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>{[u.email, u.staffNo ? `Staff ID ${u.staffNo}` : null].filter(Boolean).join(' · ') || '—'}</div>
+                    <div style={{ fontFamily: 'var(--font-body)', fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>{[u.email, u.staffNo ? `Staff ID ${u.staffNo}` : null].filter(Boolean).join(' · ') || '—'}</div>
                   </div>
                   {/* Actions */}
                   <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
-                    <button onClick={() => setEditUser(u)} title="Edit" style={{ padding: '6px 10px', background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 8, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 5, fontFamily: 'system-ui', fontSize: 12, color: 'var(--text-secondary)' }}>
+                    <button onClick={() => setEditUser(u)} title="Edit" style={{ padding: '6px 10px', background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 8, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 5, fontFamily: 'var(--font-body)', fontSize: 12, color: 'var(--text-secondary)' }}>
                       <Pencil size={13} /> Edit
                     </button>
-                    <button onClick={() => setPwUser(u)} title="Change password" style={{ padding: '6px 10px', background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 8, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 5, fontFamily: 'system-ui', fontSize: 12, color: 'var(--text-secondary)' }}>
+                    <button onClick={() => setPwUser(u)} title="Change password" style={{ padding: '6px 10px', background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 8, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 5, fontFamily: 'var(--font-body)', fontSize: 12, color: 'var(--text-secondary)' }}>
                       <KeyRound size={13} /> Password
                     </button>
                     {!isMe && (
-                      <button onClick={() => setDelUser(u)} title="Delete" style={{ padding: '6px 10px', background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 8, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 5, fontFamily: 'system-ui', fontSize: 12, color: '#b91c1c' }}>
+                      <button onClick={() => setDelUser(u)} title="Delete" style={{ padding: '6px 10px', background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 8, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 5, fontFamily: 'var(--font-body)', fontSize: 12, color: '#b91c1c' }}>
                         <Trash2 size={13} />
                       </button>
                     )}
@@ -363,7 +363,7 @@ export default function UsersPage() {
               )
             })}
             {users.length === 0 && (
-              <div style={{ padding: 40, textAlign: 'center', fontFamily: 'system-ui', fontSize: 13, color: 'var(--text-muted)' }}>No users yet. Click “Add User” to create one.</div>
+              <div style={{ padding: 40, textAlign: 'center', fontFamily: 'var(--font-body)', fontSize: 13, color: 'var(--text-muted)' }}>No users yet. Click “Add User” to create one.</div>
             )}
           </div>
         )}
@@ -383,13 +383,13 @@ export default function UsersPage() {
       {delUser && (
         <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: 16 }}>
           <div style={{ background: 'var(--surface)', borderRadius: 16, padding: 28, width: '100%', maxWidth: 380, border: '1px solid var(--border)' }}>
-            <h3 style={{ fontFamily: 'Georgia, serif', fontSize: 17, fontWeight: 700, color: 'var(--navy)', marginBottom: 10 }}>Delete User?</h3>
-            <p style={{ fontFamily: 'system-ui', fontSize: 13, color: 'var(--text-secondary)', marginBottom: 20 }}>
+            <h3 style={{ fontFamily: 'var(--font-heading)', fontSize: 17, fontWeight: 700, color: 'var(--navy)', marginBottom: 10 }}>Delete User?</h3>
+            <p style={{ fontFamily: 'var(--font-body)', fontSize: 13, color: 'var(--text-secondary)', marginBottom: 20 }}>
               Remove <strong>{toTitleCase(delUser.name)}</strong> ({toUiRole(delUser.role)})? They will be signed out and can no longer sign in.
             </p>
             <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end' }}>
-              <button onClick={() => setDelUser(null)} style={{ padding: '9px 18px', background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 10, fontFamily: 'system-ui', fontSize: 13, fontWeight: 600, cursor: 'pointer', color: 'var(--text-secondary)' }}>Cancel</button>
-              <button onClick={handleDelete} disabled={deleting} style={{ padding: '9px 18px', background: '#b91c1c', color: '#fff', border: 'none', borderRadius: 10, fontFamily: 'system-ui', fontSize: 13, fontWeight: 600, cursor: deleting ? 'not-allowed' : 'pointer' }}>
+              <button onClick={() => setDelUser(null)} style={{ padding: '9px 18px', background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 10, fontFamily: 'var(--font-body)', fontSize: 13, fontWeight: 600, cursor: 'pointer', color: 'var(--text-secondary)' }}>Cancel</button>
+              <button onClick={handleDelete} disabled={deleting} style={{ padding: '9px 18px', background: '#b91c1c', color: '#fff', border: 'none', borderRadius: 10, fontFamily: 'var(--font-body)', fontSize: 13, fontWeight: 600, cursor: deleting ? 'not-allowed' : 'pointer' }}>
                 {deleting ? 'Deleting…' : 'Delete'}
               </button>
             </div>

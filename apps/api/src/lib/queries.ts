@@ -52,3 +52,28 @@ export const optionalEmail = z.preprocess(
   (v) => (typeof v === 'string' && v.trim() === '' ? null : v),
   z.email().nullish(),
 )
+
+/** A pupil named in a change from an offline computer whom the server could not save it for. */
+export interface LeftOut {
+  studentId: string
+  /** null when the pupil is not on the school's records. */
+  name: string | null
+  /** moved: now in another class · not_found: not on the school's records (never admitted, or deleted). */
+  reason: 'moved' | 'not_found'
+  className: string | null
+}
+
+/** Why each of these pupils was left out of a change: moved to another class, or not on the records. */
+export async function whyLeftOut(tx: Tx, studentIds: string[]): Promise<LeftOut[]> {
+  if (studentIds.length === 0) return []
+  const rows = await tx.selectFrom('students as s').leftJoin('classes as c', 'c.id', 's.classId')
+    .select(['s.id', 's.name', 'c.name as className'])
+    .where('s.id', 'in', studentIds).where('s.deletedAt', 'is', null).execute()
+  const found = new Map(rows.map((r) => [r.id, r]))
+  return studentIds.map((studentId) => {
+    const row = found.get(studentId)
+    return row
+      ? { studentId, name: row.name, reason: 'moved' as const, className: row.className }
+      : { studentId, name: null, reason: 'not_found' as const, className: null }
+  })
+}

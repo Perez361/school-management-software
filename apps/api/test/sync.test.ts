@@ -116,6 +116,68 @@ describe.skipIf(!hasDatabase)('offline changes (sync push)', () => {
     expect(res.body.results[1].error.code).toBe('forbidden')
   })
 
+  it('saves an offline register for everyone still in the class and names who moved', async () => {
+    const basic8 = (await admin.post('/classes', { name: 'Basic 8', level: 'JHS 2' })).body.id
+    const ama = (await admin.post('/students', { name: 'Ama Mensah', gender: 'female', dateOfBirth: '2013-03-14', classId })).body.id
+    const kofi = (await admin.post('/students', { name: 'Kofi Boateng', gender: 'male', dateOfBirth: '2012-11-02', classId })).body.id
+    const neverAdmitted = randomUUID()
+    // While the teacher was offline, the head moved Kofi to Basic 8.
+    await admin.patch(`/students/${kofi}`, { classId: basic8 })
+
+    const res = await push(teacher, [op('attendance.save', { classId, date: '2026-09-14', records: [
+      { studentId: ama, status: 'present' }, { studentId: kofi, status: 'late' }, { studentId: neverAdmitted, status: 'present' },
+    ] })])
+    expect(res.body.results[0]).toMatchObject({
+      status: 'applied',
+      result: { saved: 1 },
+      leftOut: [
+        { studentId: kofi, name: 'Kofi Boateng', reason: 'moved', className: 'Basic 8' },
+        { studentId: neverAdmitted, name: null, reason: 'not_found', className: null },
+      ],
+    })
+    expect((await admin.get(`/attendance?classId=${classId}&date=2026-09-14`)).body)
+      .toContainEqual(expect.objectContaining({ studentId: ama, status: 'present' }))
+    expect((await admin.get(`/attendance/summary?studentId=${kofi}`)).body.totalDays).toBe(0)
+
+    // Nobody in it is in the class: nothing to save, refused with the reasons.
+    const none = await push(teacher, [op('attendance.save', { classId, date: '2026-09-15', records: [{ studentId: kofi, status: 'present' }] })])
+    expect(none.body.results[0]).toMatchObject({ status: 'rejected', error: { details: { leftOut: [{ studentId: kofi, reason: 'moved' }] } } })
+
+    // Online, the register is still all or nothing: the screen shows the error at once.
+    expect((await teacher.put('/attendance', { classId, date: '2026-09-16', records: [{ studentId: ama, status: 'present' }, { studentId: kofi, status: 'present' }] })).status).toBe(400)
+  })
+
+  it('saves offline exam and CA scores for pupils on the records and names the rest', async () => {
+    const esi = (await admin.post('/students', { name: 'Esi Owusu', gender: 'female', dateOfBirth: '2013-07-21', classId })).body.id
+    const ghost = randomUUID()
+    const res = await push(teacher, [
+      op('result.save', { subjectId: math, entries: [{ studentId: esi, ca: 40, exam: 80, base: null }, { studentId: ghost, ca: 30, exam: 60, base: null }] }),
+      op('ca.add', { subjectId: math, assessmentType: 'Quiz', maxScore: 10, entries: [{ id: randomUUID(), studentId: esi, score: 9 }, { id: randomUUID(), studentId: ghost, score: 7 }] }),
+    ])
+    expect(res.body.results[0]).toMatchObject({ status: 'applied', leftOut: [{ studentId: ghost, reason: 'not_found' }] })
+    expect(res.body.results[1]).toMatchObject({ status: 'applied', leftOut: [{ studentId: ghost, reason: 'not_found' }] })
+    expect((await admin.get(`/results?studentId=${esi}`)).body).toEqual([expect.objectContaining({ total: 80 })])
+    expect((await admin.get(`/ca-entries?studentId=${esi}`)).body).toHaveLength(1)
+    // A change that saved everyone says nothing about who was left out.
+    const all = await push(teacher, [op('result.save', { subjectId: math, entries: [{ studentId: esi, ca: 41, exam: 80 }] })])
+    expect(all.body.results[0].leftOut).toBeUndefined()
+  })
+
+  it('records cash handed back after an offline payment was refused', async () => {
+    const studentId = (await admin.post('/students', { name: 'Yaa Asantewaa', gender: 'female', dateOfBirth: '2013-05-05', classId })).body.id
+    const refused = randomUUID()
+    const res = await push(admin, [op('payment.handBack', {
+      studentId, amountMinor: 50_000, refusedOpId: refused, reason: 'The payment is more than the balance owed',
+    })])
+    expect(res.body.results[0]).toMatchObject({ status: 'applied' })
+    const entry = await ctx.db.withBypass((tx) => tx.selectFrom('auditLog').select(['action', 'entityId', 'data'])
+      .where('action', '=', 'payment.cash_handed_back').where('entityId', '=', studentId).executeTakeFirstOrThrow())
+    expect(entry.data).toMatchObject({ amountMinor: 50_000, refusedOpId: refused })
+    // Only people who handle money can record it.
+    const teacherTry = await push(teacher, [op('payment.handBack', { studentId, amountMinor: 100 })])
+    expect(teacherTry.body.results[0]).toMatchObject({ status: 'rejected', error: { code: 'forbidden' } })
+  })
+
   it('rejects unknown, invalid and other-school changes without stopping the rest', async () => {
     const studentId = (await admin.post('/students', { name: 'Abena', gender: 'female', dateOfBirth: '2013-01-01', classId })).body.id
     const res = await push(admin, [

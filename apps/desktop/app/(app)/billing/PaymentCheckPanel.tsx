@@ -6,7 +6,7 @@ import { AlertCircle, CheckCircle2, RefreshCw } from 'lucide-react'
 import { api, type FeeReconciliation } from '@/lib/api'
 import { formatDate } from '@/lib/format'
 
-const text: React.CSSProperties = { fontFamily: 'system-ui', fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.6 }
+const text: React.CSSProperties = { fontFamily: 'var(--font-body)', fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.6 }
 
 export default function PaymentCheckPanel() {
   const [runs, setRuns] = useState<FeeReconciliation[] | null>(null)
@@ -34,7 +34,7 @@ export default function PaymentCheckPanel() {
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           {problems.length ? <AlertCircle size={16} color="#b91c1c" /> : <CheckCircle2 size={16} color="#15803d" />}
           <div>
-            <div style={{ fontFamily: 'Georgia, serif', fontSize: 14, fontWeight: 700, color: 'var(--navy)' }}>Online payments check</div>
+            <div style={{ fontFamily: 'var(--font-heading)', fontSize: 14, fontWeight: 700, color: 'var(--navy)' }}>Online payments check</div>
             {last && (
               <div style={text}>
                 {formatDate(last.day)}: {last.checked} checked with Paystack, {last.matched} matched
@@ -44,7 +44,7 @@ export default function PaymentCheckPanel() {
             )}
           </div>
         </div>
-        <button type="button" onClick={checkNow} disabled={busy} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '6px 12px', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--surface-2)', color: 'var(--navy)', fontFamily: 'system-ui', fontSize: 12, fontWeight: 600, cursor: busy ? 'wait' : 'pointer' }}>
+        <button type="button" onClick={checkNow} disabled={busy} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '6px 12px', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--surface-2)', color: 'var(--navy)', fontFamily: 'var(--font-body)', fontSize: 12, fontWeight: 600, cursor: busy ? 'wait' : 'pointer' }}>
           <RefreshCw size={13} /> {busy ? 'Checking…' : 'Check yesterday again'}
         </button>
       </div>

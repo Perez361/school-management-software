@@ -12,7 +12,7 @@ import { sql } from 'kysely'
 import { z } from 'zod'
 import { writeAudit, type Actor } from '../lib/actor.js'
 import { badRequest } from '../lib/errors.js'
-import { idParams, mustExist, resolveTermId, softDelete } from '../lib/queries.js'
+import { idParams, mustExist, resolveTermId, softDelete, whyLeftOut } from '../lib/queries.js'
 
 const round2 = (n: number) => Math.round(n * 100) / 100
 
@@ -28,13 +28,21 @@ const assessmentFilter = z.object({
   termId: z.uuid().optional(),
 })
 
-/** Active students (id + class) among the given ids; 404 if any is missing. */
-async function studentsById(tx: Tx, ids: string[]) {
+/**
+ * The class of each student among the given ids; refused if any is missing.
+ * Changes made offline (`saveWhatFits`) may name pupils whose admission was
+ * refused or who were deleted meanwhile: those are listed in `leftOut`, and
+ * only refused if every one is missing.
+ */
+async function studentsById(tx: Tx, ids: string[], saveWhatFits = false) {
   const unique = [...new Set(ids)]
   const rows = await tx.selectFrom('students').select(['id', 'classId'])
     .where('id', 'in', unique).where('deletedAt', 'is', null).execute()
-  if (rows.length !== unique.length) throw badRequest('One or more students were not found')
-  return new Map(rows.map((r) => [r.id, r.classId]))
+  const classOf = new Map(rows.map((r) => [r.id, r.classId]))
+  const missing = unique.filter((id) => !classOf.has(id))
+  if (missing.length > 0 && !saveWhatFits) throw badRequest('One or more students were not found')
+  if (missing.length > 0 && classOf.size === 0) throw badRequest('None of these students were found', { leftOut: await whyLeftOut(tx, missing) })
+  return { classOf, leftOut: await whyLeftOut(tx, missing) }
 }
 
 const entryFields = {
@@ -51,11 +59,12 @@ export const caEntriesInput = z.object({
 })
 
 /** Records one score type (e.g. "Class Test 1") for one or many students. */
-export async function addCAEntries(tx: Tx, actor: Actor, input: z.infer<typeof caEntriesInput>) {
-  const { subjectId, assessmentType, maxScore, entries } = input
+export async function addCAEntries(tx: Tx, actor: Actor, input: z.infer<typeof caEntriesInput>, { saveWhatFits = false } = {}) {
+  const { subjectId, assessmentType, maxScore } = input
   const termId = await resolveTermId(tx, input.termId)
   await mustExist(tx, 'subjects', subjectId, 'Subject')
-  await studentsById(tx, entries.map((e) => e.studentId))
+  const { classOf, leftOut } = await studentsById(tx, input.entries.map((e) => e.studentId), saveWhatFits)
+  const entries = input.entries.filter((e) => classOf.has(e.studentId))
   const over = entries.find((e) => e.score > maxScore)
   if (over) throw badRequest(`A score of ${over.score} is more than the maximum of ${maxScore}`)
   const rows = await tx.insertInto('caScoreEntries')
@@ -69,7 +78,7 @@ export async function addCAEntries(tx: Tx, actor: Actor, input: z.infer<typeof c
     action: 'ca.create', entity: 'ca_score_entries',
     data: { subjectId, termId, assessmentType, maxScore, count: rows.length },
   })
-  return rows
+  return { rows, leftOut }
 }
 
 export const resultsInput = z.object({
@@ -95,12 +104,16 @@ export interface ResultConflict {
   mine: { ca: number; exam: number }
 }
 
-/** Saves results for one subject (creates or updates). Entries that conflict are skipped and reported. */
-export async function saveResults(tx: Tx, actor: Actor, input: z.infer<typeof resultsInput>) {
-  const { subjectId, entries } = input
+/**
+ * Saves results for one subject (creates or updates). Entries that conflict are
+ * skipped and reported; with `saveWhatFits`, so are pupils not on the records.
+ */
+export async function saveResults(tx: Tx, actor: Actor, input: z.infer<typeof resultsInput>, { saveWhatFits = false } = {}) {
+  const { subjectId } = input
   const termId = await resolveTermId(tx, input.termId)
   await mustExist(tx, 'subjects', subjectId, 'Subject')
-  const classOf = await studentsById(tx, entries.map((e) => e.studentId))
+  const { classOf, leftOut } = await studentsById(tx, input.entries.map((e) => e.studentId), saveWhatFits)
+  const entries = input.entries.filter((e) => classOf.has(e.studentId))
 
   const conflicts: ResultConflict[] = []
   const toSave = []
@@ -139,7 +152,7 @@ export async function saveResults(tx: Tx, actor: Actor, input: z.infer<typeof re
       data: { subjectId, termId, entries: toSave.map((e) => ({ studentId: e.studentId, ca: e.ca, exam: e.exam })) },
     })
   }
-  return { saved, conflicts }
+  return { saved, conflicts, leftOut }
 }
 
 export const assessmentRoutes: FastifyPluginAsyncZod = async (app) => {
@@ -167,7 +180,7 @@ export const assessmentRoutes: FastifyPluginAsyncZod = async (app) => {
     config: { access: 'ca-scores' },
     schema: { body: caEntriesInput },
   }, async (request, reply) => {
-    const created = await request.withSchool((tx) => addCAEntries(tx, request.staff(), request.body))
+    const { rows: created } = await request.withSchool((tx) => addCAEntries(tx, request.staff(), request.body))
     return reply.status(201).send(created)
   })
 

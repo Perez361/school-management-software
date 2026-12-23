@@ -1,0 +1,959 @@
+<!doctype html>
+<!--
+  PROTOTYPE: throwaway. Do not ship this page.
+  Question: when an office computer has worked offline, does every change end up somewhere
+  sensible once it reconnects? And which of three proposed rules should the rewrite of
+  lib/offline (desktop) and /sync/push (API) adopt?
+  Open it by double-clicking. The logic is the pure `OfflineChanges` module in the first
+  <script>; the page around it is a thin shell.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prototype · What happens to work done offline?</title>
+<meta name="claude:search" content="An interactive demo of what happens to school office work done offline when the computer reconnects. Press buttons or follow guided walkthroughs to watch registers, new pupils, exam marks and cash payments wait, sync, clash with someone else's change or get refused, and compare today's rules with proposed ones. Two side-by-side panels, the office computer and the school's server, with a running log.">
+
+<style>
+:root {
+  --accent: #5C0F0F; --accent-soft: #F5ECEB;
+  --ink: #231B1B; --ink-2: #5F5656; --ink-3: #8E8585;
+  --line: #E7E1DB; --line-2: #F1ECE7; --paper: #FAF8F5; --card: #FFFFFF;
+  --good: #17603A; --warn: #8A4B0B; --bad: #9B1C1C;
+  --changed: #FFF3C4;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--paper); color: var(--ink); font: 14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+button { font: inherit; }
+.wrap { max-width: 1480px; margin: 0 auto; padding: 28px 28px 64px; }
+.eyebrow { font-size: 11px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--accent); margin: 0 0 6px; }
+h1 { font: 700 30px/1.15 Georgia, "Times New Roman", serif; margin: 0 0 10px; letter-spacing: -.01em; }
+h2 { font: 700 17px/1.25 Georgia, "Times New Roman", serif; margin: 0; }
+h3 { font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); margin: 0 0 6px; }
+.lede { max-width: 900px; color: var(--ink-2); font-size: 15px; margin: 0 0 14px; }
+.question { max-width: 900px; border-left: 3px solid var(--accent); background: var(--card); padding: 10px 14px; border-radius: 0 10px 10px 0; margin: 0 0 10px; }
+.note { max-width: 900px; color: var(--ink-3); font-size: 12.5px; margin: 0 0 22px; }
+.muted { color: var(--ink-3); }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
+
+/* Rules */
+.rules { padding: 16px 18px; margin-bottom: 22px; }
+.rules-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+.presets { display: flex; gap: 6px; }
+.rule-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.rule { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--line-2); border-radius: 10px; cursor: pointer; }
+.rule.on { border-color: var(--accent); background: var(--accent-soft); }
+.rule input { margin-top: 3px; accent-color: var(--accent); }
+.rule strong { display: block; }
+.rule span.muted { font-size: 12.5px; }
+
+/* Layout */
+.layout { display: grid; grid-template-columns: minmax(0, 3fr) minmax(320px, 2fr); gap: 24px; align-items: start; }
+.state { position: sticky; top: 14px; max-height: calc(100vh - 28px); overflow: auto; padding-bottom: 4px; }
+.panels { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+@media (max-width: 1180px) {
+  .layout { grid-template-columns: 1fr; }
+  .state { position: static; max-height: none; }
+  .rule-list { grid-template-columns: 1fr; }
+}
+@media (max-width: 760px) { .panels { grid-template-columns: 1fr; } }
+
+/* What just happened */
+.callout { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin-bottom: 14px; }
+.callout ul { margin: 0; padding: 0; list-style: none; }
+.event { padding: 3px 0 3px 10px; border-left: 3px solid var(--line); margin: 3px 0; }
+.event.good { border-color: var(--good); }
+.event.warn { border-color: #D9A441; }
+.event.bad { border-color: var(--bad); }
+.event.bad .text { color: var(--bad); }
+
+/* Panels */
+.panel { padding: 14px 16px 10px; }
+.panel .sub { color: var(--ink-3); font-size: 12.5px; margin: 3px 0 10px; }
+.status { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-weight: 600; padding: 6px 8px; border-radius: 8px; margin: 0 -8px 8px; }
+.dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.dot.on { background: var(--good); }
+.dot.off { background: var(--bad); }
+.section { margin: 12px 0 4px; }
+.row { display: flex; justify-content: space-between; gap: 12px; padding: 4px 8px; margin: 0 -8px; border-radius: 6px; border-bottom: 1px solid var(--line-2); }
+.row:last-child { border-bottom: none; }
+.row .k { color: var(--ink-2); }
+.row .v { text-align: right; }
+.empty { color: var(--ink-3); font-size: 13px; padding: 2px 0 6px; }
+.tag { display: inline-block; font-size: 10.5px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; padding: 1px 6px; border-radius: 5px; background: var(--line-2); color: var(--ink-2); margin-left: 4px; white-space: nowrap; }
+.tag.warn { background: #FBF1E1; color: var(--warn); }
+.tag.bad { background: #FBEAEA; color: var(--bad); }
+.tag.good { background: #E8F3EC; color: var(--good); }
+.review { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin: 6px 0; }
+.review p { margin: 4px 0 8px; color: var(--ink-2); font-size: 13px; }
+.choices { display: flex; gap: 6px; flex-wrap: wrap; }
+.changed { background: var(--changed) !important; }
+
+/* Buttons */
+.btn { border: 1px solid var(--line); background: var(--card); color: var(--ink); border-radius: 8px; padding: 7px 11px; cursor: pointer; text-align: left; }
+.btn:hover { border-color: var(--accent); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn.quiet { color: var(--ink-3); }
+.btn:disabled { cursor: default; opacity: .45; border-color: var(--line); }
+.btn.small { padding: 4px 9px; font-size: 13px; }
+
+/* Controls */
+.controls { display: flex; flex-direction: column; gap: 18px; }
+.controls .card { padding: 14px 16px; }
+.group { margin-bottom: 12px; }
+.group:last-child { margin-bottom: 0; }
+.group .buttons { display: flex; flex-wrap: wrap; gap: 6px; }
+.tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 12px; }
+.tab { border: 1px solid var(--line); background: var(--card); border-radius: 999px; padding: 5px 11px; cursor: pointer; font-size: 13px; }
+.tab[aria-selected="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+.walk p { margin: 0 0 8px; }
+.walk .watch { background: var(--paper); border-radius: 8px; padding: 8px 10px; color: var(--ink-2); font-size: 13px; }
+.steps { list-style: none; padding: 0; margin: 10px 0; display: flex; flex-direction: column; gap: 6px; }
+.steps li { display: flex; align-items: center; gap: 8px; }
+.steps .n { width: 22px; height: 22px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; background: var(--line-2); color: var(--ink-3); flex-shrink: 0; }
+.steps li.done .n { background: var(--good); color: #fff; }
+.steps li.next .n { background: var(--accent); color: #fff; }
+.steps .btn { flex: 1; }
+.finished { color: var(--good); font-weight: 600; margin: 4px 0 8px; }
+.history { list-style: none; padding: 0; margin: 0; max-height: 360px; overflow: auto; }
+.history .day { color: var(--ink-3); font-size: 12px; margin-right: 6px; }
+</style>
+</head>
+<body>
+
+<script>
+/* ═════════════════════════════════════════════════════════════════════════════
+   THE LOGIC: a pure module, no DOM. Liftable into the real code:
+     apply()                         → apps/api/src/routes/sync.ts (what the server answers)
+     submit/enqueue/foldKey/merge    → apps/desktop/lib/offline/outbox.ts (the waiting queue)
+     push/answer/choicesFor/decide   → apps/desktop/lib/offline/outbox.ts + the Changes screen
+     computerView()                  → apps/desktop/lib/offline/overlay.ts (what screens show)
+   Today's rules = what the app does now. The three RULES are proposals.
+   ═════════════════════════════════════════════════════════════════════════════ */
+const OfflineChanges = (() => {
+  const LIMIT_DAYS = 7 // decision D7: offline longer than this, the computer only shows data
+  const START = Date.UTC(2026, 11, 7) // day 0 = Monday 7 December 2026
+  const CLASSES = { b7: 'Basic 7', b8: 'Basic 8' }
+  const NAMES = { ama: 'Ama Mensah', kofi: 'Kofi Boateng', esi: 'Esi Owusu', kwame: 'Kwame Asante', abena: 'Abena Ofori' }
+
+  const RULES = {
+    fold: {
+      name: 'Fold repeat changes',
+      about: 'A second register for the same class and day replaces the one waiting; corrections to a pupil admitted offline join the admission. Never folds into a change that was already sent.',
+    },
+    saveWhatFits: {
+      name: 'Save what fits',
+      about: 'If one pupil can’t be saved (moved class, not admitted), the server saves everyone else and says who was left out, instead of refusing the whole register or mark sheet.',
+    },
+    cashGuard: {
+      name: 'Cash can’t vanish',
+      about: 'Refused cash can’t just be dismissed. Someone must say what happened to the money: kept as credit on the pupil’s account, or handed back.',
+    },
+  }
+  const NO_RULES = { fold: false, saveWhatFits: false, cashGuard: false }
+  const ALL_RULES = { fold: true, saveWhatFits: true, cashGuard: true }
+
+  const CHOICES = {
+    useMine: 'Use mine', keepTheirs: 'Keep theirs', ok: 'OK', dismiss: 'Dismiss', tryAgain: 'Try again',
+    keepAsCredit: 'Keep as credit for Ama', handedBack: 'Cash was handed back',
+  }
+
+  const clone = (x) => JSON.parse(JSON.stringify(x))
+  const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
+  const dateOf = (day) => new Date(START + day * 864e5).toISOString().slice(0, 10)
+  const dayOfDate = (date) => Math.round((Date.parse(`${date}T00:00:00Z`) - START) / 864e5)
+  const dayName = (day) => new Date(START + day * 864e5).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' })
+  const money = (minor) => `GH₵ ${(minor / 100).toLocaleString('en-GH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+  const nameOf = (id) => NAMES[id] ?? id
+  const first = (id) => nameOf(id).split(' ')[0]
+
+  function initialState(rules = NO_RULES) {
+    const server = {
+      pupils: {
+        ama: { id: 'ama', name: 'Ama Mensah', classId: 'b7', born: '2013-03-14', number: 'DEMO-2024-0112' },
+        kofi: { id: 'kofi', name: 'Kofi Boateng', classId: 'b7', born: '2012-11-02', number: 'DEMO-2024-0118' },
+        esi: { id: 'esi', name: 'Esi Owusu', classId: 'b7', born: '2013-07-21', number: 'DEMO-2025-0203' },
+      },
+      placesLeft: 1, // room left on the school's plan (Basic: 300 pupils, 299 enrolled)
+      nextNumber: 300,
+      registers: {}, // 'YYYY-MM-DD' -> { pupilId: status }
+      marks: { ama: 70, kofi: 58, esi: 81 }, // Maths exam mark this term, out of 100
+      bill: { number: 'INV-000231', pupilId: 'ama', totalMinor: 120000, voided: false },
+      payments: [{ receipt: 'RCT-000412', pupilId: 'ama', onBill: true, amountMinor: 70000, how: 'mobile money', date: '2026-11-25', provisional: false }],
+      nextReceipt: 431,
+      handedBack: [],
+      answers: {}, // change id -> the server's first answer, so a resent change is never applied twice
+    }
+    return {
+      day: 0,
+      online: true,
+      lastContactDay: 0,
+      loseNextAnswer: false,
+      rules: { ...NO_RULES, ...rules },
+      server,
+      device: { seen: seenCopy(server), queue: [], reviews: [] },
+      nextId: 1,
+      history: [],
+      latest: [],
+    }
+  }
+
+  function seenCopy(server) {
+    const { answers: _answers, ...rest } = server
+    return clone(rest)
+  }
+
+  const readOnly = (s) => !s.online && s.day - s.lastContactDay > LIMIT_DAYS
+  const balanceOf = (sv) => sv.bill.totalMinor - sv.payments.filter((p) => p.onBill).reduce((n, p) => n + p.amountMinor, 0)
+  const takeReceiptNo = (sv) => `RCT-${String(sv.nextReceipt++).padStart(6, '0')}`
+  const makeChange = (s, type, payload, label) => ({ id: `c${s.nextId++}`, type, payload, label, madeOn: s.day, sent: false })
+  const leftOut = (skipped) => `Left out: ${skipped.map((x) => `${x.name} (${x.why})`).join(', ')}.`
+
+  // ── What this computer's screens show: last-seen server data plus waiting changes ──
+  function computerView(s) {
+    const seen = s.device.seen
+    const pupils = clone(seen.pupils)
+    const registers = clone(seen.registers)
+    const marks = { ...seen.marks }
+    const payments = seen.payments.map((p) => ({ ...p }))
+    for (const c of s.device.queue) {
+      const p = c.payload
+      if (c.type === 'admit' && !pupils[p.pupil.id]) pupils[p.pupil.id] = { ...p.pupil, number: null }
+      if (c.type === 'editPupil' && pupils[p.id]) Object.assign(pupils[p.id], p.changes)
+      if (c.type === 'register') {
+        registers[p.date] = { ...(registers[p.date] ?? {}) }
+        for (const m of p.marks) registers[p.date][m.pupilId] = m.status
+      }
+      if (c.type === 'marks') for (const e of p.entries) marks[e.pupilId] = e.mark
+      if (c.type === 'cash') payments.push({ receipt: null, pupilId: p.pupilId, onBill: p.onBill, amountMinor: p.amountMinor, how: 'cash', date: dateOf(c.madeOn), provisional: true })
+    }
+    const classList = Object.values(pupils).filter((p) => p.classId === 'b7')
+    return { pupils, classList, registers, marks, bill: billView(seen.bill, payments), placesLeft: seen.placesLeft, handedBack: seen.handedBack }
+  }
+
+  function serverView(s) {
+    const sv = s.server
+    return { pupils: sv.pupils, registers: sv.registers, marks: sv.marks, bill: billView(sv.bill, sv.payments), placesLeft: sv.placesLeft, handedBack: sv.handedBack }
+  }
+
+  function billView(bill, payments) {
+    const paidMinor = payments.filter((p) => p.onBill).reduce((n, p) => n + p.amountMinor, 0)
+    const creditMinor = payments.filter((p) => !p.onBill).reduce((n, p) => n + p.amountMinor, 0)
+    return { ...bill, paidMinor, balanceMinor: bill.totalMinor - paidMinor, creditMinor, payments }
+  }
+
+  // ── The server: how it answers one change (mirrors /sync/push) ─────────────────
+  function apply(s, c, direct) {
+    const sv = s.server
+    const p = c.payload
+    const fits = s.rules.saveWhatFits
+    const refuse = (message, extra = {}) => ({ status: 'refused', message, ...extra })
+    switch (c.type) {
+      case 'register': {
+        const ok = []
+        const skipped = []
+        for (const m of p.marks) {
+          const pupil = sv.pupils[m.pupilId]
+          if (pupil && pupil.classId === p.classId) ok.push(m)
+          else skipped.push({ name: m.name, why: pupil ? `now in ${CLASSES[pupil.classId]}` : 'not on the school’s records' })
+        }
+        if (skipped.length && !fits) return refuse('Some pupils are not in this class, so nothing was saved.', { skipped })
+        sv.registers[p.date] = { ...(sv.registers[p.date] ?? {}) }
+        for (const m of ok) sv.registers[p.date][m.pupilId] = m.status
+        return { status: 'applied', saved: ok.length, skipped }
+      }
+      case 'admit': {
+        if (sv.pupils[p.pupil.id]) return { status: 'applied', number: sv.pupils[p.pupil.id].number }
+        if (sv.placesLeft <= 0) return refuse('The school’s plan has no room for another pupil.')
+        const number = `DEMO-2026-${String(sv.nextNumber++).padStart(4, '0')}`
+        sv.pupils[p.pupil.id] = { ...p.pupil, number }
+        sv.placesLeft -= 1
+        return { status: 'applied', number }
+      }
+      case 'editPupil': {
+        const current = sv.pupils[p.id]
+        if (!current) return refuse('Pupil not found: they are not on the school’s records.')
+        const conflicts = []
+        for (const [field, mine] of Object.entries(p.changes)) {
+          const before = p.before?.[field]
+          if (direct || p.force || before === undefined || same(current[field], before) || same(current[field], mine)) current[field] = mine
+          else conflicts.push({ name: p.name, field, server: current[field], mine })
+        }
+        return conflicts.length ? { status: 'conflict', conflicts } : { status: 'applied' }
+      }
+      case 'marks': {
+        const skipped = p.entries.filter((e) => !sv.pupils[e.pupilId]).map((e) => ({ name: e.name, why: 'not on the school’s records' }))
+        if (skipped.length && !fits) return refuse('It names a pupil the server doesn’t have, so nothing was saved.', { skipped })
+        const conflicts = []
+        let saved = 0
+        for (const e of p.entries.filter((x) => sv.pupils[x.pupilId])) {
+          const now = sv.marks[e.pupilId] ?? null
+          if (!direct && !p.force && !same(now, e.base) && !same(now, e.mark)) {
+            conflicts.push({ name: e.name, server: now, mine: e.mark })
+            continue
+          }
+          sv.marks[e.pupilId] = e.mark
+          saved++
+        }
+        return conflicts.length ? { status: 'conflict', saved, conflicts, skipped } : { status: 'applied', saved, skipped }
+      }
+      case 'cash': {
+        if (p.onBill) {
+          if (sv.bill.voided) return refuse(`Bill ${sv.bill.number} has been voided.`)
+          const balance = balanceOf(sv)
+          if (p.amountMinor > balance) return refuse(`The payment is more than the balance owed (${money(balance)}).`)
+        }
+        const receipt = takeReceiptNo(sv)
+        sv.payments.push({ receipt, pupilId: p.pupilId, onBill: p.onBill, amountMinor: p.amountMinor, how: 'cash', date: dateOf(c.madeOn), provisional: !direct })
+        return { status: 'applied', receipt }
+      }
+      case 'handBack':
+        sv.handedBack.push({ pupilId: p.pupilId, amountMinor: p.amountMinor, date: dateOf(c.madeOn), note: p.note })
+        return { status: 'applied' }
+    }
+    throw new Error(`Unknown change type ${c.type}`)
+  }
+
+  function savedDetail(c, o) {
+    if (c.type === 'admit') return `: Kwame Asante’s pupil number is ${o.number}`
+    if (c.type === 'cash') return `: receipt ${o.receipt}${c.payload.onBill ? '' : ' (credit on Ama’s account)'}`
+    if (o.skipped?.length) return `. ${leftOut(o.skipped)}`
+    return ''
+  }
+
+  // ── This computer: submit, queue, send, answers, decisions ─────────────────────
+  function submit(s, c, say) {
+    if (s.online) {
+      // Online: sent straight away, no queue (as lib/api.ts sendOrQueue does).
+      const o = apply(s, c, true)
+      if (o.status === 'refused') say(`Not saved: ${c.label}. ${o.message} The person sees this on screen at once and can fix it.`, 'bad')
+      else say(`Saved straight away: ${c.label}${savedDetail(c, o)}.`, 'good')
+      return
+    }
+    if (readOnly(s)) {
+      say(`Not saved: ${c.label}. This computer last reached the server on ${dayName(s.lastContactDay)}, more than ${LIMIT_DAYS} days ago, so it only shows data until it reconnects.`, 'bad')
+      return
+    }
+    enqueue(s, c, say)
+  }
+
+  function foldKey(c) {
+    if (c.type === 'register') return `register|${c.payload.classId}|${c.payload.date}`
+    if (c.type === 'editPupil') return `pupil|${c.payload.id}`
+    if (c.type === 'marks') return `marks|${c.payload.subject}`
+    return null // admissions and cash never fold: each is its own event
+  }
+
+  function merge(target, c) {
+    if (target.type === 'register') {
+      const byPupil = new Map(target.payload.marks.map((m) => [m.pupilId, m]))
+      for (const m of c.payload.marks) byPupil.set(m.pupilId, m)
+      target.payload.marks = [...byPupil.values()]
+      target.label = `Register · Basic 7 · ${dayName(dayOfDate(target.payload.date))} (corrected)`
+    } else if (target.type === 'editPupil') {
+      target.payload.changes = { ...target.payload.changes, ...c.payload.changes }
+      target.payload.before = { ...c.payload.before, ...target.payload.before } // keep the first "before"
+    } else if (target.type === 'marks') {
+      const byPupil = new Map(target.payload.entries.map((e) => [e.pupilId, e]))
+      for (const e of c.payload.entries) byPupil.set(e.pupilId, { ...e, base: byPupil.get(e.pupilId)?.base ?? e.base })
+      target.payload.entries = [...byPupil.values()]
+    }
+  }
+
+  function enqueue(s, c, say, quiet = false) {
+    const queue = s.device.queue
+    if (s.rules.fold && !c.payload.force) {
+      const key = foldKey(c)
+      const target = key && queue.find((x) => !x.sent && !x.payload.force && foldKey(x) === key)
+      if (target) {
+        merge(target, c)
+        say(`Waiting to send: ${target.label}. Folded into the change already waiting, so it is still one change.`)
+        return
+      }
+      if (c.type === 'editPupil') {
+        const admission = queue.find((x) => !x.sent && x.type === 'admit' && x.payload.pupil.id === c.payload.id)
+        if (admission) {
+          Object.assign(admission.payload.pupil, c.payload.changes)
+          say(`Waiting to send: ${admission.label}. The correction joined the admission that is waiting.`)
+          return
+        }
+      }
+      const sentTwin = key && queue.find((x) => x.sent && foldKey(x) === key)
+      if (sentTwin) say(`Not folded: “${sentTwin.label}” was already sent once (its answer was lost), so this waits as its own change.`, 'warn')
+    }
+    queue.push(c)
+    if (!quiet) say(`Waiting to send: ${c.label}. The screens show it already.`)
+  }
+
+  function push(s, say) {
+    const queue = s.device.queue
+    if (queue.length === 0) { say('Nothing was waiting to be sent.'); return }
+    const answers = queue.map((c) => {
+      const stored = s.server.answers[c.id]
+      if (stored) return { c, outcome: stored, replayed: true }
+      const outcome = apply(s, c, false)
+      s.server.answers[c.id] = outcome
+      return { c, outcome, replayed: false }
+    })
+    if (s.loseNextAnswer) {
+      s.loseNextAnswer = false
+      queue.forEach((c) => { c.sent = true })
+      s.online = false
+      const n = queue.length
+      say(`Sent ${n} waiting change${n === 1 ? '' : 's'}, then the connection dropped before the server’s answer arrived. The server saved ${n === 1 ? 'it' : 'them'}; this computer can’t know that, so ${n === 1 ? 'it stays' : 'they stay'} waiting here. It counts as offline again.`, 'warn')
+      return
+    }
+    s.device.queue = []
+    s.lastContactDay = s.day
+    for (const { c, outcome, replayed } of answers) answer(s, c, outcome, replayed, say)
+  }
+
+  function answer(s, c, o, replayed, say) {
+    const twice = replayed ? ' The server had already saved it the first time, so nothing was saved twice.' : ''
+    if (o.status === 'applied' && !o.skipped?.length) {
+      say(`Saved: ${c.label}${savedDetail(c, o)}.${twice}`, 'good')
+      return
+    }
+    const kind = o.status === 'applied' ? 'partial' : o.status
+    s.device.reviews.push({ id: `r${s.nextId++}`, kind, change: c, outcome: o, day: s.day })
+    if (kind === 'partial') say(`Partly saved: ${c.label}. ${leftOut(o.skipped)}`, 'warn')
+    else if (kind === 'conflict') say(`Needs a decision: ${c.label}. Someone changed the same thing meanwhile. ${conflictText(c, o)}`, 'warn')
+    else say(`Refused: ${c.label}. ${o.message}${o.skipped?.length ? ` ${leftOut(o.skipped)}` : ''}`, 'bad')
+  }
+
+  function conflictText(c, o) {
+    if (c.type === 'marks') {
+      const which = o.conflicts.map((x) => `${x.name}: the server has ${x.server}, yours is ${x.mine}`).join('; ')
+      return `${o.saved} saved. Not saved: ${which}.${o.skipped?.length ? ` ${leftOut(o.skipped)}` : ''}`
+    }
+    return `Not saved: ${o.conflicts.map((x) => `${x.field}: the server has ${x.server}, yours is ${x.mine}`).join('; ')}.`
+  }
+
+  function choicesFor(s, r) {
+    if (r.kind === 'conflict') return ['useMine', 'keepTheirs']
+    if (r.kind === 'partial') return ['ok']
+    if (r.change.type === 'cash') return s.rules.cashGuard ? ['keepAsCredit', 'handedBack'] : ['dismiss']
+    if (r.change.type === 'admit') return ['tryAgain', 'dismiss']
+    return ['dismiss']
+  }
+
+  function sendChange(s, c, say) {
+    if (readOnly(s)) { say(`Not sent: ${c.label}. Changes are paused until this computer reaches the server.`, 'bad'); return }
+    enqueue(s, c, say, s.online)
+    if (s.online) push(s, say)
+  }
+
+  function decide(s, a, say) {
+    const r = a.reviewId
+      ? s.device.reviews.find((x) => x.id === a.reviewId)
+      : s.device.reviews.find((x) => x.change.type === a.changeType)
+    if (!r) { say('Nothing like that is waiting for a decision.'); return }
+    const allowed = choicesFor(s, r)
+    const choice = a.choice === 'close' ? (allowed.find((x) => ['keepTheirs', 'ok', 'dismiss'].includes(x)) ?? 'dismiss') : a.choice
+    const c = r.change
+    if (!allowed.includes(choice)) {
+      if (c.type === 'cash' && choice === 'dismiss') {
+        say(`Not allowed: ${money(c.payload.amountMinor)} in cash was actually received. Say what happened to it: keep it as credit on Ama’s account, or record that it was handed back.`, 'bad')
+      } else {
+        say(`“${CHOICES[choice] ?? choice}” is not one of the choices for this.`, 'bad')
+      }
+      return
+    }
+    s.device.reviews = s.device.reviews.filter((x) => x !== r)
+    switch (choice) {
+      case 'useMine':
+        say(`Sending yours again, overwriting the other version: ${c.label}.`)
+        sendChange(s, makeChange(s, c.type, { ...clone(c.payload), force: true }, `${c.label} · yours, overwriting`), say)
+        break
+      case 'keepTheirs':
+        say(`Kept the other version: ${c.label}.${c.type === 'marks' ? ' The rest of your marks had already been saved.' : ''}`)
+        break
+      case 'ok':
+        say(`Noted: ${c.label}.`)
+        break
+      case 'dismiss':
+        if (c.type === 'cash') say(`Dismissed. The ${money(c.payload.amountMinor)} cash taken from Ama’s mother on ${dayName(c.madeOn)} is now recorded nowhere, though the money is in the cash box.`, 'bad')
+        else if (c.type === 'register') say(`Dismissed. The Basic 7 register for ${dayName(dayOfDate(c.payload.date))} is not saved for anyone.`, 'bad')
+        else say(`Dismissed: ${c.label}.`)
+        break
+      case 'tryAgain':
+        sendChange(s, makeChange(s, c.type, clone(c.payload), `${c.label} · tried again`), say)
+        break
+      case 'keepAsCredit': {
+        const credit = makeChange(s, 'cash', { ...clone(c.payload), onBill: false }, `Cash · ${money(c.payload.amountMinor)} · Ama Mensah · as credit`)
+        credit.madeOn = c.madeOn // the money arrived that day
+        sendChange(s, credit, say)
+        break
+      }
+      case 'handedBack': {
+        const note = `refused cash from ${dayName(c.madeOn)}`
+        sendChange(s, makeChange(s, 'handBack', { pupilId: c.payload.pupilId, amountMinor: c.payload.amountMinor, note }, `Cash handed back · ${money(c.payload.amountMinor)} · Ama’s mother`), say)
+        break
+      }
+    }
+  }
+
+  // ── Actions ──────────────────────────────────────────────────────────────────
+  function registerChange(s, correction) {
+    const view = computerView(s)
+    const date = dateOf(s.day)
+    const taken = view.registers[date] ?? {}
+    const marks = view.classList.map((p) => ({
+      pupilId: p.id,
+      name: p.name,
+      status: correction && p.id === 'kofi' ? 'late' : taken[p.id] ?? (p.id === 'esi' ? 'absent' : 'present'),
+    }))
+    return makeChange(s, 'register', { classId: 'b7', date, marks }, `Register · Basic 7 · ${dayName(s.day)}${correction ? ' (correction)' : ''}`)
+  }
+
+  const HANDLERS = {
+    setRules(s, a, say) {
+      s.rules = { ...s.rules, ...a.rules }
+      const on = Object.keys(RULES).filter((k) => s.rules[k]).map((k) => RULES[k].name)
+      say(on.length ? `Rules now: ${on.join(', ')}.` : 'Rules now: today’s app (no proposed rules).')
+    },
+    goOffline(s, a, say) {
+      if (!s.online) { say('This computer is already offline.'); return }
+      s.online = false
+      say('The internet goes down. Work carries on: changes wait on this computer and its screens show them at once.', 'warn')
+    },
+    goOnline(s, a, say) {
+      if (s.online) { say('This computer is already online.'); return }
+      s.online = true
+      s.lastContactDay = s.day
+      say('The internet is back. This computer sends what was waiting, oldest first.', 'good')
+      push(s, say)
+    },
+    syncNow(s, a, say) {
+      if (!s.online) { say('Still offline: nothing could be sent. It sends by itself when the internet returns.', 'warn'); return }
+      push(s, say)
+    },
+    passDays(s, a, say) {
+      s.day += a.days
+      say(`${a.days === 1 ? 'A day passes' : `${a.days} days pass`}. It is now ${dayName(s.day)}.${readOnly(s) ? ` This computer last reached the server on ${dayName(s.lastContactDay)}, more than ${LIMIT_DAYS} days ago: it still shows everything, but it refuses new changes.` : ''}`, readOnly(s) ? 'warn' : 'info')
+    },
+    loseNextAnswer(s, a, say) {
+      s.loseNextAnswer = true
+      say('Set up: the next time this computer sends its waiting changes, the connection will drop before the server’s answer arrives.', 'warn')
+    },
+    takeRegister(s, a, say) { submit(s, registerChange(s, false), say) },
+    correctRegister(s, a, say) { submit(s, registerChange(s, true), say) },
+    admit(s, a, say) {
+      if (computerView(s).pupils.kwame) { say('Kwame Asante is already on this computer’s list.'); return }
+      const pupil = { id: 'kwame', name: 'Kwame Asante', classId: 'b7', born: '2013-02-05' }
+      submit(s, makeChange(s, 'admit', { pupil }, 'New pupil · Kwame Asante · Basic 7'), say)
+    },
+    fixBirthday(s, a, say) {
+      const kwame = computerView(s).pupils.kwame
+      if (!kwame) { say('Kwame Asante is not on this computer’s list: admit him first.'); return }
+      const changes = { born: '2013-05-02' }
+      submit(s, makeChange(s, 'editPupil', { id: 'kwame', name: 'Kwame Asante', changes, before: { born: kwame.born } }, 'Edit pupil · Kwame Asante · date of birth'), say)
+    },
+    enterMarks(s, a, say) {
+      const typed = { ama: 74, kofi: 61, esi: 85, kwame: 66 }
+      const entries = computerView(s).classList.map((p) => ({ pupilId: p.id, name: p.name, mark: typed[p.id] ?? 60, base: s.device.seen.marks[p.id] ?? null }))
+      submit(s, makeChange(s, 'marks', { subject: 'Maths', entries }, `Maths exam marks · Basic 7 · ${entries.length} pupils`), say)
+    },
+    takeCash(s, a, say) {
+      submit(s, makeChange(s, 'cash', { pupilId: 'ama', onBill: true, amountMinor: 50000 }, `Cash · ${money(50000)} · Ama Mensah`), say)
+    },
+    // Elsewhere: other computers and the parents' app, always online.
+    otherChangesMark(s, a, say) {
+      s.server.marks.ama = 68
+      say('On another computer, Mr Owusu changes Ama’s Maths exam mark to 68.')
+    },
+    headMovesKofi(s, a, say) {
+      if (s.server.pupils.kofi.classId === 'b8') { say('Kofi is already in Basic 8.'); return }
+      s.server.pupils.kofi.classId = 'b8'
+      say('On her computer, the head moves Kofi Boateng to Basic 8.')
+    },
+    otherFillsPlace(s, a, say) {
+      if (s.server.placesLeft <= 0) { say('The plan is already full.'); return }
+      const number = `DEMO-2026-${String(s.server.nextNumber++).padStart(4, '0')}`
+      s.server.pupils.abena = { id: 'abena', name: 'Abena Ofori', classId: 'b8', born: '2014-01-09', number }
+      s.server.placesLeft -= 1
+      say('Another office admits Abena Ofori to Basic 8. That was the last place on the school’s plan.')
+    },
+    upgradePlan(s, a, say) {
+      s.server.placesLeft += 500
+      say('The school upgrades its plan: 500 more places.', 'good')
+    },
+    parentPaysOnline(s, a, say) {
+      const sv = s.server
+      const balance = balanceOf(sv)
+      if (sv.bill.voided) { say('Ama’s bill is void: there is nothing to pay.'); return }
+      if (balance <= 0) { say('Ama’s bill is already paid in full.'); return }
+      const receipt = takeReceiptNo(sv)
+      sv.payments.push({ receipt, pupilId: 'ama', onBill: true, amountMinor: balance, how: 'Paystack, parents’ app', date: dateOf(s.day), provisional: false })
+      say(`Ama’s father pays the ${money(balance)} balance in the parents’ app. The server records receipt ${receipt}; the bill is paid in full.`)
+    },
+    voidBill(s, a, say) {
+      if (s.server.bill.voided) { say('Ama’s bill is already void.'); return }
+      s.server.bill.voided = true
+      say(`On her computer, the accountant voids Ama’s bill ${s.server.bill.number}: it was raised with the wrong amount.`)
+    },
+    decide,
+  }
+
+  /** (state, action) => state. Never mutates its input. */
+  function reduce(previous, action) {
+    const s = clone(previous)
+    s.latest = []
+    const say = (text, tone = 'info') => {
+      const e = { day: s.day, text, tone }
+      s.history.push(e)
+      s.latest.push(e)
+    }
+    const handler = HANDLERS[action.type]
+    if (!handler) throw new Error(`Unknown action ${action.type}`)
+    handler(s, action, say)
+    if (s.online) s.device.seen = seenCopy(s.server) // online, screens re-fetch
+    return s
+  }
+
+  return { initialState, reduce, computerView, serverView, choicesFor, readOnly, RULES, NO_RULES, ALL_RULES, CHOICES, CLASSES, LIMIT_DAYS, dayName, dayOfDate, money, nameOf, first }
+})()
+</script>
+
+<div class="wrap">
+  <p class="eyebrow">Prototype · throwaway · desktop app · offline changes</p>
+  <h1>What happens to work done offline?</h1>
+  <p class="lede">When the internet drops, the school office keeps working: registers, new pupils, marks and cash wait on the computer and go to the server when it reconnects. This demo pushes those changes through the awkward cases: someone else changed the same thing, the server refuses a change, one change depends on another, the answer gets lost.</p>
+  <p class="question"><strong>The question:</strong> does every change end up somewhere sensible? And which of the three proposed rules below should the rewrite of the offline code adopt? Run a walkthrough with today’s rules, then again with a rule turned on, and compare.</p>
+  <p class="note">Modelled on the desktop’s offline code (<code>lib/offline</code>, <code>lib/api.ts</code>) and the server’s <code>/sync/push</code>. One office computer, one class, one subject and one bill keep it small. Changes made while online go straight to the server, as in the app. Nothing here touches real data, and nothing is saved: reloading the page starts over.</p>
+
+  <section class="rules card" id="rules"></section>
+
+  <div class="layout">
+    <section class="state">
+      <div class="callout" id="callout"></div>
+      <div class="panels">
+        <div class="card panel" id="computer"></div>
+        <div class="card panel" id="server"></div>
+      </div>
+    </section>
+
+    <section class="controls">
+      <div class="card">
+        <h2>Walkthroughs</h2>
+        <p class="muted" style="margin:4px 0 0">Each one starts from the beginning, with the rules you have chosen.</p>
+        <div class="tabs" role="tablist" id="tabs"></div>
+        <div class="walk" id="walk"></div>
+      </div>
+      <div class="card">
+        <h2>Try anything</h2>
+        <p class="muted" style="margin:4px 0 12px">Every button works at any time, in any order.</p>
+        <div id="freeplay"></div>
+        <div style="margin-top:12px"><button class="btn quiet small" data-reset>Start over</button></div>
+      </div>
+      <div class="card">
+        <h2>Everything that happened</h2>
+        <p class="muted" style="margin:4px 0 10px">Newest first.</p>
+        <ol class="history" id="history"></ol>
+      </div>
+    </section>
+  </div>
+</div>
+
+<script>
+/* ═════════════════════════════════════════════════════════════════════════════
+   THE PAGE: throwaway shell. Calls into OfflineChanges; nothing flows back.
+   ═════════════════════════════════════════════════════════════════════════════ */
+const M = OfflineChanges
+
+const ACTIONS = {
+  goOffline: { label: 'The internet goes down', group: 'time' },
+  goOnline: { label: 'The internet comes back', group: 'time' },
+  syncNow: { label: 'Sync now', group: 'time' },
+  nextDay: { label: 'Next day', group: 'time', action: { type: 'passDays', days: 1 } },
+  eightDays: { label: '8 days pass', group: 'time', action: { type: 'passDays', days: 8 } },
+  loseNextAnswer: { label: 'Drop the connection during the next sync', group: 'time' },
+  takeRegister: { label: 'Take today’s register for Basic 7', group: 'office' },
+  correctRegister: { label: 'Correct today’s register: Kofi came late', group: 'office' },
+  admit: { label: 'Admit a new pupil: Kwame Asante', group: 'office' },
+  fixBirthday: { label: 'Correct Kwame’s date of birth', group: 'office' },
+  enterMarks: { label: 'Enter Maths exam marks for Basic 7', group: 'office' },
+  takeCash: { label: 'Take GH₵ 500 cash from Ama’s mother', group: 'office' },
+  otherChangesMark: { label: 'Another teacher changes Ama’s Maths mark', group: 'elsewhere' },
+  headMovesKofi: { label: 'The head moves Kofi to Basic 8', group: 'elsewhere' },
+  otherFillsPlace: { label: 'Another office fills the plan’s last place', group: 'elsewhere' },
+  upgradePlan: { label: 'The school upgrades its plan', group: 'elsewhere' },
+  parentPaysOnline: { label: 'Ama’s father pays GH₵ 500 in the parents’ app', group: 'elsewhere' },
+  voidBill: { label: 'The accountant voids Ama’s bill', group: 'elsewhere' },
+}
+const GROUPS = [
+  { id: 'time', title: 'Connection and time' },
+  { id: 'office', title: 'In the school office, on this computer' },
+  { id: 'elsewhere', title: 'Meanwhile, elsewhere (always online)' },
+]
+
+const WALKS = [
+  {
+    id: 'normal', title: 'A normal offline day',
+    story: 'The office loses the internet in the morning. The register is taken, a new pupil admitted and Ama’s mother pays GH₵ 500 in cash. In the afternoon the internet returns.',
+    watch: 'Everything works offline and the screens show it at once. Kwame’s pupil number and the real receipt number only arrive with the sync. The same under every rule.',
+    steps: ['goOffline', 'takeRegister', 'admit', 'takeCash', 'goOnline'],
+  },
+  {
+    id: 'conflict', title: 'Two teachers, one mark',
+    story: 'The Maths teacher enters exam marks while the office is offline. Meanwhile another teacher, online, changes Ama’s mark.',
+    watch: 'Kofi’s and Esi’s marks save; only Ama’s needs a decision. “Use mine” overwrites every mark in the conflict at once: with several pupils in conflict, would teachers need to choose pupil by pupil?',
+    steps: ['goOffline', 'enterMarks', 'otherChangesMark', 'goOnline', { label: 'Choose “Use mine” for the marks', action: { type: 'decide', changeType: 'marks', choice: 'useMine' } }],
+  },
+  {
+    id: 'moved', title: 'Moved while you were offline',
+    story: 'The register is taken offline. Before the office reconnects, the head moves Kofi to Basic 8.',
+    watch: 'Today’s rules: the server refuses the whole register, so nobody’s attendance is saved for that day. With “Save what fits”, Ama and Esi are saved and Kofi is reported.',
+    steps: ['goOffline', 'takeRegister', 'headMovesKofi', 'goOnline', { label: 'Close the notice', action: { type: 'decide', changeType: 'register', choice: 'close' } }],
+  },
+  {
+    id: 'paidTwice', title: 'Paid twice',
+    story: 'Offline, the office takes GH₵ 500 cash from Ama’s mother. The same morning Ama’s father pays the same GH₵ 500 balance in the parents’ app.',
+    watch: 'The server refuses the cash: it is more than is now owed. Today’s rules let someone dismiss it, and then the cash is recorded nowhere. With “Cash can’t vanish” the dismissal is refused; choose “Keep as credit for Ama” or “Cash was handed back” in the decision card.',
+    steps: ['goOffline', 'takeCash', 'parentPaysOnline', 'goOnline', { label: 'Try to dismiss the refused cash', action: { type: 'decide', changeType: 'cash', choice: 'dismiss' } }],
+  },
+  {
+    id: 'noRoom', title: 'No room for one more',
+    story: 'Offline, the office admits Kwame and takes the register with him on it. Meanwhile another office fills the last place on the school’s plan.',
+    watch: 'Today’s rules: Kwame is refused, and so is the whole register, because it names him. With “Save what fits” the register saves for everyone else. Either way, once the plan is upgraded and Kwame tried again, his mark for that day is missing. Is that acceptable?',
+    steps: ['goOffline', 'admit', 'takeRegister', 'otherFillsPlace', 'goOnline', 'upgradePlan', { label: 'Try Kwame’s admission again', action: { type: 'decide', changeType: 'admit', choice: 'tryAgain' } }],
+  },
+  {
+    id: 'corrected', title: 'Corrected twice',
+    story: 'Offline, the register is taken and then corrected. Kwame is admitted and then his date of birth is corrected.',
+    watch: 'Look at “Waiting to send” before the last step: today’s rules keep four changes, “Fold repeat changes” keeps two. The server ends up the same either way.',
+    steps: ['goOffline', 'takeRegister', 'correctRegister', 'admit', 'fixBirthday', 'goOnline'],
+  },
+  {
+    id: 'week', title: 'A week without internet',
+    story: 'The office is offline for more than a week. Decision D7 lets a computer work offline for 7 days.',
+    watch: 'After 7 days the computer still shows everything but refuses new changes. What was already waiting still syncs when the internet returns.',
+    steps: ['goOffline', 'takeRegister', 'eightDays', 'takeCash', 'goOnline'],
+  },
+  {
+    id: 'lost', title: 'The answer gets lost',
+    story: 'Offline, the office takes cash and the register. When the internet returns, the connection drops in the middle of the sync: the server saves everything, but its answer never arrives.',
+    watch: 'The changes stay waiting and are sent again. The server recognises them and answers “already saved”: no second receipt. With “Fold repeat changes” on, the correction must not fold into the register that was already sent, or it would be lost.',
+    steps: ['goOffline', 'takeCash', 'takeRegister', 'loseNextAnswer', 'goOnline', 'correctRegister', 'goOnline'],
+  },
+]
+
+let state = M.initialState()
+let walk = { id: WALKS[0].id, step: 0 }
+let previousText = null
+
+const esc = (v) => String(v).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch])
+const actionOf = (key) => ACTIONS[key].action ?? { type: key }
+const stepOf = (step) => (typeof step === 'string' ? { label: ACTIONS[step].label, action: actionOf(step) } : step)
+
+function dispatch(action) {
+  state = M.reduce(state, action)
+  render()
+}
+
+// ── Rendering ────────────────────────────────────────────────────────────────
+const row = (key, k, v) => `<div class="row" data-key="${key}"><span class="k">${k}</span><span class="v">${v}</span></div>`
+const section = (title, body) => `<div class="section"><h3>${title}</h3>${body || '<div class="empty">Nothing yet.</div>'}</div>`
+const STATUS = { present: 'present', absent: 'absent', late: 'late', excused: 'excused' }
+
+const born = (date) => new Date(`${date}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
+
+function pupilRows(prefix, pupils) {
+  return Object.values(pupils).map((p) => row(`${prefix}-pupil-${p.id}`, esc(p.name),
+    `${M.CLASSES[p.classId]} · ${p.number ? esc(p.number) : '<span class="tag warn">number pending</span>'}<br><span class="muted" style="font-size:12px">born ${born(p.born)}</span>`)).join('')
+}
+
+function registerRows(prefix, registers) {
+  return Object.keys(registers).sort().map((date) => {
+    const marks = Object.entries(registers[date]).map(([id, status]) => `${M.first(id)} ${STATUS[status]}`).join(' · ')
+    return row(`${prefix}-reg-${date}`, M.dayName(M.dayOfDate(date)), esc(marks))
+  }).join('')
+}
+
+function markRows(prefix, marks) {
+  return Object.entries(marks).map(([id, mark]) => row(`${prefix}-mark-${id}`, esc(M.nameOf(id)), String(mark))).join('')
+}
+
+function billRows(prefix, bill, handedBack) {
+  const summary = bill.voided
+    ? '<span class="tag bad">void</span>'
+    : `billed ${M.money(bill.totalMinor)} · paid ${M.money(bill.paidMinor)} · <strong>owed ${M.money(Math.max(bill.balanceMinor, 0))}</strong>`
+  const lines = [row(`${prefix}-bill`, esc(bill.number), summary)]
+  bill.payments.forEach((p, i) => {
+    const receipt = p.receipt ? esc(p.receipt) : '<span class="tag warn">receipt pending</span>'
+    const where = p.onBill ? '' : ' · <span class="tag">credit</span>'
+    const provisional = p.provisional ? ' · provisional' : ''
+    lines.push(row(`${prefix}-pay-${p.receipt ?? `waiting-${i}`}`, receipt, `${M.money(p.amountMinor)} · ${esc(p.how)} · ${M.dayName(M.dayOfDate(p.date))}${provisional}${where}`))
+  })
+  handedBack.forEach((h, i) => lines.push(row(`${prefix}-back-${i}`, 'Handed back', `${M.money(h.amountMinor)} · ${M.dayName(M.dayOfDate(h.date))} · ${esc(h.note)}`)))
+  return lines.join('')
+}
+
+function queueRows() {
+  return state.device.queue.map((c) => row(`c-q-${c.id}`, esc(c.label),
+    `<span class="muted">made ${M.dayName(c.madeOn)}</span>${c.sent ? '<span class="tag warn">sent, no answer</span>' : ''}`)).join('')
+}
+
+function reviewCards() {
+  return state.device.reviews.map((r) => {
+    const tag = r.kind === 'conflict' ? '<span class="tag warn">someone else changed it</span>'
+      : r.kind === 'partial' ? '<span class="tag warn">partly saved</span>'
+        : '<span class="tag bad">refused</span>'
+    const o = r.outcome
+    let detail = ''
+    if (r.kind === 'conflict' && r.change.type === 'marks') {
+      detail = `${o.saved} saved. Not saved: ${o.conflicts.map((x) => `${esc(x.name)}: the server has ${x.server}, yours is ${x.mine}`).join('; ')}.`
+    } else if (r.kind === 'conflict') {
+      detail = o.conflicts.map((x) => `${esc(x.field)}: the server has ${esc(x.server)}, yours is ${esc(x.mine)}`).join('; ')
+    } else if (r.kind === 'partial') {
+      detail = `Saved for ${o.saved}. Left out: ${o.skipped.map((x) => `${esc(x.name)} (${esc(x.why)})`).join(', ')}.`
+    } else {
+      detail = esc(o.message) + (o.skipped?.length ? ` Left out: ${o.skipped.map((x) => `${esc(x.name)} (${esc(x.why)})`).join(', ')}.` : '')
+    }
+    const choices = [...M.choicesFor(state, r)]
+    if (r.change.type === 'cash' && r.kind === 'refused' && !choices.includes('dismiss')) choices.push('dismiss') // there to try: it is refused
+    const buttons = choices.map((ch, i) => `<button class="btn small${i === 0 ? ' primary' : ''}" data-decide="${r.id}" data-choice="${ch}">${esc(M.CHOICES[ch])}</button>`).join('')
+    return `<div class="review" data-key="c-review-${r.id}"><div>${tag} <strong>${esc(r.change.label)}</strong></div><p>${detail}</p><div class="choices">${buttons}</div></div>`
+  }).join('')
+}
+
+function renderComputer() {
+  const v = M.computerView(state)
+  const ro = M.readOnly(state)
+  const status = state.online
+    ? '<span class="dot on"></span>Online'
+    : `<span class="dot off"></span>Offline${ro ? ' <span class="tag bad">changes paused</span>' : ''}`
+  return `
+    <h2>This computer</h2>
+    <p class="sub">The school office. Its screens show the server’s data as last seen, plus changes waiting to be sent.</p>
+    <div class="status" data-key="c-status">${status}<span class="muted" style="font-weight:400">· ${M.dayName(state.day)} · last reached the server ${M.dayName(state.lastContactDay)}</span>${state.loseNextAnswer ? '<span class="tag warn">next sync will drop</span>' : ''}</div>
+    ${section(`Waiting to send (${state.device.queue.length})`, queueRows())}
+    ${section(`Needs a decision (${state.device.reviews.length})`, reviewCards())}
+    ${section('Pupils', pupilRows('c', v.pupils))}
+    ${section('Registers', registerRows('c', v.registers))}
+    ${section('Maths exam marks', markRows('c', v.marks))}
+    ${section('Ama’s bill', billRows('c', v.bill, v.handedBack))}
+    ${section('School’s plan', row('c-places', 'Places left', String(v.placesLeft)))}`
+}
+
+function renderServer() {
+  const v = M.serverView(state)
+  return `
+    <h2>The school’s server</h2>
+    <p class="sub">The real records. Other computers and the parents’ app see these.</p>
+    <div class="status" data-key="s-status"><span class="dot on"></span>Always online</div>
+    ${section('Pupils', pupilRows('s', v.pupils))}
+    ${section('Registers', registerRows('s', v.registers))}
+    ${section('Maths exam marks', markRows('s', v.marks))}
+    ${section('Ama’s bill', billRows('s', v.bill, v.handedBack))}
+    ${section('School’s plan', row('s-places', 'Places left', String(v.placesLeft)))}`
+}
+
+function renderRules() {
+  const r = state.rules
+  const count = Object.values(r).filter(Boolean).length
+  const now = count === 0 ? 'Today’s app' : count === 3 ? 'All three proposed rules' : `${count} of 3 proposed rules`
+  return `
+    <div class="rules-head">
+      <div><h2>Rules</h2><span class="muted">Now: ${now}</span></div>
+      <div class="presets">
+        <button class="btn small${count === 0 ? ' primary' : ''}" data-preset="none">Today’s app</button>
+        <button class="btn small${count === 3 ? ' primary' : ''}" data-preset="all">All three proposed rules</button>
+      </div>
+    </div>
+    <div class="rule-list">
+      ${Object.entries(M.RULES).map(([key, rule]) => `
+        <label class="rule${r[key] ? ' on' : ''}">
+          <input type="checkbox" data-rule="${key}"${r[key] ? ' checked' : ''}>
+          <span><strong>${esc(rule.name)}</strong><span class="muted">${esc(rule.about)}</span></span>
+        </label>`).join('')}
+    </div>`
+}
+
+function renderCallout() {
+  const items = state.latest.length ? state.latest : [{ text: 'Nothing yet. Pick a walkthrough, or press any button.', tone: 'info' }]
+  return `<h3>What just happened</h3><ul>${items.map((e) => `<li class="event ${e.tone}"><span class="text">${esc(e.text)}</span></li>`).join('')}</ul>`
+}
+
+function renderWalk() {
+  const w = WALKS.find((x) => x.id === walk.id)
+  const steps = w.steps.map(stepOf)
+  const finished = walk.step >= steps.length
+  return `
+    <p>${esc(w.story)}</p>
+    <p class="watch"><strong>Watch for:</strong> ${esc(w.watch)}</p>
+    <ol class="steps">
+      ${steps.map((st, i) => `
+        <li class="${i < walk.step ? 'done' : i === walk.step ? 'next' : ''}">
+          <span class="n">${i < walk.step ? '✓' : i + 1}</span>
+          <button class="btn${i === walk.step ? ' primary' : ''}" data-step="${i}"${i === walk.step ? '' : ' disabled'}>${esc(st.label)}</button>
+        </li>`).join('')}
+    </ol>
+    ${finished ? '<p class="finished">Done. Now change the rules and run it again.</p>' : ''}
+    <button class="btn quiet small" data-restart>Start this walkthrough again</button>`
+}
+
+function renderFreeplay() {
+  return GROUPS.map((g) => `
+    <div class="group">
+      <h3>${esc(g.title)}</h3>
+      <div class="buttons">${Object.entries(ACTIONS).filter(([, a]) => a.group === g.id).map(([key, a]) => `<button class="btn small" data-act="${key}">${esc(a.label)}</button>`).join('')}</div>
+    </div>`).join('')
+}
+
+function render(quiet = false) {
+  document.getElementById('rules').innerHTML = renderRules()
+  document.getElementById('callout').innerHTML = renderCallout()
+  document.getElementById('computer').innerHTML = renderComputer()
+  document.getElementById('server').innerHTML = renderServer()
+  document.getElementById('tabs').innerHTML = WALKS.map((w) => `<button class="tab" role="tab" aria-selected="${w.id === walk.id}" data-walk="${w.id}">${esc(w.title)}</button>`).join('')
+  document.getElementById('walk').innerHTML = renderWalk()
+  document.getElementById('history').innerHTML = [...state.history].reverse()
+    .map((e) => `<li class="event ${e.tone}"><span class="day">${M.dayName(e.day)}</span><span class="text">${esc(e.text)}</span></li>`).join('')
+  // Mark what changed since the last action.
+  const now = new Map()
+  document.querySelectorAll('[data-key]').forEach((el) => {
+    const text = el.textContent.replace(/\s+/g, ' ').trim()
+    now.set(el.dataset.key, text)
+    if (!quiet && previousText && previousText.get(el.dataset.key) !== text) el.classList.add('changed')
+  })
+  previousText = now
+}
+
+function startOver() {
+  state = M.initialState(state.rules)
+  render(true)
+}
+
+// ── Wiring ───────────────────────────────────────────────────────────────────
+document.getElementById('freeplay').innerHTML = renderFreeplay()
+
+document.addEventListener('click', (event) => {
+  const el = event.target.closest('button')
+  if (!el) return
+  if (el.dataset.act) dispatch(actionOf(el.dataset.act))
+  else if (el.dataset.decide) dispatch({ type: 'decide', reviewId: el.dataset.decide, choice: el.dataset.choice })
+  else if (el.dataset.preset) dispatch({ type: 'setRules', rules: el.dataset.preset === 'all' ? M.ALL_RULES : M.NO_RULES })
+  else if (el.dataset.walk) { walk = { id: el.dataset.walk, step: 0 }; startOver() }
+  else if (el.dataset.restart !== undefined) { walk = { ...walk, step: 0 }; startOver() }
+  else if (el.dataset.reset !== undefined) { walk = { ...walk, step: 0 }; startOver() }
+  else if (el.dataset.step !== undefined) {
+    const i = Number(el.dataset.step)
+    if (i !== walk.step) return
+    if (i === 0) startOver() // a walkthrough always starts from the same place
+    const step = stepOf(WALKS.find((x) => x.id === walk.id).steps[i])
+    walk = { ...walk, step: i + 1 }
+    dispatch(step.action)
+  }
+})
+
+document.addEventListener('change', (event) => {
+  const el = event.target
+  if (el.dataset.rule) dispatch({ type: 'setRules', rules: { [el.dataset.rule]: el.checked } })
+})
+
+render(true)
+</script>
+</body>
+</html>

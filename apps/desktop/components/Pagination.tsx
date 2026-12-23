@@ -36,7 +36,7 @@ export default function Pagination({ page, totalPages, totalItems, pageSize, onP
         borderRadius: 8, border: active ? 'none' : '1px solid var(--border)',
         background: active ? 'var(--navy)' : disabled ? 'transparent' : 'var(--surface)',
         color: active ? 'var(--gold-pale)' : disabled ? 'var(--text-muted)' : 'var(--text-primary)',
-        fontFamily: 'system-ui', fontSize: 13, fontWeight: active ? 600 : 400,
+        fontFamily: 'var(--font-body)', fontSize: 13, fontWeight: active ? 600 : 400,
         cursor: disabled ? 'default' : 'pointer',
         display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
         transition: 'all 0.14s',
@@ -52,7 +52,7 @@ export default function Pagination({ page, totalPages, totalItems, pageSize, onP
       padding: '12px 18px', borderTop: '1px solid var(--border-soft)',
       flexWrap: 'wrap', gap: 8,
     }}>
-      <span style={{ fontFamily: 'system-ui', fontSize: 12, color: 'var(--text-muted)' }}>
+      <span style={{ fontFamily: 'var(--font-body)', fontSize: 12, color: 'var(--text-muted)' }}>
         Showing <strong style={{ color: 'var(--text-primary)' }}>{from}–{to}</strong> of <strong style={{ color: 'var(--text-primary)' }}>{totalItems}</strong>
       </span>
       <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>

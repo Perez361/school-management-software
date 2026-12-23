@@ -14,7 +14,7 @@ export default function RankBadge({ position, size = 26 }: { position: number; s
       style={{
         width: size, height: size, borderRadius: '50%', flexShrink: 0,
         display: 'flex', alignItems: 'center', justifyContent: 'center',
-        fontFamily: 'system-ui', fontSize: size <= 26 ? 11 : 12, fontWeight: 700,
+        fontFamily: 'var(--font-body)', fontSize: size <= 26 ? 11 : 12, fontWeight: 700,
         background: tint?.bg ?? 'var(--surface-2)',
         border: `1.5px solid ${tint?.border ?? 'var(--border)'}`,
         color: tint?.color ?? 'var(--text-muted)',

@@ -21,10 +21,10 @@ const KIND_STYLE: Record<Notice['kind'], { color: string; bg: string }> = {
   emergency: { color: '#b91c1c', bg: 'rgba(185,28,28,0.08)' },
 }
 
-const label: React.CSSProperties = { display: 'block', fontFamily: 'system-ui', fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 6 }
-const input: React.CSSProperties = { width: '100%', padding: '9px 13px', background: 'var(--surface-2)', border: '1.5px solid var(--border)', borderRadius: 8, fontFamily: 'system-ui', fontSize: 13, color: 'var(--text-primary)', outline: 'none', boxSizing: 'border-box' }
+const label: React.CSSProperties = { display: 'block', fontFamily: 'var(--font-body)', fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 6 }
+const input: React.CSSProperties = { width: '100%', padding: '9px 13px', background: 'var(--surface-2)', border: '1.5px solid var(--border)', borderRadius: 8, fontFamily: 'var(--font-body)', fontSize: 13, color: 'var(--text-primary)', outline: 'none', boxSizing: 'border-box' }
 const card: React.CSSProperties = { background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 14, overflow: 'hidden' }
-const small: React.CSSProperties = { fontFamily: 'system-ui', fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.6 }
+const small: React.CSSProperties = { fontFamily: 'var(--font-body)', fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.6 }
 
 export default function NoticesPage() {
   const [classes, setClasses] = useState<Class[]>([])
@@ -71,8 +71,8 @@ export default function NoticesPage() {
     <RoleGuard feature="notices">
       <div style={{ minHeight: '100vh', background: 'var(--cream)' }}>
         <div style={{ padding: 'clamp(16px,4vw,28px) clamp(16px,4vw,32px) clamp(14px,3vw,24px)', background: 'var(--surface)', borderBottom: '1px solid var(--border-soft)' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 6 }}><div style={{ width: 24, height: 3, background: 'var(--gold)', borderRadius: 2 }} /><span style={{ fontFamily: 'system-ui', fontSize: 10, letterSpacing: '0.12em', textTransform: 'uppercase', color: 'var(--gold)', fontWeight: 700 }}>Administration</span></div>
-          <h1 style={{ fontFamily: 'Georgia, serif', fontSize: 'clamp(20px,4vw,26px)', fontWeight: 700, color: 'var(--navy)', letterSpacing: '-0.02em' }}>Notices to parents</h1>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 6 }}><div style={{ width: 24, height: 3, background: 'var(--gold)', borderRadius: 2 }} /><span style={{ fontFamily: 'var(--font-body)', fontSize: 10, letterSpacing: '0.12em', textTransform: 'uppercase', color: 'var(--gold)', fontWeight: 700 }}>Administration</span></div>
+          <h1 style={{ fontFamily: 'var(--font-heading)', fontSize: 'clamp(20px,4vw,26px)', fontWeight: 700, color: 'var(--navy)', letterSpacing: '-0.02em' }}>Notices to parents</h1>
           <p style={{ ...small, marginTop: 5 }}>PTA meetings, events and emergencies. Parents see them in the parents’ app; emergencies also go out by SMS.</p>
         </div>
 
@@ -80,7 +80,7 @@ export default function NoticesPage() {
           <form onSubmit={send} style={card}>
             <div style={{ padding: '14px 20px', borderBottom: '1px solid var(--border-soft)', background: 'var(--gold-pale)', display: 'flex', alignItems: 'center', gap: 10 }}>
               <Megaphone size={16} color="var(--gold)" />
-              <span style={{ fontFamily: 'Georgia, serif', fontSize: 15, fontWeight: 700, color: 'var(--navy)' }}>New notice</span>
+              <span style={{ fontFamily: 'var(--font-heading)', fontSize: 15, fontWeight: 700, color: 'var(--navy)' }}>New notice</span>
             </div>
             <div style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 14 }}>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(200px,1fr))', gap: 14 }}>
@@ -105,13 +105,13 @@ export default function NoticesPage() {
               </div>
               <div>
                 <label style={label}>Message</label>
-                <textarea value={body} onChange={(e) => setBody(e.target.value)} maxLength={2000} rows={5} style={{ ...input, resize: 'vertical', fontFamily: 'system-ui' }} placeholder="What parents need to know: date, time, place…" />
+                <textarea value={body} onChange={(e) => setBody(e.target.value)} maxLength={2000} rows={5} style={{ ...input, resize: 'vertical', fontFamily: 'var(--font-body)' }} placeholder="What parents need to know: date, time, place…" />
                 <div style={{ ...small, fontSize: 11, color: 'var(--text-muted)', textAlign: 'right' }}>{body.length} / 2000{kind === 'emergency' && body.length > 300 ? ' · long SMS cost more' : ''}</div>
               </div>
               {error && <div style={{ ...small, color: '#b91c1c' }}>{error}</div>}
               {result && <div style={{ ...small, color: '#15803d', fontWeight: 600 }}>{result}</div>}
               <div>
-                <button type="submit" disabled={sending} style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '10px 20px', background: kind === 'emergency' ? '#b91c1c' : 'var(--navy)', color: '#fff', border: 'none', borderRadius: 10, fontFamily: 'system-ui', fontSize: 13, fontWeight: 600, cursor: sending ? 'wait' : 'pointer', opacity: sending ? 0.7 : 1 }}>
+                <button type="submit" disabled={sending} style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '10px 20px', background: kind === 'emergency' ? '#b91c1c' : 'var(--navy)', color: '#fff', border: 'none', borderRadius: 10, fontFamily: 'var(--font-body)', fontSize: 13, fontWeight: 600, cursor: sending ? 'wait' : 'pointer', opacity: sending ? 0.7 : 1 }}>
                   {kind === 'emergency' ? <AlertTriangle size={15} /> : <Send size={15} />} {sending ? 'Sending…' : kind === 'emergency' ? 'Send emergency' : 'Send notice'}
                 </button>
               </div>
@@ -119,19 +119,19 @@ export default function NoticesPage() {
           </form>
 
           <div style={card}>
-            <div style={{ padding: '14px 20px', borderBottom: '1px solid var(--border-soft)', fontFamily: 'Georgia, serif', fontSize: 15, fontWeight: 700, color: 'var(--navy)' }}>Sent notices</div>
+            <div style={{ padding: '14px 20px', borderBottom: '1px solid var(--border-soft)', fontFamily: 'var(--font-heading)', fontSize: 15, fontWeight: 700, color: 'var(--navy)' }}>Sent notices</div>
             {notices.length === 0
               ? <div style={{ padding: 20, ...small }}>No notices sent yet.</div>
               : notices.map((n, i) => (
                 <div key={n.id} style={{ padding: '14px 20px', borderTop: i ? '1px solid var(--border-soft)' : 'none' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 4 }}>
-                    <span style={{ fontFamily: 'system-ui', fontSize: 10, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', padding: '2px 8px', borderRadius: 20, color: KIND_STYLE[n.kind].color, background: KIND_STYLE[n.kind].bg }}>
+                    <span style={{ fontFamily: 'var(--font-body)', fontSize: 10, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', padding: '2px 8px', borderRadius: 20, color: KIND_STYLE[n.kind].color, background: KIND_STYLE[n.kind].bg }}>
                       {KINDS.find((k) => k.value === n.kind)?.label}
                     </span>
-                    <span style={{ fontFamily: 'system-ui', fontSize: 14, fontWeight: 700, color: 'var(--navy)' }}>{n.title}</span>
+                    <span style={{ fontFamily: 'var(--font-body)', fontSize: 14, fontWeight: 700, color: 'var(--navy)' }}>{n.title}</span>
                   </div>
                   <div style={{ ...small, whiteSpace: 'pre-wrap', color: 'var(--text-primary)' }}>{n.body}</div>
-                  <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', marginTop: 6, fontFamily: 'system-ui', fontSize: 11, color: 'var(--text-muted)' }}>
+                  <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', marginTop: 6, fontFamily: 'var(--font-body)', fontSize: 11, color: 'var(--text-muted)' }}>
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}><CalendarDays size={12} /> {formatDate(n.createdAt)}{n.sentByName ? ` · ${n.sentByName}` : ''}</span>
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}><Users size={12} /> {n.className ? `Parents of ${n.className}` : 'Whole school'}</span>
                     <span>{n.pushSent} app notification{n.pushSent === 1 ? '' : 's'}</span>

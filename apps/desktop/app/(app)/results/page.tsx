@@ -25,7 +25,7 @@ function rankStudents(results: Result[]) {
 }
 function getPositionSuffix(n: number) { const s = ['th','st','nd','rd']; const v = n % 100; return n + (s[(v-20)%10] || s[v] || s[0]) }
 
-const selStyle: React.CSSProperties = { padding: '9px 13px', background: 'var(--surface-2)', border: '1.5px solid var(--border)', borderRadius: 9, fontFamily: 'system-ui', fontSize: 13, color: 'var(--text-primary)', outline: 'none', width: '100%' }
+const selStyle: React.CSSProperties = { padding: '9px 13px', background: 'var(--surface-2)', border: '1.5px solid var(--border)', borderRadius: 9, fontFamily: 'var(--font-body)', fontSize: 13, color: 'var(--text-primary)', outline: 'none', width: '100%' }
 
 export default function ResultsPage() {
   const searchParams = useSearchParams()
@@ -62,9 +62,9 @@ export default function ResultsPage() {
     <div style={{ minHeight: '100vh', background: 'var(--cream)' }}>
       <div style={{ padding: 'clamp(16px,4vw,28px) clamp(16px,4vw,32px) clamp(14px,3vw,24px)', background: 'var(--surface)', borderBottom: '1px solid var(--border-soft)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
         <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 6 }}><div style={{ width: 24, height: 3, background: 'var(--gold)', borderRadius: 2 }} /><span style={{ fontFamily: 'system-ui', fontSize: 10, letterSpacing: '0.12em', textTransform: 'uppercase', color: 'var(--gold)', fontWeight: 700 }}>Academics</span></div>
-          <h1 style={{ fontFamily: 'Georgia, serif', fontSize: 'clamp(20px,4vw,26px)', fontWeight: 700, color: 'var(--navy)', letterSpacing: '-0.02em' }}>Results & Rankings</h1>
-          <p style={{ fontFamily: 'system-ui', fontSize: 12, color: 'var(--text-secondary)', marginTop: 4 }}>Total out of 100 = CA (out of 50) + half the exam mark (exam out of 100)</p>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 6 }}><div style={{ width: 24, height: 3, background: 'var(--gold)', borderRadius: 2 }} /><span style={{ fontFamily: 'var(--font-body)', fontSize: 10, letterSpacing: '0.12em', textTransform: 'uppercase', color: 'var(--gold)', fontWeight: 700 }}>Academics</span></div>
+          <h1 style={{ fontFamily: 'var(--font-heading)', fontSize: 'clamp(20px,4vw,26px)', fontWeight: 700, color: 'var(--navy)', letterSpacing: '-0.02em' }}>Results & Rankings</h1>
+          <p style={{ fontFamily: 'var(--font-body)', fontSize: 12, color: 'var(--text-secondary)', marginTop: 4 }}>Total out of 100 = CA (out of 50) + half the exam mark (exam out of 100)</p>
         </div>
       </div>
 
@@ -73,31 +73,31 @@ export default function ResultsPage() {
         <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 14, padding: 'clamp(12px,2vw,16px) clamp(14px,3vw,20px)' }}>
           <form onSubmit={handleFilter} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(140px,1fr))', gap: 10, alignItems: 'flex-end' }}>
             <div>
-              <label style={{ display: 'block', fontFamily: 'system-ui', fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 5, letterSpacing: '0.04em' }}>Class</label>
+              <label style={{ display: 'block', fontFamily: 'var(--font-body)', fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 5, letterSpacing: '0.04em' }}>Class</label>
               <select name="classId" defaultValue={classId} style={selStyle}>
                 <option value="">Select class</option>
                 {classes.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
               </select>
             </div>
             <div>
-              <label style={{ display: 'block', fontFamily: 'system-ui', fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 5, letterSpacing: '0.04em' }}>Term</label>
+              <label style={{ display: 'block', fontFamily: 'var(--font-body)', fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 5, letterSpacing: '0.04em' }}>Term</label>
               <TermSelect value={formTermId} onChange={setPickedTermId} style={selStyle} />
             </div>
-            <button type="submit" style={{ padding: '9px 20px', background: 'var(--navy)', color: 'var(--gold-pale)', border: 'none', borderRadius: 9, fontFamily: 'system-ui', fontSize: 13, fontWeight: 600, cursor: 'pointer' }}>View Results</button>
+            <button type="submit" style={{ padding: '9px 20px', background: 'var(--navy)', color: 'var(--gold-pale)', border: 'none', borderRadius: 9, fontFamily: 'var(--font-body)', fontSize: 13, fontWeight: 600, cursor: 'pointer' }}>View Results</button>
           </form>
         </div>
 
         {!classId ? (
           <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 14, padding: '60px 20px', textAlign: 'center' }}>
             <Trophy size={26} color="#d97706" style={{ display: 'block', margin: '0 auto 16px' }} />
-            <div style={{ fontFamily: 'Georgia, serif', fontSize: 16, fontWeight: 700, color: 'var(--navy)', marginBottom: 6 }}>Select a class to view results</div>
-            <div style={{ fontFamily: 'system-ui', fontSize: 13, color: 'var(--text-muted)' }}>Choose a class and term above to see rankings and scores</div>
+            <div style={{ fontFamily: 'var(--font-heading)', fontSize: 16, fontWeight: 700, color: 'var(--navy)', marginBottom: 6 }}>Select a class to view results</div>
+            <div style={{ fontFamily: 'var(--font-body)', fontSize: 13, color: 'var(--text-muted)' }}>Choose a class and term above to see rankings and scores</div>
           </div>
         ) : loading ? (
-          <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 14, padding: '60px 20px', textAlign: 'center', fontFamily: 'system-ui', color: 'var(--text-muted)' }}>Loading…</div>
+          <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 14, padding: '60px 20px', textAlign: 'center', fontFamily: 'var(--font-body)', color: 'var(--text-muted)' }}>Loading…</div>
         ) : rankings.length === 0 ? (
           <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 14, padding: '60px 20px', textAlign: 'center' }}>
-            <div style={{ fontFamily: 'system-ui', fontSize: 14, fontWeight: 500, color: 'var(--navy)' }}>No results found for this class and term</div>
+            <div style={{ fontFamily: 'var(--font-body)', fontSize: 14, fontWeight: 500, color: 'var(--navy)' }}>No results found for this class and term</div>
           </div>
         ) : (
           <>
@@ -109,8 +109,8 @@ export default function ResultsPage() {
                 { label: 'Below Pass',      value: (gradeDistribution['F'] || 0) + (gradeDistribution['E'] || 0), color: '#b91c1c' },
               ].map(({ label, value, color }) => (
                 <div key={label} style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 12, padding: 'clamp(12px,2vw,16px) clamp(12px,2vw,18px)' }}>
-                  <div style={{ fontFamily: 'system-ui', fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 6 }}>{label}</div>
-                  <div style={{ fontFamily: 'Georgia, serif', fontSize: 'clamp(20px,3vw,26px)', fontWeight: 700, color }}>{value}</div>
+                  <div style={{ fontFamily: 'var(--font-body)', fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 6 }}>{label}</div>
+                  <div style={{ fontFamily: 'var(--font-heading)', fontSize: 'clamp(20px,3vw,26px)', fontWeight: 700, color }}>{value}</div>
                 </div>
               ))}
             </div>
@@ -122,8 +122,8 @@ export default function ResultsPage() {
                 <div style={{ padding: '14px 18px', borderBottom: '1px solid var(--border-soft)', display: 'flex', alignItems: 'center', gap: 9 }}>
                   <Trophy size={14} color="#d97706" />
                   <div>
-                    <div style={{ fontFamily: 'Georgia, serif', fontSize: 13, fontWeight: 700, color: 'var(--navy)' }}>Class Rankings</div>
-                    <div style={{ fontFamily: 'system-ui', fontSize: 10, color: 'var(--text-muted)' }}>{termById(termId)?.label}</div>
+                    <div style={{ fontFamily: 'var(--font-heading)', fontSize: 13, fontWeight: 700, color: 'var(--navy)' }}>Class Rankings</div>
+                    <div style={{ fontFamily: 'var(--font-body)', fontSize: 10, color: 'var(--text-muted)' }}>{termById(termId)?.label}</div>
                   </div>
                 </div>
                 {rankings.map((r, i) => {
@@ -132,12 +132,12 @@ export default function ResultsPage() {
                     <div key={r.studentId} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 18px', borderBottom: i < rankings.length - 1 ? '1px solid var(--border-soft)' : 'none', background: r.position === 1 ? 'rgba(201,168,76,0.04)' : 'transparent' }}>
                       <RankBadge position={r.position} />
                       <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ fontFamily: 'system-ui', fontSize: 12, fontWeight: 600, color: 'var(--navy)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.name}</div>
-                        <div style={{ fontFamily: 'system-ui', fontSize: 10, color: 'var(--text-muted)' }}>{r.count} subject{r.count !== 1 ? 's' : ''}</div>
+                        <div style={{ fontFamily: 'var(--font-body)', fontSize: 12, fontWeight: 600, color: 'var(--navy)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.name}</div>
+                        <div style={{ fontFamily: 'var(--font-body)', fontSize: 10, color: 'var(--text-muted)' }}>{r.count} subject{r.count !== 1 ? 's' : ''}</div>
                       </div>
                       <div style={{ textAlign: 'right', flexShrink: 0 }}>
-                        <div style={{ fontFamily: 'Georgia, serif', fontSize: 14, fontWeight: 700, color: scoreColor }}>{r.avg.toFixed(1)}%</div>
-                        <div style={{ fontFamily: 'system-ui', fontSize: 10, color: 'var(--text-muted)' }}>{getPositionSuffix(r.position)}</div>
+                        <div style={{ fontFamily: 'var(--font-heading)', fontSize: 14, fontWeight: 700, color: scoreColor }}>{r.avg.toFixed(1)}%</div>
+                        <div style={{ fontFamily: 'var(--font-body)', fontSize: 10, color: 'var(--text-muted)' }}>{getPositionSuffix(r.position)}</div>
                       </div>
                     </div>
                   )
@@ -149,12 +149,12 @@ export default function ResultsPage() {
                 <div style={{ padding: '14px 18px', borderBottom: '1px solid var(--border-soft)', display: 'flex', alignItems: 'center', gap: 9 }}>
                   <BarChart2 size={14} color="var(--gold)" />
                   <div>
-                    <div style={{ fontFamily: 'Georgia, serif', fontSize: 13, fontWeight: 700, color: 'var(--navy)' }}>Detailed Scores</div>
-                    <div style={{ fontFamily: 'system-ui', fontSize: 10, color: 'var(--text-muted)' }}>{results.length} result entries</div>
+                    <div style={{ fontFamily: 'var(--font-heading)', fontSize: 13, fontWeight: 700, color: 'var(--navy)' }}>Detailed Scores</div>
+                    <div style={{ fontFamily: 'var(--font-body)', fontSize: 10, color: 'var(--text-muted)' }}>{results.length} result entries</div>
                   </div>
                 </div>
                 <div style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch' } as React.CSSProperties}>
-                  <table style={{ width: '100%', borderCollapse: 'collapse', fontFamily: 'system-ui', minWidth: 400 }}>
+                  <table style={{ width: '100%', borderCollapse: 'collapse', fontFamily: 'var(--font-body)', minWidth: 400 }}>
                     <thead>
                       <tr style={{ background: 'var(--gold-pale)', borderBottom: '1px solid var(--border)' }}>
                         {['Student','Subject','CA /50','Exam /100','Total /100','Grade'].map(h => (
@@ -172,7 +172,7 @@ export default function ResultsPage() {
                             <td style={{ padding: '10px 14px', fontSize: 12, color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>{r.subjectName}</td>
                             <td style={{ padding: '10px 14px', fontSize: 13, color: 'var(--navy)' }}>{r.ca}</td>
                             <td style={{ padding: '10px 14px', fontSize: 13, color: 'var(--navy)' }}>{r.exam}</td>
-                            <td style={{ padding: '10px 14px' }}><span style={{ fontFamily: 'Georgia, serif', fontSize: 14, fontWeight: 700, color: r.total >= 60 ? '#15803d' : '#b91c1c' }}>{r.total}</span></td>
+                            <td style={{ padding: '10px 14px' }}><span style={{ fontFamily: 'var(--font-heading)', fontSize: 14, fontWeight: 700, color: r.total >= 60 ? '#15803d' : '#b91c1c' }}>{r.total}</span></td>
                             <td style={{ padding: '10px 14px' }}><span style={{ background: g.bg, color: g.color, fontSize: 11, fontWeight: 700, padding: '3px 10px', borderRadius: 20 }}>{r.grade}</span></td>
                           </tr>
                         )

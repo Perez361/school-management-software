@@ -73,7 +73,7 @@ export default function WelcomePage() {
           display: flex;
           min-height: 100vh;
           width: 100%;
-          font-family: 'Georgia', serif;
+          font-family: var(--font-heading);
           background: var(--navy);
         }
 
@@ -110,7 +110,7 @@ export default function WelcomePage() {
           color: var(--gold-pale); border: none; border-radius: 12px;
           font-size: clamp(13px, 2vw, 15px); font-weight: 600; cursor: pointer;
           display: flex; align-items: center; justify-content: space-between;
-          font-family: system-ui, sans-serif;
+          font-family: var(--font-body);
           box-shadow: 0 4px 24px rgba(139,26,26,0.25);
           transition: all 0.2s ease; letter-spacing: 0.01em;
         }
@@ -122,7 +122,7 @@ export default function WelcomePage() {
           border: 1.5px solid #e2d9c8; border-radius: 12px;
           font-size: clamp(13px, 2vw, 15px); font-weight: 600; cursor: pointer;
           display: flex; align-items: center; justify-content: space-between;
-          font-family: system-ui, sans-serif;
+          font-family: var(--font-body);
           box-shadow: 0 2px 12px rgba(139,26,26,0.06);
           transition: all 0.2s ease; letter-spacing: 0.01em;
         }
@@ -225,14 +225,14 @@ export default function WelcomePage() {
             <div style={{ marginBottom: "clamp(28px,5vw,48px)", animation: mounted ? "fade-up 0.6s ease 0.3s both" : "none", opacity: mounted ? undefined : 0 }}>
               <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 18 }}>
                 <div style={{ width: 36, height: 3, background: "#c9a84c", borderRadius: 2 }} />
-                <span style={{ color: "#c9a84c", fontSize: 11, letterSpacing: 3, textTransform: "uppercase", fontFamily: "system-ui,sans-serif", fontWeight: 600 }}>Management Portal</span>
+                <span style={{ color: "#c9a84c", fontSize: 11, letterSpacing: 3, textTransform: "uppercase", fontFamily: "var(--font-body)", fontWeight: 600 }}>Management Portal</span>
               </div>
               <h1 className="welcome-heading" style={{ fontSize: 38, fontWeight: 700, color: "#8B1A1A", margin: 0, lineHeight: 1.1, letterSpacing: "-0.02em" }}>
                 School<br />
                 <span style={{ color: "#c9a84c" }}>Management</span><br />
                 System
               </h1>
-              <p style={{ color: "#B08080", fontSize: "clamp(13px,2vw,15px)", marginTop: 14, lineHeight: 1.6, fontFamily: "system-ui,sans-serif", fontWeight: 400 }}>
+              <p style={{ color: "#B08080", fontSize: "clamp(13px,2vw,15px)", marginTop: 14, lineHeight: 1.6, fontFamily: "var(--font-body)", fontWeight: 400 }}>
                 Streamline academics, administration, and student success — all in one place.
               </p>
             </div>
@@ -300,7 +300,7 @@ export default function WelcomePage() {
             <div style={{ marginTop: "clamp(24px,4vw,36px)", paddingTop: "clamp(20px,3vw,28px)", borderTop: "1px solid #e8e0d0", animation: mounted ? "fade-up 0.6s ease 0.75s both" : "none", opacity: mounted ? undefined : 0 }}>
               <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
                 <div style={{ width: 6, height: 6, borderRadius: "50%", background: "#B52424", flexShrink: 0, animation: "pulse-ring 2s ease-out infinite" }} />
-                <p style={{ color: "#B08080", fontSize: 12, fontFamily: "system-ui,sans-serif", margin: 0, fontStyle: "italic" }}>
+                <p style={{ color: "#B08080", fontSize: 12, fontFamily: "var(--font-body)", margin: 0, fontStyle: "italic" }}>
                   Your school’s records, safely online and on every computer.
                 </p>
               </div>

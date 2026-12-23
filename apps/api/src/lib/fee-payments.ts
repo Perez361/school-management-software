@@ -12,6 +12,7 @@
 //            list the rest for a person.
 import { randomBytes } from 'node:crypto'
 import type { Database, Tx } from '@sms/db'
+import type { CheckoutAnswer } from '@sms/shared/checkout'
 import { sql } from 'kysely'
 import { priceOnlineFeePayment, type OnlineFeePrice } from '../fee-pricing.js'
 import { AppError, badRequest, conflict, notFound } from './errors.js'
@@ -124,8 +125,43 @@ export interface FeeOutcome {
   schoolId: string
   paymentId: string | null
   receiptNo: string | null
+  /** The part of a successful payment the bill no longer needed, kept as credit for the pupil. */
+  creditMinor: number
   /** True only for the call that recorded the payment (so the parent is told once). */
   fresh: boolean
+}
+
+/** What is still owed on an invoice, with the invoice locked so a payment recorded at the same time waits. 0 if voided. */
+async function owedOn(tx: Tx, invoiceId: string): Promise<number> {
+  await tx.selectFrom('studentInvoices').select('id').where('id', '=', invoiceId).forUpdate().executeTakeFirst()
+  const row = await tx.selectFrom('invoiceBalances')
+    .select(sql<number>`coalesce(balance_minor, 0)::int8`.as('balanceMinor'))
+    .where('invoiceId', '=', invoiceId).executeTakeFirst()
+  return Number(row?.balanceMinor ?? 0) // a voided invoice is not in the view: nothing is owed on it
+}
+
+/** How much of a recorded payment is credit: all of it when it is on no bill, else what it paid beyond the bill. */
+async function creditOf(tx: Tx, payment: { invoiceId: string | null; amountMinor: number | string | bigint }): Promise<number> {
+  const amount = Number(payment.amountMinor)
+  if (!payment.invoiceId) return amount
+  const row = await tx.selectFrom('invoiceBalances')
+    .select(sql<number>`coalesce(balance_minor, 0)::int8`.as('balanceMinor'))
+    .where('invoiceId', '=', payment.invoiceId).executeTakeFirst()
+  return Math.min(amount, Math.max(0, -Number(row?.balanceMinor ?? 0)))
+}
+
+/**
+ * What POST …/checkouts/:reference/check answers, for the school and parents'
+ * apps (packages/shared/src/checkout.ts reads it). Paystack's own word for the
+ * payment lets them tell "left without paying" from "still confirming".
+ */
+export function checkAnswer(outcome: FeeOutcome | null, known: string, txn: PaystackTransaction | null): CheckoutAnswer {
+  return {
+    status: (outcome?.status ?? known) as CheckoutAnswer['status'],
+    receiptNo: outcome?.receiptNo ?? null,
+    paystackStatus: txn?.status ?? null,
+    creditMinor: outcome?.creditMinor ?? 0,
+  }
 }
 
 const methodFor = (channel: string | null) =>
@@ -148,9 +184,12 @@ export async function settleFeeCheckout(tx: Tx, reference: string, txn: Paystack
   const current = checkout.status as FeeOutcome['status']
   const outcome = async (status: FeeOutcome['status']): Promise<FeeOutcome> => {
     const payment = checkout.paymentId
-      ? await tx.selectFrom('payments').select(['id', 'receiptNo']).where('id', '=', checkout.paymentId).executeTakeFirst()
+      ? await tx.selectFrom('payments').select(['id', 'receiptNo', 'invoiceId', 'amountMinor']).where('id', '=', checkout.paymentId).executeTakeFirst()
       : undefined
-    return { status, schoolId: checkout.schoolId, paymentId: payment?.id ?? null, receiptNo: payment?.receiptNo ?? null, fresh: false }
+    return {
+      status, schoolId: checkout.schoolId, paymentId: payment?.id ?? null, receiptNo: payment?.receiptNo ?? null,
+      creditMinor: payment && status === 'success' ? await creditOf(tx, payment) : 0, fresh: false,
+    }
   }
   if (current === 'success' || !txn) return outcome(current)
 
@@ -174,21 +213,31 @@ export async function settleFeeCheckout(tx: Tx, reference: string, txn: Paystack
     return outcome('failed')
   }
 
+  // Paystack has the money, so it is always recorded. If the bill was paid
+  // meanwhile (cash at the office, say) or voided, it is kept as credit on the
+  // pupil's account instead of pushing the bill below zero; if it pays more
+  // than was left, the excess shows as credit. Either way the school sees it
+  // in its notifications and the parent is told.
+  const owed = await owedOn(tx, checkout.invoiceId)
+  const amountMinor = Number(checkout.amountMinor)
+  const asCredit = owed <= 0
+  const creditMinor = asCredit ? amountMinor : Math.max(amountMinor - owed, 0)
   const paidAt = txn.paidAt ?? new Date()
   const receiptNo = `RCT-${pad(await nextNumber(tx, checkout.schoolId, 'receipt'), 6)}`
   const payment = await tx.insertInto('payments').values({
-    schoolId: checkout.schoolId, studentId: checkout.studentId, invoiceId: checkout.invoiceId,
+    schoolId: checkout.schoolId, studentId: checkout.studentId, invoiceId: asCredit ? null : checkout.invoiceId,
     amountMinor: checkout.amountMinor, currency: checkout.currency, method: methodFor(txn.channel), status: 'success',
-    receiptNo, paystackReference: reference, paidAt, notes: 'Paid online through Paystack',
+    receiptNo, paystackReference: reference, paidAt,
+    notes: asCredit ? 'Paid online through Paystack after the bill was already paid: credit on the pupil’s account' : 'Paid online through Paystack',
   }).returning('id').executeTakeFirstOrThrow()
   await tx.updateTable('feeCheckouts')
     .set({ status: 'success', channel: txn.channel, paidAt, paymentId: payment.id })
     .where('id', '=', checkout.id).execute()
   await tx.insertInto('auditLog').values({
     schoolId: checkout.schoolId, action: 'payment.online', entity: 'payments', entityId: payment.id,
-    data: JSON.stringify({ reference, amountMinor: checkout.amountMinor, chargedMinor: txn.amount, channel: txn.channel }),
+    data: JSON.stringify({ reference, amountMinor: checkout.amountMinor, chargedMinor: txn.amount, channel: txn.channel, creditMinor, asCredit }),
   }).execute()
-  return { status: 'success', schoolId: checkout.schoolId, paymentId: payment.id, receiptNo, fresh: true }
+  return { status: 'success', schoolId: checkout.schoolId, paymentId: payment.id, receiptNo, creditMinor, fresh: true }
 }
 
 // ── Reconciliation ─────────────────────────────────────────────────────────

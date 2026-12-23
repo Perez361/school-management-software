@@ -5,8 +5,8 @@ import { Plus, Trash2, FileStack } from 'lucide-react'
 import { api, Class, FeeItem } from '@/lib/api'
 import { formatAmount, toMinor } from '@/lib/format'
 
-const inp: React.CSSProperties = { padding: '8px 11px', background: 'var(--surface-2)', border: '1.5px solid var(--border)', borderRadius: 8, fontFamily: 'system-ui', fontSize: 13, color: 'var(--text-primary)', outline: 'none', width: '100%', boxSizing: 'border-box' }
-const btn: React.CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 14px', borderRadius: 9, border: 'none', background: 'var(--navy)', color: 'var(--gold-pale)', fontFamily: 'system-ui', fontSize: 12, fontWeight: 600, cursor: 'pointer', whiteSpace: 'nowrap' }
+const inp: React.CSSProperties = { padding: '8px 11px', background: 'var(--surface-2)', border: '1.5px solid var(--border)', borderRadius: 8, fontFamily: 'var(--font-body)', fontSize: 13, color: 'var(--text-primary)', outline: 'none', width: '100%', boxSizing: 'border-box' }
+const btn: React.CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 14px', borderRadius: 9, border: 'none', background: 'var(--navy)', color: 'var(--gold-pale)', fontFamily: 'var(--font-body)', fontSize: 12, fontWeight: 600, cursor: 'pointer', whiteSpace: 'nowrap' }
 
 export default function FeeItemsPanel({ termId, classes, onBilled }: { termId: string; classes: Class[]; onBilled: () => void }) {
   const [items, setItems] = useState<FeeItem[]>([])
@@ -57,19 +57,19 @@ export default function FeeItemsPanel({ termId, classes, onBilled }: { termId: s
     <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 14, overflow: 'hidden' }}>
       <div style={{ padding: '12px 18px', borderBottom: '1px solid var(--border-soft)', display: 'flex', alignItems: 'center', gap: 10, background: 'var(--gold-pale)' }}>
         <FileStack size={14} color="var(--text-secondary)" />
-        <span style={{ fontFamily: 'system-ui', fontSize: 12, fontWeight: 700, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.08em' }}>Fee items for this term</span>
+        <span style={{ fontFamily: 'var(--font-body)', fontSize: 12, fontWeight: 700, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.08em' }}>Fee items for this term</span>
       </div>
       <div style={{ padding: 'clamp(12px,2vw,16px) clamp(14px,3vw,22px)', display: 'flex', flexDirection: 'column', gap: 12 }}>
-        {error && <div style={{ padding: '9px 13px', borderRadius: 8, background: '#fef2f2', border: '1px solid #fecaca', fontFamily: 'system-ui', fontSize: 12, color: '#b91c1c' }}>{error}</div>}
-        {message && <div style={{ padding: '9px 13px', borderRadius: 8, background: '#f0fdf4', border: '1px solid #bbf7d0', fontFamily: 'system-ui', fontSize: 12, color: '#15803d' }}>{message}</div>}
+        {error && <div style={{ padding: '9px 13px', borderRadius: 8, background: '#fef2f2', border: '1px solid #fecaca', fontFamily: 'var(--font-body)', fontSize: 12, color: '#b91c1c' }}>{error}</div>}
+        {message && <div style={{ padding: '9px 13px', borderRadius: 8, background: '#f0fdf4', border: '1px solid #bbf7d0', fontFamily: 'var(--font-body)', fontSize: 12, color: '#15803d' }}>{message}</div>}
 
         {items.length === 0
-          ? <div style={{ fontFamily: 'system-ui', fontSize: 13, color: 'var(--text-muted)' }}>No fee items yet. Add the fees for this term, then bill students.</div>
+          ? <div style={{ fontFamily: 'var(--font-body)', fontSize: 13, color: 'var(--text-muted)' }}>No fee items yet. Add the fees for this term, then bill students.</div>
           : items.map((f) => (
-            <div key={f.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, fontFamily: 'system-ui', fontSize: 13 }}>
+            <div key={f.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, fontFamily: 'var(--font-body)', fontSize: 13 }}>
               <span style={{ color: 'var(--navy)', fontWeight: 600 }}>{f.name} <span style={{ fontWeight: 400, color: 'var(--text-muted)' }}>· {f.className ?? 'All classes'}</span></span>
               <span style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                <span style={{ fontFamily: 'Georgia, serif', fontWeight: 700, color: 'var(--navy)' }}>GH₵ {formatAmount(f.amountMinor)}</span>
+                <span style={{ fontFamily: 'var(--font-heading)', fontWeight: 700, color: 'var(--navy)' }}>GH₵ {formatAmount(f.amountMinor)}</span>
                 <button type="button" onClick={() => remove(f.id)} disabled={busy === f.id} title="Remove" style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#dc2626', padding: 4, display: 'flex' }}><Trash2 size={13} /></button>
               </span>
             </div>
@@ -86,7 +86,7 @@ export default function FeeItemsPanel({ termId, classes, onBilled }: { termId: s
         </form>
 
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', paddingTop: 10, borderTop: '1px solid var(--border-soft)' }}>
-          <span style={{ fontFamily: 'system-ui', fontSize: 12, color: 'var(--text-secondary)' }}>Bill students from these fees:</span>
+          <span style={{ fontFamily: 'var(--font-body)', fontSize: 12, color: 'var(--text-secondary)' }}>Bill students from these fees:</span>
           <select value={billClassId} onChange={(e) => setBillClassId(e.target.value)} style={{ ...inp, width: 'auto', cursor: 'pointer' }}>
             <option value="">Every class</option>
             {classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}

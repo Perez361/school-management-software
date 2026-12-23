@@ -6,6 +6,7 @@
 // be changed offline.
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import * as SecureStore from 'expo-secure-store'
+import type { CheckoutAnswer } from '../../../packages/shared/src/checkout'
 import { API_URL } from './config'
 
 // ── Shapes (match the API) ──────────────────────────────────────────────────
@@ -148,7 +149,8 @@ export const api = {
   reportCardLink: (id: string, termId: string) => call<{ url: string; expiresAt: string }>('POST', `/parent/children/${id}/report-cards/${termId}/link`),
   fees: (id: string) => get<Fees>(`/parent/children/${id}/fees`),
   startPayment: (invoiceId: string, amountMinor?: number) => call<Checkout>('POST', `/parent/invoices/${invoiceId}/checkout`, amountMinor ? { amountMinor } : {}),
-  checkPayment: (reference: string) => call<{ status: 'pending' | 'success' | 'failed' | 'abandoned'; receiptNo: string | null }>('POST', `/parent/checkouts/${encodeURIComponent(reference)}/check`),
+  /** What Paystack says about a payment now; src/payments.ts reads it. */
+  checkPayment: (reference: string) => call<CheckoutAnswer>('POST', `/parent/checkouts/${encodeURIComponent(reference)}/check`),
   notices: () => get<Notice[]>('/parent/notices'),
   savePushToken: (token: string, platform: 'android' | 'ios') => call<{ saved: boolean }>('PUT', '/parent/push-token', { token, platform }),
   forgetPushToken: (token: string) => call<void>('DELETE', '/parent/push-token', { token }),

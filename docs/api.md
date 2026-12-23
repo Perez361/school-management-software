@@ -173,7 +173,7 @@ receipt number like any other payment; payments also carry `paystackReference`.
 | PUT | `/payouts` | settings | `{ kind, bankCode, accountNumber, accountName }`. Creates (or updates) the school's Paystack subaccount with the platform's 1.5% share. 400 when Paystack refuses the details. |
 | GET | `/fees/online-price?amountMinor` | billing | `{ amountMinor, feeMinor, commissionMinor, chargedMinor }`: what the parent pays for that amount. |
 | POST | `/fees/checkout` | billing | `{ invoiceId, amountMinor?, email? }` (amount defaults to the balance; email for Paystack's receipt, else the parent's, else the school's) → `{ reference, authorizationUrl, amountMinor, feeMinor, chargedMinor }`. `503 unavailable` until the school has a payout account. |
-| POST | `/fees/checkouts/:reference/check` | billing | asks Paystack → `{ status: "pending" | "success" | "failed" | "abandoned", receiptNo }` |
+| POST | `/fees/checkouts/:reference/check` | billing | asks Paystack → `{ status: "pending" | "success" | "failed" | "abandoned", receiptNo, paystackStatus, creditMinor }`. `paystackStatus` is Paystack's own word when it was asked (`abandoned` while the payer hasn't paid, `ongoing` while a mobile money prompt waits); `creditMinor` is the part of a successful payment the bill no longer needed. Both apps read it with `@sms/shared/checkout`. |
 | GET | `/fees/return?reference` | public | the page Paystack sends the payer's browser to; confirms the payment and shows the receipt number |
 | POST | `/payments/:id/refund` | settings | `{ reason }`. Full refund of an online payment through Paystack; the payment becomes `reversed` (owed again) and the refund is tracked until Paystack's `refund.processed` / `refund.failed` webhook. |
 | GET | `/fees/reconciliation` | billing | the last 14 daily checks: `[{ day, checked, matched, fixed, problems: [{ kind, reference, detail }], ranAt }]` |
@@ -185,26 +185,39 @@ payments with Paystack: a payment Paystack confirmed but we missed is recorded, 
 unfinished for over an hour are closed, and anything else is listed as a problem (also shown in
 the school's notifications).
 
+Paystack's money is always recorded. If the bill was paid meanwhile (cash at the office, say) or
+voided, the payment is kept as credit on the pupil's account (on no bill) instead of pushing the
+bill below zero; if it pays more than was left, it goes on the bill and the excess shows as credit.
+Either way the parent's "Payment received" notification says so, and the school sees it in its
+notifications (`credit`).
+
 ## Offline changes
 
 | Method | Path | Access | Notes |
 |---|---|---|---|
-| POST | `/sync/push` | signed-in (each change checks its own permission) | `{ deviceId?, operations: [{ opId, type, payload, madeAt? }] }` (max 100). Returns `{ results: [{ opId, status, result?, conflicts?, error?, replayed? }] }`. |
+| POST | `/sync/push` | signed-in (each change checks its own permission) | `{ deviceId?, operations: [{ opId, type, payload, madeAt? }] }` (max 100). Returns `{ results: [{ opId, status, result?, conflicts?, leftOut?, error?, replayed? }] }`. |
 
 Change types and their payloads:
 
 | Type | Payload | Notes |
 |---|---|---|
-| `attendance.save` | same as `PUT /attendance` | last save wins |
-| `ca.add` | same as `POST /ca-entries`, each entry with an `id` | resending never duplicates scores |
-| `result.save` | same as `PUT /results`, each entry with `base` (the result last seen, or null) | conflict if the server's result changed since `base`; `force: true` overwrites |
+| `attendance.save` | same as `PUT /attendance` | last save wins; saves what fits (below) |
+| `ca.add` | same as `POST /ca-entries`, each entry with an `id` | resending never duplicates scores; saves what fits |
+| `result.save` | same as `PUT /results`, each entry with `base` (the result last seen, or null) | conflict if the server's result changed since `base`; `force: true` overwrites; saves what fits |
 | `student.create` / `parent.create` | same as POST, plus `id` | the student number is given on arrival |
 | `student.update` / `parent.update` | `{ id, changes, before?, force? }` | field-by-field: fields changed on the server since `before` come back as conflicts, the rest are saved |
 | `payment.record` | same as `POST /payments`, plus `id` | saved as provisional; above-balance payments are rejected |
+| `payment.handBack` | `{ studentId, amountMinor, refusedOpId?, reason?, note? }` | records (in the audit log) that cash from a refused `payment.record` was handed back, so it is accounted for |
 
 Statuses: `applied`, `conflict` (the conflicting part was not saved), `rejected` (not allowed or
 not valid; `error` explains). Sending the same `opId` again returns the stored outcome with
 `replayed: true`.
+
+Saves what fits: a register or scores taken offline may name pupils who have since moved class,
+or whose admission was refused. Everyone else is saved, and those pupils come back in
+`leftOut: [{ studentId, name, reason: "moved" | "not_found", className }]`. Only when nobody fits
+is the change rejected (with `error.details.leftOut`). The same requests made online stay all or
+nothing, so the screen shows the problem at once.
 
 ## Subscription
 
@@ -232,7 +245,7 @@ otherwise from the payment.
 | POST | `/promotions` | promotion | `{ classId, nextClassId \| null, repeatStudentIds }`. Use `null` to graduate the class. Returns `{ promoted, graduated, repeated }`. |
 | GET | `/students/:id/report-card?termId` | reports | school header, term, results, `average`, `position` and `classSize`, billing, attendance. The position is within the class the results were recorded in, and tied students share a place (1, 2, 2, 4). |
 | GET | `/dashboard?termId` | dashboard | totals, gender, enrolment by class, fees, fees by class, top 5 students |
-| GET | `/notifications` | dashboard | worked out from the school's data: recent absences, unpaid fees, low averages, teachers without a class, empty classes, students without a parent |
+| GET | `/notifications` | dashboard | worked out from the school's data: recent absences, unpaid fees, low averages, teachers without a class, empty classes, students without a parent, and credit to sort out (`credit`: online payments or offline cash kept on no bill, and overpaid bills) |
 | GET | `/health` (no `/v1`) | public | `{ "status": "ok" }` |
 
 ## Notices to parents
@@ -261,7 +274,7 @@ staff tokens are refused here.
 | GET | `/parent/children/:id/report-cards/:termId` | parent | the published report card PDF |
 | GET | `/parent/children/:id/fees` | parent | `{ onlinePayments, pricing, invoices: [{ …, lines, payments }] }` |
 | POST | `/parent/invoices/:id/checkout` | parent | `{ amountMinor?, email? }` → `{ reference, authorizationUrl, amountMinor, feeMinor, chargedMinor }` (same flow as the school's online payments) |
-| POST | `/parent/checkouts/:reference/check` | parent | `{ status, receiptNo }` |
+| POST | `/parent/checkouts/:reference/check` | parent | `{ status, receiptNo, paystackStatus, creditMinor }` (as `/fees/checkouts/:reference/check`) |
 | GET | `/parent/notices` | parent | notices to the whole school of any child, or to a child's class (last 50) |
 | PUT / DELETE | `/parent/push-token` | parent | `{ token, platform: "android" \| "ios" }`: the Expo push token of this phone |
 

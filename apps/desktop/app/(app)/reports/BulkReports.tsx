@@ -12,12 +12,12 @@ import { TermSelect, useSelectedTerm } from '@/lib/terms'
 const POLL_MS = 4_000
 const card: React.CSSProperties = { background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 14, overflow: 'hidden' }
 const head: React.CSSProperties = { padding: '14px 20px', borderBottom: '1px solid var(--border-soft)', background: 'var(--gold-pale)', display: 'flex', alignItems: 'center', gap: 10 }
-const title: React.CSSProperties = { fontFamily: 'Georgia, serif', fontSize: 15, fontWeight: 700, color: 'var(--navy)' }
-const sub: React.CSSProperties = { fontFamily: 'system-ui', fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.5 }
-const label: React.CSSProperties = { display: 'block', fontFamily: 'system-ui', fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 5 }
-const select: React.CSSProperties = { padding: '9px 13px', background: 'var(--surface-2)', border: '1.5px solid var(--border)', borderRadius: 8, fontFamily: 'system-ui', fontSize: 13, color: 'var(--text-primary)', outline: 'none' }
-const primary: React.CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 7, padding: '10px 18px', background: 'var(--navy)', color: 'var(--gold-pale)', border: 'none', borderRadius: 10, fontFamily: 'system-ui', fontSize: 13, fontWeight: 600, cursor: 'pointer' }
-const quiet: React.CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 6, padding: '6px 12px', background: 'var(--surface-2)', color: 'var(--navy)', border: '1px solid var(--border)', borderRadius: 8, fontFamily: 'system-ui', fontSize: 12, fontWeight: 600, cursor: 'pointer' }
+const title: React.CSSProperties = { fontFamily: 'var(--font-heading)', fontSize: 15, fontWeight: 700, color: 'var(--navy)' }
+const sub: React.CSSProperties = { fontFamily: 'var(--font-body)', fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.5 }
+const label: React.CSSProperties = { display: 'block', fontFamily: 'var(--font-body)', fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 5 }
+const select: React.CSSProperties = { padding: '9px 13px', background: 'var(--surface-2)', border: '1.5px solid var(--border)', borderRadius: 8, fontFamily: 'var(--font-body)', fontSize: 13, color: 'var(--text-primary)', outline: 'none' }
+const primary: React.CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 7, padding: '10px 18px', background: 'var(--navy)', color: 'var(--gold-pale)', border: 'none', borderRadius: 10, fontFamily: 'var(--font-body)', fontSize: 13, fontWeight: 600, cursor: 'pointer' }
+const quiet: React.CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 6, padding: '6px 12px', background: 'var(--surface-2)', color: 'var(--navy)', border: '1px solid var(--border)', borderRadius: 8, fontFamily: 'var(--font-body)', fontSize: 12, fontWeight: 600, cursor: 'pointer' }
 
 const KIND_LABEL: Record<ReportJob['kind'], string> = {
   report_cards: 'Report cards', fee_statements: 'Fee statements', publish_report_cards: 'Published report cards',
@@ -25,7 +25,7 @@ const KIND_LABEL: Record<ReportJob['kind'], string> = {
 const busy = (j: Pick<ReportJob, 'status'>) => j.status === 'queued' || j.status === 'running'
 
 function JobStatus({ job }: { job: Pick<ReportJob, 'status' | 'progress' | 'total' | 'error'> }) {
-  const text: React.CSSProperties = { fontFamily: 'system-ui', fontSize: 12, fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 5 }
+  const text: React.CSSProperties = { fontFamily: 'var(--font-body)', fontSize: 12, fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 5 }
   if (job.status === 'queued') return <span style={{ ...text, color: 'var(--text-muted)' }}><Loader size={13} className="spin" /> Waiting to start</span>
   if (job.status === 'running') return <span style={{ ...text, color: '#b45309' }}><Loader size={13} className="spin" /> Building{job.total ? ` · ${job.progress} of ${job.total}` : '…'}</span>
   if (job.status === 'done') return <span style={{ ...text, color: '#15803d' }}><CheckCircle2 size={13} /> Ready{job.total ? ` · ${job.total}` : ''}</span>
@@ -113,10 +113,10 @@ export default function BulkReports({ classes }: { classes: Class[] }) {
               {listed.map((j, i) => (
                 <div key={j.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, padding: '10px 14px', borderTop: i ? '1px solid var(--border-soft)' : 'none', flexWrap: 'wrap' }}>
                   <div>
-                    <div style={{ fontFamily: 'system-ui', fontSize: 13, fontWeight: 600, color: 'var(--navy)' }}>
+                    <div style={{ fontFamily: 'var(--font-body)', fontSize: 13, fontWeight: 600, color: 'var(--navy)' }}>
                       {KIND_LABEL[j.kind]} · {j.className ?? 'All classes'} · {j.termName}
                     </div>
-                    <div style={{ fontFamily: 'system-ui', fontSize: 11, color: 'var(--text-muted)' }}>Requested {formatDate(j.createdAt)}</div>
+                    <div style={{ fontFamily: 'var(--font-body)', fontSize: 11, color: 'var(--text-muted)' }}>Requested {formatDate(j.createdAt)}</div>
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                     <JobStatus job={j} />

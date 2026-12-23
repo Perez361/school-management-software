@@ -119,8 +119,9 @@ describe.skipIf(!hasDatabase)('school fees paid online', () => {
   it('records the payment once when Paystack confirms it, with a receipt, and stays pending until then', async () => {
     const id = await invoice(80_000)
     const { reference } = (await accountant.post('/fees/checkout', { invoiceId: id })).body
-    // Still on Paystack's page: not paid, not given up on.
-    expect((await accountant.post(`/fees/checkouts/${reference}/check`)).body.status).toBe('pending')
+    // Still on Paystack's page: not paid, not given up on. Paystack's own word
+    // lets the app tell a payer who left without paying once they are back.
+    expect((await accountant.post(`/fees/checkouts/${reference}/check`)).body).toMatchObject({ status: 'pending', paystackStatus: 'abandoned' })
 
     paystack.pay(reference)
     expect((await webhook(chargeSuccess(reference))).statusCode).toBe(200)
@@ -133,7 +134,37 @@ describe.skipIf(!hasDatabase)('school fees paid online', () => {
     expect(detail.payments[0].receiptNo).toMatch(/^RCT-\d{6}$/)
 
     const check = await accountant.post(`/fees/checkouts/${reference}/check`)
-    expect(check.body).toEqual({ status: 'success', receiptNo: detail.payments[0].receiptNo })
+    expect(check.body).toEqual({ status: 'success', receiptNo: detail.payments[0].receiptNo, paystackStatus: null, creditMinor: 0 })
+  })
+
+  it('keeps a payment that lands on a bill already paid as credit, and tells the school', async () => {
+    const id = await invoice(50_000)
+    const { reference } = (await accountant.post('/fees/checkout', { invoiceId: id })).body
+    // While the parent is on Paystack's page, the bill is paid in cash at the office.
+    expect((await accountant.post('/payments', { studentId, invoiceId: id, amountMinor: 50_000, method: 'cash' })).status).toBe(201)
+
+    paystack.pay(reference)
+    await webhook(chargeSuccess(reference))
+    expect(await balance(id)).toBe(0) // not pushed below zero
+    const payment = (await admin.get(`/payments?studentId=${studentId}`)).body.find((p: { paystackReference: string | null }) => p.paystackReference === reference)
+    expect(payment).toMatchObject({ invoiceId: null, amountMinor: 50_000, status: 'success' })
+
+    expect((await accountant.post(`/fees/checkouts/${reference}/check`)).body).toMatchObject({ status: 'success', creditMinor: 50_000 })
+    const notes = (await accountant.get('/notifications')).body
+    expect(notes).toContainEqual(expect.objectContaining({ kind: 'credit', title: 'Credit to sort out', body: expect.stringContaining(payment.receiptNo) }))
+  })
+
+  it('records a payment that pays more than was left on the bill, and flags the difference', async () => {
+    const id = await invoice(50_000)
+    const { reference } = (await accountant.post('/fees/checkout', { invoiceId: id })).body
+    // Part of it is paid in cash meanwhile.
+    await accountant.post('/payments', { studentId, invoiceId: id, amountMinor: 20_000, method: 'cash' })
+
+    paystack.pay(reference)
+    expect((await accountant.post(`/fees/checkouts/${reference}/check`)).body).toMatchObject({ status: 'success', creditMinor: 20_000 })
+    expect(await balance(id)).toBe(-20_000)
+    const notes = (await accountant.get('/notifications')).body
+    expect(notes).toContainEqual(expect.objectContaining({ kind: 'credit', title: 'Bill overpaid', body: expect.stringContaining('GH₵ 200.00 more') }))
   })
 
   it('confirms from the page the parent returns to, and refuses a payment smaller than charged', async () => {

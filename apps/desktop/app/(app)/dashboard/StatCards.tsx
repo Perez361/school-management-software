@@ -46,13 +46,13 @@ export default function StatCards({ stats }: { stats: StatItem[] }) {
                 </div>
                 <ArrowUpRight size={14} color="var(--text-muted)" />
               </div>
-              <div style={{ fontFamily: 'Georgia, serif', fontSize: 34, fontWeight: 700, color: 'var(--navy)', lineHeight: 1, marginBottom: 4 }}>
+              <div style={{ fontFamily: 'var(--font-heading)', fontSize: 34, fontWeight: 700, color: 'var(--navy)', lineHeight: 1, marginBottom: 4 }}>
                 {value.toLocaleString()}
               </div>
-              <div style={{ fontFamily: 'system-ui', fontSize: 12, color: 'var(--text-secondary)', fontWeight: 500 }}>
+              <div style={{ fontFamily: 'var(--font-body)', fontSize: 12, color: 'var(--text-secondary)', fontWeight: 500 }}>
                 {label}
               </div>
-              <div style={{ fontFamily: 'system-ui', fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>
+              <div style={{ fontFamily: 'var(--font-body)', fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>
                 {note}
               </div>
             </div>

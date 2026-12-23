@@ -8,18 +8,18 @@ import { useLiveData } from '@/lib/live-data'
 import { TermSelect, useSelectedTerm } from '@/lib/terms'
 
 const labelStyle: React.CSSProperties = {
-  display: 'block', fontFamily: 'system-ui', fontSize: 11, fontWeight: 600,
+  display: 'block', fontFamily: 'var(--font-body)', fontSize: 11, fontWeight: 600,
   color: 'var(--text-secondary)', marginBottom: 5, letterSpacing: '0.04em',
 }
 const selectStyle: React.CSSProperties = {
   width: '100%', padding: '9px 13px', background: 'var(--surface-2)',
   border: '1.5px solid var(--border)', borderRadius: 8,
-  fontFamily: 'system-ui', fontSize: 13, color: 'var(--text-primary)', outline: 'none',
+  fontFamily: 'var(--font-body)', fontSize: 13, color: 'var(--text-primary)', outline: 'none',
 }
 const inputStyle: React.CSSProperties = {
   width: '100%', padding: '9px 13px', background: 'var(--surface-2)',
   border: '1.5px solid var(--border)', borderRadius: 8,
-  fontFamily: 'system-ui', fontSize: 13, color: 'var(--text-primary)', outline: 'none',
+  fontFamily: 'var(--font-body)', fontSize: 13, color: 'var(--text-primary)', outline: 'none',
 }
 
 const ASSESSMENT_TYPES = [
@@ -165,16 +165,16 @@ export default function CAScoresPage() {
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 4 }}>
             <div style={{ width: 24, height: 3, background: 'var(--gold)', borderRadius: 2 }} />
-            <span style={{ fontFamily: 'system-ui', fontSize: 10, letterSpacing: '0.12em', textTransform: 'uppercase', color: 'var(--gold)', fontWeight: 700 }}>Academics</span>
+            <span style={{ fontFamily: 'var(--font-body)', fontSize: 10, letterSpacing: '0.12em', textTransform: 'uppercase', color: 'var(--gold)', fontWeight: 700 }}>Academics</span>
           </div>
-          <h1 style={{ fontFamily: 'Georgia, serif', fontSize: 'clamp(20px,4vw,26px)', fontWeight: 700, color: 'var(--navy)', letterSpacing: '-0.02em' }}>Cumulative Assessments</h1>
-          <p style={{ fontFamily: 'system-ui', fontSize: 12, color: 'var(--text-secondary)', marginTop: 3 }}>
+          <h1 style={{ fontFamily: 'var(--font-heading)', fontSize: 'clamp(20px,4vw,26px)', fontWeight: 700, color: 'var(--navy)', letterSpacing: '-0.02em' }}>Cumulative Assessments</h1>
+          <p style={{ fontFamily: 'var(--font-body)', fontSize: 12, color: 'var(--text-secondary)', marginTop: 3 }}>
             The CA is the student’s total score divided by the total possible score, scaled to 50
           </p>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, background: 'rgba(201,168,76,0.08)', border: '1px solid rgba(201,168,76,0.2)', borderRadius: 9, padding: '8px 14px', flexShrink: 0 }}>
           <ClipboardList size={14} color="var(--gold)" />
-          <span style={{ fontFamily: 'system-ui', fontSize: 12, color: 'var(--navy)', fontWeight: 600 }}>CA out of 50</span>
+          <span style={{ fontFamily: 'var(--font-body)', fontSize: 12, color: 'var(--navy)', fontWeight: 600 }}>CA out of 50</span>
         </div>
       </div>
 
@@ -182,7 +182,7 @@ export default function CAScoresPage() {
 
         {/* Filters */}
         <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 14, padding: 'clamp(14px,3vw,20px) clamp(16px,3vw,24px)' }}>
-          <div style={{ fontFamily: 'system-ui', fontSize: 12, fontWeight: 700, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 14 }}>Select Class & Subject</div>
+          <div style={{ fontFamily: 'var(--font-body)', fontSize: 12, fontWeight: 700, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 14 }}>Select Class & Subject</div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(140px,1fr))', gap: 14 }}>
             <div>
               <label style={labelStyle}>Class *</label>
@@ -211,7 +211,7 @@ export default function CAScoresPage() {
             {(['entry', 'summary'] as const).map(t => (
               <button key={t} onClick={() => setTab(t)} style={{
                 padding: '8px 20px', borderRadius: 9, border: 'none', cursor: 'pointer',
-                fontFamily: 'system-ui', fontSize: 13, fontWeight: 600,
+                fontFamily: 'var(--font-body)', fontSize: 13, fontWeight: 600,
                 background: tab === t ? 'var(--navy)' : 'transparent',
                 color: tab === t ? 'var(--gold-pale)' : 'var(--text-secondary)',
                 transition: 'all 0.15s',
@@ -227,7 +227,7 @@ export default function CAScoresPage() {
           <>
             {/* Assessment config */}
             <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 14, padding: 'clamp(14px,3vw,20px) clamp(16px,3vw,24px)' }}>
-              <div style={{ fontFamily: 'system-ui', fontSize: 12, fontWeight: 700, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 14 }}>Assessment Details</div>
+              <div style={{ fontFamily: 'var(--font-body)', fontSize: 12, fontWeight: 700, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 14 }}>Assessment Details</div>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(160px,1fr))', gap: 14 }}>
                 <div>
                   <label style={labelStyle}>Assessment Type *</label>
@@ -241,7 +241,7 @@ export default function CAScoresPage() {
                     onChange={e => setMaxScore(e.target.value)} placeholder="e.g. 20" />
                 </div>
               </div>
-              <p style={{ fontFamily: 'system-ui', fontSize: 11, color: 'var(--text-muted)', marginTop: 10 }}>
+              <p style={{ fontFamily: 'var(--font-body)', fontSize: 11, color: 'var(--text-muted)', marginTop: 10 }}>
                 Each student&apos;s score will be added as a new entry. Their CA is always{' '}
                 <strong>all their scores added up, divided by all the possible marks, times 50</strong>.
               </p>
@@ -252,21 +252,21 @@ export default function CAScoresPage() {
               <div style={{ padding: '12px 20px', borderBottom: '1px solid var(--border-soft)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                   <Users size={14} color="var(--gold)" />
-                  <span style={{ fontFamily: 'system-ui', fontSize: 13, fontWeight: 600, color: 'var(--navy)' }}>
+                  <span style={{ fontFamily: 'var(--font-body)', fontSize: 13, fontWeight: 600, color: 'var(--navy)' }}>
                     {students.length} students &mdash; {filledCount} filled
                   </span>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                   {saved && (
-                    <span style={{ fontFamily: 'system-ui', fontSize: 12, color: '#15803d', display: 'flex', alignItems: 'center', gap: 5, fontWeight: 600 }}>
+                    <span style={{ fontFamily: 'var(--font-body)', fontSize: 12, color: '#15803d', display: 'flex', alignItems: 'center', gap: 5, fontWeight: 600 }}>
                       <CheckCircle size={14} /> Saved!
                     </span>
                   )}
-                  {batchError && <span style={{ fontFamily: 'system-ui', fontSize: 12, color: '#b91c1c' }}>{batchError}</span>}
+                  {batchError && <span style={{ fontFamily: 'var(--font-body)', fontSize: 12, color: '#b91c1c' }}>{batchError}</span>}
                   <button
                     onClick={saveBatch}
                     disabled={saving}
-                    style={{ display: 'inline-flex', alignItems: 'center', gap: 7, padding: '9px 18px', background: 'var(--navy)', color: 'var(--gold-pale)', border: 'none', borderRadius: 9, fontFamily: 'system-ui', fontSize: 13, fontWeight: 600, cursor: saving ? 'not-allowed' : 'pointer', opacity: saving ? 0.7 : 1 }}
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: 7, padding: '9px 18px', background: 'var(--navy)', color: 'var(--gold-pale)', border: 'none', borderRadius: 9, fontFamily: 'var(--font-body)', fontSize: 13, fontWeight: 600, cursor: saving ? 'not-allowed' : 'pointer', opacity: saving ? 0.7 : 1 }}
                   >
                     <Plus size={14} />{saving ? 'Saving…' : `Add ${ASSESSMENT_TYPES.find(t => t.value === assessType)?.label ?? ''} Scores`}
                   </button>
@@ -277,13 +277,13 @@ export default function CAScoresPage() {
                 <div style={{ minWidth: 500 }}>
                   <div style={{ display: 'grid', gridTemplateColumns: '36px 1fr 120px 120px', gap: 8, padding: '10px 20px', background: 'var(--gold-pale)', borderBottom: '1px solid var(--border)' }}>
                     {['#', 'Student Name', 'Student ID', `Score / ${maxScore || '?'}`].map(h => (
-                      <div key={h} style={{ fontFamily: 'system-ui', fontSize: 10, fontWeight: 700, color: 'var(--text-secondary)', letterSpacing: '0.07em', textTransform: 'uppercase' }}>{h}</div>
+                      <div key={h} style={{ fontFamily: 'var(--font-body)', fontSize: 10, fontWeight: 700, color: 'var(--text-secondary)', letterSpacing: '0.07em', textTransform: 'uppercase' }}>{h}</div>
                     ))}
                   </div>
                   {students.map((s, i) => (
                     <div key={s.id} style={{ display: 'grid', gridTemplateColumns: '36px 1fr 120px 120px', gap: 8, padding: '9px 20px', alignItems: 'center', borderBottom: i < students.length - 1 ? '1px solid var(--border-soft)' : 'none', background: i % 2 === 0 ? 'transparent' : 'rgba(201,168,76,0.015)' }}>
-                      <div style={{ fontFamily: 'system-ui', fontSize: 12, color: 'var(--text-muted)' }}>{i + 1}</div>
-                      <div style={{ fontFamily: 'system-ui', fontSize: 13, fontWeight: 600, color: 'var(--navy)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{toTitleCase(s.name)}</div>
+                      <div style={{ fontFamily: 'var(--font-body)', fontSize: 12, color: 'var(--text-muted)' }}>{i + 1}</div>
+                      <div style={{ fontFamily: 'var(--font-body)', fontSize: 13, fontWeight: 600, color: 'var(--navy)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{toTitleCase(s.name)}</div>
                       <div style={{ fontFamily: 'monospace', fontSize: 11, color: 'var(--text-muted)', background: 'var(--surface-2)', padding: '2px 8px', borderRadius: 5 }}>{s.studentNo}</div>
                       {(() => {
                         const val = batchScores[s.id] ?? ''
@@ -298,9 +298,9 @@ export default function CAScoresPage() {
                               placeholder="—"
                               value={val}
                               onChange={e => setBatchScores(prev => ({ ...prev, [s.id]: e.target.value }))}
-                              style={{ width: '100%', padding: '6px 10px', textAlign: 'center', background: invalid ? '#fef2f2' : 'var(--surface-2)', border: `1.5px solid ${invalid ? '#fecaca' : val ? 'var(--navy)' : 'var(--border)'}`, borderRadius: 8, fontFamily: 'system-ui', fontSize: 13, color: invalid ? '#b91c1c' : 'var(--text-primary)', outline: 'none' }}
+                              style={{ width: '100%', padding: '6px 10px', textAlign: 'center', background: invalid ? '#fef2f2' : 'var(--surface-2)', border: `1.5px solid ${invalid ? '#fecaca' : val ? 'var(--navy)' : 'var(--border)'}`, borderRadius: 8, fontFamily: 'var(--font-body)', fontSize: 13, color: invalid ? '#b91c1c' : 'var(--text-primary)', outline: 'none' }}
                             />
-                            {exceedsMax && <div style={{ position: 'absolute', top: '100%', left: 0, fontSize: 10, color: '#b91c1c', fontFamily: 'system-ui', whiteSpace: 'nowrap', marginTop: 2 }}>Max is {mx}</div>}
+                            {exceedsMax && <div style={{ position: 'absolute', top: '100%', left: 0, fontSize: 10, color: '#b91c1c', fontFamily: 'var(--font-body)', whiteSpace: 'nowrap', marginTop: 2 }}>Max is {mx}</div>}
                           </div>
                         )
                       })()}
@@ -318,17 +318,17 @@ export default function CAScoresPage() {
             <div style={{ padding: '12px 20px', borderBottom: '1px solid var(--border-soft)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                 <ClipboardList size={14} color="var(--gold)" />
-                <span style={{ fontFamily: 'system-ui', fontSize: 13, fontWeight: 600, color: 'var(--navy)' }}>
+                <span style={{ fontFamily: 'var(--font-body)', fontSize: 13, fontWeight: 600, color: 'var(--navy)' }}>
                   {loadingSum ? 'Loading…' : `${Object.keys(byStudent).length} students with entries`}
                 </span>
               </div>
-              <button onClick={loadEntries} style={{ fontFamily: 'system-ui', fontSize: 12, color: 'var(--text-secondary)', background: 'none', border: '1px solid var(--border)', borderRadius: 7, padding: '5px 12px', cursor: 'pointer' }}>
+              <button onClick={loadEntries} style={{ fontFamily: 'var(--font-body)', fontSize: 12, color: 'var(--text-secondary)', background: 'none', border: '1px solid var(--border)', borderRadius: 7, padding: '5px 12px', cursor: 'pointer' }}>
                 Refresh
               </button>
             </div>
 
             {students.length === 0 ? (
-              <div style={{ padding: '40px 20px', textAlign: 'center', fontFamily: 'system-ui', fontSize: 14, color: 'var(--text-muted)' }}>
+              <div style={{ padding: '40px 20px', textAlign: 'center', fontFamily: 'var(--font-body)', fontSize: 14, color: 'var(--text-muted)' }}>
                 No students in this class.
               </div>
             ) : (
@@ -337,7 +337,7 @@ export default function CAScoresPage() {
                   {/* Header */}
                   <div style={{ display: 'grid', gridTemplateColumns: '36px 1fr 120px 80px 80px 28px', gap: 8, padding: '10px 20px', background: 'var(--gold-pale)', borderBottom: '1px solid var(--border)' }}>
                     {['#', 'Student', 'Student ID', 'Entries', 'CA /50', ''].map(h => (
-                      <div key={h} style={{ fontFamily: 'system-ui', fontSize: 10, fontWeight: 700, color: 'var(--text-secondary)', letterSpacing: '0.07em', textTransform: 'uppercase' }}>{h}</div>
+                      <div key={h} style={{ fontFamily: 'var(--font-body)', fontSize: 10, fontWeight: 700, color: 'var(--text-secondary)', letterSpacing: '0.07em', textTransform: 'uppercase' }}>{h}</div>
                     ))}
                   </div>
 
@@ -357,15 +357,15 @@ export default function CAScoresPage() {
                       <div key={s.id} style={{ borderBottom: i < students.length - 1 ? '1px solid var(--border-soft)' : 'none' }}>
                         {/* Row */}
                         <div style={{ display: 'grid', gridTemplateColumns: '36px 1fr 120px 80px 80px 28px', gap: 8, padding: '10px 20px', alignItems: 'center', background: i % 2 === 0 ? 'transparent' : 'rgba(201,168,76,0.015)' }}>
-                          <div style={{ fontFamily: 'system-ui', fontSize: 12, color: 'var(--text-muted)' }}>{i + 1}</div>
-                          <div style={{ fontFamily: 'system-ui', fontSize: 13, fontWeight: 600, color: 'var(--navy)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{toTitleCase(s.name)}</div>
+                          <div style={{ fontFamily: 'var(--font-body)', fontSize: 12, color: 'var(--text-muted)' }}>{i + 1}</div>
+                          <div style={{ fontFamily: 'var(--font-body)', fontSize: 13, fontWeight: 600, color: 'var(--navy)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{toTitleCase(s.name)}</div>
                           <div style={{ fontFamily: 'monospace', fontSize: 11, color: 'var(--text-muted)', background: 'var(--surface-2)', padding: '2px 8px', borderRadius: 5 }}>{s.studentNo}</div>
-                          <div style={{ fontFamily: 'system-ui', fontSize: 12, color: 'var(--text-secondary)' }}>
+                          <div style={{ fontFamily: 'var(--font-body)', fontSize: 12, color: 'var(--text-secondary)' }}>
                             {studentEntries.length > 0 ? `${studentEntries.length} entries` : <span style={{ color: 'var(--border)' }}>—</span>}
                           </div>
                           <div>
                             {ca !== null
-                              ? <span style={{ display: 'inline-block', fontFamily: 'Georgia, serif', fontSize: 13, fontWeight: 700, color: caColor(ca), background: caBg(ca), padding: '3px 8px', borderRadius: 7, minWidth: 36, textAlign: 'center' }}>{ca}</span>
+                              ? <span style={{ display: 'inline-block', fontFamily: 'var(--font-heading)', fontSize: 13, fontWeight: 700, color: caColor(ca), background: caBg(ca), padding: '3px 8px', borderRadius: 7, minWidth: 36, textAlign: 'center' }}>{ca}</span>
                               : <span style={{ color: 'var(--border)', fontSize: 16 }}>—</span>
                             }
                           </div>
@@ -383,16 +383,16 @@ export default function CAScoresPage() {
                           <div style={{ background: 'rgba(201,168,76,0.04)', borderTop: '1px solid var(--border-soft)', padding: '8px 20px 12px 52px' }}>
                             {ASSESSMENT_TYPES.filter(t => byType[t.value]?.length).map(atype => (
                               <div key={atype.value} style={{ marginBottom: 10 }}>
-                                <div style={{ fontFamily: 'system-ui', fontSize: 10, fontWeight: 700, color: 'var(--gold)', letterSpacing: '0.08em', textTransform: 'uppercase', marginBottom: 6 }}>
+                                <div style={{ fontFamily: 'var(--font-body)', fontSize: 10, fontWeight: 700, color: 'var(--gold)', letterSpacing: '0.08em', textTransform: 'uppercase', marginBottom: 6 }}>
                                   {atype.label}
                                 </div>
                                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                                   {byType[atype.value].map(entry => (
                                     <div key={entry.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 8, padding: '4px 10px 4px 8px' }}>
-                                      <span style={{ fontFamily: 'system-ui', fontSize: 12, fontWeight: 600, color: 'var(--navy)' }}>
+                                      <span style={{ fontFamily: 'var(--font-body)', fontSize: 12, fontWeight: 600, color: 'var(--navy)' }}>
                                         {entry.score} / {entry.maxScore}
                                       </span>
-                                      <span style={{ fontFamily: 'system-ui', fontSize: 11, color: 'var(--text-muted)' }}>
+                                      <span style={{ fontFamily: 'var(--font-body)', fontSize: 11, color: 'var(--text-muted)' }}>
                                         ({Math.round(entry.score / entry.maxScore * 100)}%)
                                       </span>
                                       <button
@@ -409,7 +409,7 @@ export default function CAScoresPage() {
                               </div>
                             ))}
                             {/* Running CA breakdown */}
-                            <div style={{ marginTop: 8, paddingTop: 8, borderTop: '1px solid var(--border-soft)', fontFamily: 'system-ui', fontSize: 11, color: 'var(--text-secondary)' }}>
+                            <div style={{ marginTop: 8, paddingTop: 8, borderTop: '1px solid var(--border-soft)', fontFamily: 'var(--font-body)', fontSize: 11, color: 'var(--text-secondary)' }}>
                               Scored {studentEntries.reduce((s, e) => s + e.score, 0).toFixed(1)} out of {studentEntries.reduce((s, e) => s + e.maxScore, 0).toFixed(1)}, so the CA is{' '}
                               <strong style={{ color: caColor(ca) }}>{ca ?? '—'} out of 50</strong>
                             </div>
@@ -428,8 +428,8 @@ export default function CAScoresPage() {
         {!ready && (
           <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 14, padding: '48px 20px', textAlign: 'center' }}>
             <Users size={22} color="var(--navy)" style={{ display: 'block', margin: '0 auto 12px' }} />
-            <div style={{ fontFamily: 'system-ui', fontSize: 14, fontWeight: 500, color: 'var(--navy)', marginBottom: 4 }}>Select a class and subject to begin</div>
-            <div style={{ fontFamily: 'system-ui', fontSize: 12, color: 'var(--text-muted)' }}>CA scores are per class, subject and term</div>
+            <div style={{ fontFamily: 'var(--font-body)', fontSize: 14, fontWeight: 500, color: 'var(--navy)', marginBottom: 4 }}>Select a class and subject to begin</div>
+            <div style={{ fontFamily: 'var(--font-body)', fontSize: 12, color: 'var(--text-muted)' }}>CA scores are per class, subject and term</div>
           </div>
         )}
       </div>

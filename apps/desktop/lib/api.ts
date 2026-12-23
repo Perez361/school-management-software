@@ -4,6 +4,7 @@
  * pesewas (fields ending `Minor`), dates are 'YYYY-MM-DD'. Leaving out
  * `termId` means the school's current term.
  */
+import type { CheckoutAnswer } from '@sms/shared/checkout'
 import { ApiError, cachedGet, currentSession, downloadFile, query, request } from './http'
 import { connectionStatus } from './offline/connection'
 import { enqueue } from './offline/outbox'
@@ -395,7 +396,7 @@ export interface Dashboard {
 
 export interface AppNotification {
   id: string
-  kind: 'absent' | 'fee_owed' | 'fee_paid_online' | 'payment_check' | 'poor_performance' | 'unassigned_staff' | 'empty_class' | 'no_parent'
+  kind: 'absent' | 'fee_owed' | 'fee_paid_online' | 'payment_check' | 'credit' | 'poor_performance' | 'unassigned_staff' | 'empty_class' | 'no_parent'
   severity: 'info' | 'warning' | 'error'
   title: string
   body: string
@@ -646,7 +647,8 @@ export const api = {
         ...e,
         base: input.termId ? seenResults.get(resultKey(e.studentId, input.subjectId, input.termId)) ?? null : null,
       }))
-      await enqueue('result.save', { ...input, entries }, label('Exam scores', `${entries.length} student(s)`))
+      // A label worked out from the payload: a corrected mark sheet folds into the one waiting.
+      await enqueue('result.save', { ...input, entries }, (p) => label('Exam scores', `${(p.entries as unknown[]).length} student(s)`))
       return input.entries.map((e) => ({ studentId: e.studentId, subjectId: input.subjectId, ...computeResult(e.ca, e.exam) })) as unknown as Result[]
     },
   ),
@@ -703,8 +705,8 @@ export const api = {
     put<PayoutAccount>('/payouts', input),
   getOnlinePrice: (amountMinor: number) => get<OnlinePrice>(`/fees/online-price${query({ amountMinor: String(amountMinor) })}`),
   startOnlinePayment: (input: { invoiceId: string; amountMinor?: number; email?: string }) => post<OnlineCheckout>('/fees/checkout', input),
-  checkOnlinePayment: (reference: string) =>
-    post<{ status: 'pending' | 'success' | 'failed' | 'abandoned'; receiptNo: string | null }>(`/fees/checkouts/${encodeURIComponent(reference)}/check`),
+  /** What Paystack says about a payment now; @sms/shared/checkout reads it. */
+  checkOnlinePayment: (reference: string) => post<CheckoutAnswer>(`/fees/checkouts/${encodeURIComponent(reference)}/check`),
   refundPayment: (id: string, reason: string) =>
     post<{ paymentId: string; receiptNo: string | null; refundStatus: 'pending' | 'processed' | 'failed' }>(`/payments/${id}/refund`, { reason }),
   getReconciliations: () => get<FeeReconciliation[]>('/fees/reconciliation'),

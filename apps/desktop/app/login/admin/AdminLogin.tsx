@@ -65,7 +65,7 @@ export default function AdminLogin() {
     width: "100%", padding: "13px 16px", fontSize: 15,
     background: focused ? "#fff" : "var(--gold-pale)",
     border: focused ? "2px solid #2C0A0A" : "2px solid #e2d9c8",
-    borderRadius: 10, outline: "none", fontFamily: "system-ui,sans-serif",
+    borderRadius: 10, outline: "none", fontFamily: "var(--font-body)",
     color: "#2C0A0A", transition: "all 0.2s ease", boxSizing: "border-box",
   });
 
@@ -75,7 +75,7 @@ export default function AdminLogin() {
         .admin-shell {
           min-height: 100vh;
           display: flex;
-          font-family: system-ui, sans-serif;
+          font-family: var(--font-body);
           background: #8B1A1A;
         }
         .admin-brand {
@@ -237,7 +237,7 @@ export default function AdminLogin() {
                 width: "100%", padding: "15px", marginTop: 4,
                 background: loading ? "#64748b" : "linear-gradient(135deg, #8B1A1A 0%, #B52424 100%)",
                 color: "var(--gold-pale)", border: "none", borderRadius: 10, fontSize: 15,
-                fontWeight: 700, cursor: loading ? "not-allowed" : "pointer", fontFamily: "system-ui,sans-serif",
+                fontWeight: 700, cursor: loading ? "not-allowed" : "pointer", fontFamily: "var(--font-body)",
               }}>
                 {loading ? "Signing in…" : "Sign in as Administrator"}
               </button>

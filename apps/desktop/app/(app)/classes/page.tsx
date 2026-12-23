@@ -59,13 +59,13 @@ export default function ClassesPage() {
       <div style={{ padding: 'clamp(16px,4vw,28px) clamp(16px,4vw,32px) clamp(14px,3vw,24px)', background: 'var(--surface)', borderBottom: '1px solid var(--border-soft)' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 6 }}>
           <div style={{ width: 24, height: 3, background: 'var(--gold)', borderRadius: 2 }} />
-          <span style={{ fontFamily: 'system-ui', fontSize: 10, letterSpacing: '0.12em', textTransform: 'uppercase', color: 'var(--gold)', fontWeight: 700 }}>Academics</span>
+          <span style={{ fontFamily: 'var(--font-body)', fontSize: 10, letterSpacing: '0.12em', textTransform: 'uppercase', color: 'var(--gold)', fontWeight: 700 }}>Academics</span>
         </div>
-        <h1 style={{ fontFamily: 'Georgia, serif', fontSize: 'clamp(20px,4vw,26px)', fontWeight: 700, color: 'var(--navy)', letterSpacing: '-0.02em' }}>Classes</h1>
+        <h1 style={{ fontFamily: 'var(--font-heading)', fontSize: 'clamp(20px,4vw,26px)', fontWeight: 700, color: 'var(--navy)', letterSpacing: '-0.02em' }}>Classes</h1>
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 4, flexWrap: 'wrap' }}>
-          <span style={{ fontFamily: 'system-ui', fontSize: 12, color: 'var(--text-secondary)' }}>{classes.length} active classes</span>
-          <span style={{ fontFamily: 'system-ui', fontSize: 11, color: '#15803d', background: 'rgba(22,163,74,0.07)', padding: '2px 9px', borderRadius: 20, fontWeight: 600 }}>{totalStudents} students enrolled</span>
-          <span style={{ fontFamily: 'system-ui', fontSize: 11, color: 'var(--text-muted)' }}>Click a class to activate or deactivate it</span>
+          <span style={{ fontFamily: 'var(--font-body)', fontSize: 12, color: 'var(--text-secondary)' }}>{classes.length} active classes</span>
+          <span style={{ fontFamily: 'var(--font-body)', fontSize: 11, color: '#15803d', background: 'rgba(22,163,74,0.07)', padding: '2px 9px', borderRadius: 20, fontWeight: 600 }}>{totalStudents} students enrolled</span>
+          <span style={{ fontFamily: 'var(--font-body)', fontSize: 11, color: 'var(--text-muted)' }}>Click a class to activate or deactivate it</span>
         </div>
       </div>
 
@@ -79,8 +79,8 @@ export default function ClassesPage() {
             { label: 'Avg Class Size',  value: classes.length ? Math.round(totalStudents / classes.length) : 0, color: '#15803d' },
           ].map(({ label, value, color }) => (
             <div key={label} style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 12, padding: '14px 18px' }}>
-              <div style={{ fontFamily: 'system-ui', fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 6 }}>{label}</div>
-              <div style={{ fontFamily: 'Georgia, serif', fontSize: 'clamp(22px,3vw,28px)', fontWeight: 700, color }}>{value}</div>
+              <div style={{ fontFamily: 'var(--font-body)', fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 6 }}>{label}</div>
+              <div style={{ fontFamily: 'var(--font-heading)', fontSize: 'clamp(22px,3vw,28px)', fontWeight: 700, color }}>{value}</div>
             </div>
           ))}
         </div>
@@ -93,9 +93,9 @@ export default function ClassesPage() {
               {/* Group header */}
               <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14 }}>
                 <div style={{ width: 8, height: 8, borderRadius: '50%', background: group.color }} />
-                <span style={{ fontFamily: 'system-ui', fontSize: 11, fontWeight: 700, color: group.color, textTransform: 'uppercase', letterSpacing: '0.08em' }}>{group.label}</span>
+                <span style={{ fontFamily: 'var(--font-body)', fontSize: 11, fontWeight: 700, color: group.color, textTransform: 'uppercase', letterSpacing: '0.08em' }}>{group.label}</span>
                 <div style={{ flex: 1, height: 1, background: 'var(--border-soft)' }} />
-                <span style={{ fontFamily: 'system-ui', fontSize: 11, color: 'var(--text-muted)' }}>
+                <span style={{ fontFamily: 'var(--font-body)', fontSize: 11, color: 'var(--text-muted)' }}>
                   {groupClasses.filter(c => activeNames.has(c.name)).length} / {groupClasses.length} active
                 </span>
               </div>
@@ -119,12 +119,12 @@ export default function ClassesPage() {
                     }}>
                       {/* Class name + badge */}
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
-                        <span style={{ fontFamily: 'Georgia, serif', fontSize: 15, fontWeight: 700, color: active ? group.color : 'var(--text-muted)' }}>
+                        <span style={{ fontFamily: 'var(--font-heading)', fontSize: 15, fontWeight: 700, color: active ? group.color : 'var(--text-muted)' }}>
                           {gc.name}
                         </span>
                         {active
-                          ? <span style={{ fontSize: 10, fontWeight: 700, color: group.color, background: group.bg, padding: '2px 8px', borderRadius: 20, fontFamily: 'system-ui' }}>Active</span>
-                          : <span style={{ fontSize: 10, fontWeight: 600, color: 'var(--text-muted)', background: 'var(--border-soft)', padding: '2px 8px', borderRadius: 20, fontFamily: 'system-ui' }}>Inactive</span>
+                          ? <span style={{ fontSize: 10, fontWeight: 700, color: group.color, background: group.bg, padding: '2px 8px', borderRadius: 20, fontFamily: 'var(--font-body)' }}>Active</span>
+                          : <span style={{ fontSize: 10, fontWeight: 600, color: 'var(--text-muted)', background: 'var(--border-soft)', padding: '2px 8px', borderRadius: 20, fontFamily: 'var(--font-body)' }}>Inactive</span>
                         }
                       </div>
 
@@ -132,7 +132,7 @@ export default function ClassesPage() {
                       {active && (
                         <div style={{ display: 'flex', alignItems: 'center', gap: 5, marginBottom: 12 }}>
                           <Users size={11} color="var(--text-muted)" />
-                          <span style={{ fontFamily: 'system-ui', fontSize: 12, color: 'var(--text-secondary)' }}>
+                          <span style={{ fontFamily: 'var(--font-body)', fontSize: 12, color: 'var(--text-secondary)' }}>
                             {studentCount} student{studentCount !== 1 ? 's' : ''}
                           </span>
                         </div>
@@ -143,7 +143,7 @@ export default function ClassesPage() {
                         <button
                           onClick={() => deactivate(gc.name)}
                           disabled={busy}
-                          style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 5, padding: '7px 0', background: 'transparent', border: '1px solid var(--border)', borderRadius: 7, cursor: busy ? 'not-allowed' : 'pointer', fontFamily: 'system-ui', fontSize: 12, color: '#dc2626', fontWeight: 600 }}
+                          style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 5, padding: '7px 0', background: 'transparent', border: '1px solid var(--border)', borderRadius: 7, cursor: busy ? 'not-allowed' : 'pointer', fontFamily: 'var(--font-body)', fontSize: 12, color: '#dc2626', fontWeight: 600 }}
                         >
                           <Minus size={12} /> Remove
                         </button>
@@ -151,7 +151,7 @@ export default function ClassesPage() {
                         <button
                           onClick={() => activate(gc.name, group.label)}
                           disabled={busy || loading}
-                          style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 5, padding: '7px 0', background: group.bg, border: `1px solid ${group.border}`, borderRadius: 7, cursor: busy ? 'not-allowed' : 'pointer', fontFamily: 'system-ui', fontSize: 12, color: group.color, fontWeight: 600 }}
+                          style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 5, padding: '7px 0', background: group.bg, border: `1px solid ${group.border}`, borderRadius: 7, cursor: busy ? 'not-allowed' : 'pointer', fontFamily: 'var(--font-body)', fontSize: 12, color: group.color, fontWeight: 600 }}
                         >
                           <Plus size={12} /> Add to school
                         </button>

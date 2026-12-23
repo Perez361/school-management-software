@@ -259,8 +259,8 @@ export default function ReportActions({ type, classes, schoolName }: Props) {
     doc.save(`transcript-${toTitleCase(student.name).replace(/\s+/g, '-')}-${student.studentNo}.pdf`)
   }
 
-  const labelStyle: React.CSSProperties = { display: 'block', fontFamily: 'system-ui', fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 5, letterSpacing: '0.04em' }
-  const selectStyle: React.CSSProperties = { padding: '9px 13px', background: 'var(--surface-2)', border: '1.5px solid var(--border)', borderRadius: 8, fontFamily: 'system-ui', fontSize: 13, color: 'var(--text-primary)', outline: 'none' }
+  const labelStyle: React.CSSProperties = { display: 'block', fontFamily: 'var(--font-body)', fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 5, letterSpacing: '0.04em' }
+  const selectStyle: React.CSSProperties = { padding: '9px 13px', background: 'var(--surface-2)', border: '1.5px solid var(--border)', borderRadius: 8, fontFamily: 'var(--font-body)', fontSize: 13, color: 'var(--text-primary)', outline: 'none' }
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
@@ -289,12 +289,12 @@ export default function ReportActions({ type, classes, schoolName }: Props) {
             </div>
           </>
         )}
-        <button onClick={handleGenerate} disabled={loading} style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '10px 20px', background: loading ? 'var(--surface-2)' : 'var(--navy)', color: loading ? 'var(--text-muted)' : 'var(--gold-pale)', border: loading ? '1px solid var(--border)' : 'none', borderRadius: 10, fontFamily: 'system-ui', fontSize: 13, fontWeight: 600, cursor: loading ? 'not-allowed' : 'pointer', boxShadow: loading ? 'none' : '0 2px 10px rgba(139,26,26,0.2)' }}>
+        <button onClick={handleGenerate} disabled={loading} style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '10px 20px', background: loading ? 'var(--surface-2)' : 'var(--navy)', color: loading ? 'var(--text-muted)' : 'var(--gold-pale)', border: loading ? '1px solid var(--border)' : 'none', borderRadius: 10, fontFamily: 'var(--font-body)', fontSize: 13, fontWeight: 600, cursor: loading ? 'not-allowed' : 'pointer', boxShadow: loading ? 'none' : '0 2px 10px rgba(139,26,26,0.2)' }}>
           {loading ? <><Loader size={15} style={{ animation: 'spin 0.8s linear infinite' }} /> Generating PDF…</> : <><Download size={15} /> Generate & Download PDF</>}
         </button>
       </div>
       {msg && (
-        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '10px 14px', borderRadius: 9, background: msg.ok ? 'rgba(22,163,74,0.07)' : '#fef2f2', border: `1px solid ${msg.ok ? 'rgba(22,163,74,0.2)' : '#fecaca'}`, fontFamily: 'system-ui', fontSize: 13, fontWeight: 600, color: msg.ok ? '#15803d' : '#b91c1c' }}>
+        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '10px 14px', borderRadius: 9, background: msg.ok ? 'rgba(22,163,74,0.07)' : '#fef2f2', border: `1px solid ${msg.ok ? 'rgba(22,163,74,0.2)' : '#fecaca'}`, fontFamily: 'var(--font-body)', fontSize: 13, fontWeight: 600, color: msg.ok ? '#15803d' : '#b91c1c' }}>
           {msg.ok ? <CheckCircle2 size={15} /> : <XCircle size={15} />} {msg.text}
         </div>
       )}

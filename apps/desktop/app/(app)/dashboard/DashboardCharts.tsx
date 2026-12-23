@@ -11,6 +11,12 @@ export interface GenderStats { male: number; female: number }
 
 ChartJS.register(CategoryScale, LinearScale, BarElement, Title, Tooltip, Legend, ArcElement)
 
+/** The app's font for chart text: a canvas can't read CSS variables, so it is looked up once on load. */
+function chartFont(variable: '--font-body' | '--font-heading'): string {
+  if (typeof document === 'undefined') return 'system-ui, sans-serif'
+  return getComputedStyle(document.body).getPropertyValue(variable).trim() || 'system-ui, sans-serif'
+}
+
 const NAVY    = '#5C0F0F'
 const CRIMSON = '#8B1A1A'
 const GOLD    = '#C9A84C'
@@ -21,8 +27,8 @@ const GREEN   = '#16a34a'
 
 const tooltipBase = {
   backgroundColor: NAVY,
-  titleFont: { family: 'Georgia', size: 12 },
-  bodyFont:  { family: 'system-ui', size: 11 },
+  titleFont: { family: chartFont('--font-heading'), size: 12 },
+  bodyFont:  { family: chartFont('--font-body'), size: 11 },
   titleColor: GOLD_LT,
   bodyColor:  '#FDF5F0',
   padding: 12,
@@ -32,7 +38,7 @@ const legendBase = {
   position: 'bottom' as const,
   labels: {
     boxWidth: 10, boxHeight: 10, borderRadius: 3,
-    font: { size: 11, family: 'system-ui' },
+    font: { size: 11, family: chartFont('--font-body') },
     color: TICK_CL,
     padding: 18,
   },
@@ -40,12 +46,12 @@ const legendBase = {
 const axisBase = {
   x: {
     grid: { display: false },
-    ticks: { font: { size: 11, family: 'system-ui' }, color: TICK_CL },
+    ticks: { font: { size: 11, family: chartFont('--font-body') }, color: TICK_CL },
     border: { display: false },
   },
   y: {
     grid: { color: GRID_LN, lineWidth: 1 },
-    ticks: { font: { size: 11, family: 'system-ui' }, color: TICK_CL },
+    ticks: { font: { size: 11, family: chartFont('--font-body') }, color: TICK_CL },
     border: { display: false },
   },
 }
@@ -173,15 +179,15 @@ export default function DashboardCharts({ feeByClass, enrolmentByClass, genderSt
       <div style={cardStyle}>
         <div style={{ marginBottom: 20, display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8 }}>
           <div>
-            <div style={{ fontFamily: 'Georgia, serif', fontSize: 15, fontWeight: 700, color: 'var(--navy)' }}>Fee Collection by Class</div>
-            <div style={{ fontFamily: 'system-ui', fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>Collected vs outstanding</div>
+            <div style={{ fontFamily: 'var(--font-heading)', fontSize: 15, fontWeight: 700, color: 'var(--navy)' }}>Fee Collection by Class</div>
+            <div style={{ fontFamily: 'var(--font-body)', fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>Collected vs outstanding</div>
           </div>
-          <div style={{ background: '#f0fdf4', border: '1px solid rgba(22,163,74,0.2)', borderRadius: 8, padding: '4px 10px', fontFamily: 'system-ui', fontSize: 10, color: GREEN, fontWeight: 600, whiteSpace: 'nowrap', flexShrink: 0 }}>
+          <div style={{ background: '#f0fdf4', border: '1px solid rgba(22,163,74,0.2)', borderRadius: 8, padding: '4px 10px', fontFamily: 'var(--font-body)', fontSize: 10, color: GREEN, fontWeight: 600, whiteSpace: 'nowrap', flexShrink: 0 }}>
             {termLabel}
           </div>
         </div>
         {feeByClass.length === 0 ? (
-          <div style={{ height: 220, display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: 'system-ui', fontSize: 12, color: 'var(--text-muted)' }}>
+          <div style={{ height: 220, display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: 'var(--font-body)', fontSize: 12, color: 'var(--text-muted)' }}>
             No fee records yet
           </div>
         ) : (
@@ -194,31 +200,31 @@ export default function DashboardCharts({ feeByClass, enrolmentByClass, genderSt
       {/* Gender Split */}
       <div style={cardStyle}>
         <div style={{ marginBottom: 20 }}>
-          <div style={{ fontFamily: 'Georgia, serif', fontSize: 15, fontWeight: 700, color: 'var(--navy)' }}>Gender Split</div>
-          <div style={{ fontFamily: 'system-ui', fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>Active student gender breakdown</div>
+          <div style={{ fontFamily: 'var(--font-heading)', fontSize: 15, fontWeight: 700, color: 'var(--navy)' }}>Gender Split</div>
+          <div style={{ fontFamily: 'var(--font-body)', fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>Active student gender breakdown</div>
         </div>
         {total === 0 ? (
-          <div style={{ height: 160, display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: 'system-ui', fontSize: 12, color: 'var(--text-muted)' }}>No students enrolled</div>
+          <div style={{ height: 160, display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: 'var(--font-body)', fontSize: 12, color: 'var(--text-muted)' }}>No students enrolled</div>
         ) : (
           <div style={{ height: 160 }}>
             <Doughnut data={genderData} options={donutOptions} />
           </div>
         )}
         <div style={{ textAlign: 'center', marginTop: 8 }}>
-          <div style={{ fontFamily: 'Georgia, serif', fontSize: 20, fontWeight: 700, color: 'var(--navy)' }}>
+          <div style={{ fontFamily: 'var(--font-heading)', fontSize: 20, fontWeight: 700, color: 'var(--navy)' }}>
             {genderStats.male} / {genderStats.female}
           </div>
-          <div style={{ fontFamily: 'system-ui', fontSize: 10, color: 'var(--text-muted)' }}>Male / Female</div>
+          <div style={{ fontFamily: 'var(--font-body)', fontSize: 10, color: 'var(--text-muted)' }}>Male / Female</div>
         </div>
         <div style={{ marginTop: 12, display: 'flex', flexDirection: 'column', gap: 6 }}>
           {[{ label: 'Male', pct: malePct, count: genderStats.male, color: NAVY }, { label: 'Female', pct: femalePct, count: genderStats.female, color: GOLD }].map(item => (
             <div key={item.label} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <div style={{ width: 8, height: 8, borderRadius: 2, background: item.color, flexShrink: 0 }} />
-              <span style={{ fontFamily: 'system-ui', fontSize: 11, color: 'var(--text-secondary)', flex: 1 }}>{item.label}</span>
+              <span style={{ fontFamily: 'var(--font-body)', fontSize: 11, color: 'var(--text-secondary)', flex: 1 }}>{item.label}</span>
               <div style={{ flex: 2, height: 4, background: 'var(--border-soft)', borderRadius: 2, overflow: 'hidden' }}>
                 <div style={{ width: `${item.pct}%`, height: '100%', background: item.color, borderRadius: 2 }} />
               </div>
-              <span style={{ fontFamily: 'system-ui', fontSize: 11, fontWeight: 600, color: 'var(--navy)', minWidth: 28, textAlign: 'right' }}>{item.pct}%</span>
+              <span style={{ fontFamily: 'var(--font-body)', fontSize: 11, fontWeight: 600, color: 'var(--navy)', minWidth: 28, textAlign: 'right' }}>{item.pct}%</span>
             </div>
           ))}
         </div>
@@ -227,19 +233,19 @@ export default function DashboardCharts({ feeByClass, enrolmentByClass, genderSt
       {/* Enrolment by Class */}
       <div style={cardStyle}>
         <div style={{ marginBottom: 20 }}>
-          <div style={{ fontFamily: 'Georgia, serif', fontSize: 15, fontWeight: 700, color: 'var(--navy)' }}>Enrolment by Class</div>
-          <div style={{ fontFamily: 'system-ui', fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>Active students per class</div>
+          <div style={{ fontFamily: 'var(--font-heading)', fontSize: 15, fontWeight: 700, color: 'var(--navy)' }}>Enrolment by Class</div>
+          <div style={{ fontFamily: 'var(--font-body)', fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>Active students per class</div>
         </div>
         {enrolmentByClass.length === 0 ? (
-          <div style={{ height: 160, display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: 'system-ui', fontSize: 12, color: 'var(--text-muted)' }}>No classes set up yet</div>
+          <div style={{ height: 160, display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: 'var(--font-body)', fontSize: 12, color: 'var(--text-muted)' }}>No classes set up yet</div>
         ) : (
           <div style={{ height: 160 }}>
             <Bar data={enrolData} options={enrolOptions} />
           </div>
         )}
         <div style={{ marginTop: 14, padding: '10px 14px', background: 'var(--surface-2)', borderRadius: 10, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <span style={{ fontFamily: 'system-ui', fontSize: 11, color: 'var(--text-secondary)' }}>Total active students</span>
-          <span style={{ fontFamily: 'Georgia, serif', fontSize: 16, fontWeight: 700, color: 'var(--navy)' }}>{totalEnrolment}</span>
+          <span style={{ fontFamily: 'var(--font-body)', fontSize: 11, color: 'var(--text-secondary)' }}>Total active students</span>
+          <span style={{ fontFamily: 'var(--font-heading)', fontSize: 16, fontWeight: 700, color: 'var(--navy)' }}>{totalEnrolment}</span>
         </div>
         <div style={{ marginTop: 8, display: 'flex', gap: 8 }}>
           {[
@@ -247,8 +253,8 @@ export default function DashboardCharts({ feeByClass, enrolmentByClass, genderSt
             { label: 'Avg per class', val: enrolmentByClass.length > 0 ? (totalEnrolment / enrolmentByClass.filter(r => r.count > 0).length || 0).toFixed(1) : '—' },
           ].map(s => (
             <div key={s.label} style={{ flex: 1, padding: '8px 10px', background: 'rgba(92,15,15,0.04)', borderRadius: 8, textAlign: 'center' }}>
-              <div style={{ fontFamily: 'Georgia, serif', fontSize: 15, fontWeight: 700, color: 'var(--navy)' }}>{s.val}</div>
-              <div style={{ fontFamily: 'system-ui', fontSize: 10, color: 'var(--text-muted)' }}>{s.label}</div>
+              <div style={{ fontFamily: 'var(--font-heading)', fontSize: 15, fontWeight: 700, color: 'var(--navy)' }}>{s.val}</div>
+              <div style={{ fontFamily: 'var(--font-body)', fontSize: 10, color: 'var(--text-muted)' }}>{s.label}</div>
             </div>
           ))}
         </div>

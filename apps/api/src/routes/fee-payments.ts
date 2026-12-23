@@ -8,7 +8,7 @@ import type { Database } from '@sms/db'
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod'
 import { z } from 'zod'
 import { FEE_PRICING, priceOnlineFeePayment } from '../fee-pricing.js'
-import { activePayoutAccount, feeCheckoutInput, reconcileFees, refundReference, settleFeeCheckout, startFeeCheckout, yesterday } from '../lib/fee-payments.js'
+import { activePayoutAccount, checkAnswer, feeCheckoutInput, reconcileFees, refundReference, settleFeeCheckout, startFeeCheckout, yesterday } from '../lib/fee-payments.js'
 import { AppError, badRequest, conflict, notFound } from '../lib/errors.js'
 import { idParams } from '../lib/queries.js'
 import type { Paystack, PaystackBank } from '../lib/paystack.js'
@@ -170,10 +170,10 @@ export const feePaymentRoutes: FastifyPluginAsyncZod<FeePaymentRouteOptions> = a
       })
       const outcome = await request.withSchool((tx) => settleFeeCheckout(tx, ref, txn))
       told(outcome)
-      return { status: outcome?.status ?? known.status, receiptNo: outcome?.receiptNo ?? null }
+      return checkAnswer(outcome, known.status, txn)
     }
     const outcome = await request.withSchool((tx) => settleFeeCheckout(tx, ref, null))
-    return { status: known.status, receiptNo: outcome?.receiptNo ?? null }
+    return checkAnswer(outcome, known.status, null)
   })
 
   // Paystack sends the payer's browser here after paying.

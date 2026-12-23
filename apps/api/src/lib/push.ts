@@ -78,12 +78,19 @@ export async function notifyPaymentReceived(db: Database, push: Push, paymentId:
   try {
     const p = await db.withBypass((tx) => tx.selectFrom('payments as p').innerJoin('students as s', 's.id', 'p.studentId')
       .innerJoin('schools as sc', 'sc.id', 'p.schoolId')
-      .select(['p.studentId', 'p.amountMinor', 'p.receiptNo', 's.name', 'sc.name as schoolName'])
+      .leftJoin('invoiceBalances as b', 'b.invoiceId', 'p.invoiceId')
+      .select(['p.studentId', 'p.amountMinor', 'p.receiptNo', 'p.invoiceId', 'p.paystackReference', 's.name', 'sc.name as schoolName', 'b.balanceMinor'])
       .where('p.id', '=', paymentId).where(sql<boolean>`p.status = 'success'`).executeTakeFirst())
     if (!p) return
+    const cedis = (minor: number) => `GH₵ ${(minor / 100).toFixed(2)}`
+    const amount = Number(p.amountMinor)
+    // Paid online on a bill that was already paid, or beyond what was left: kept as credit (lib/fee-payments.ts).
+    const credit = !p.paystackReference ? 0
+      : p.invoiceId === null ? amount : Math.min(amount, Math.max(0, -Number(p.balanceMinor ?? 0)))
     await pushToParentsOf(db, push, [p.studentId], {
       title: 'Payment received',
-      body: `${p.schoolName} received GH₵ ${(Number(p.amountMinor) / 100).toFixed(2)} for ${p.name}${p.receiptNo ? ` (receipt ${p.receiptNo})` : ''}.`,
+      body: `${p.schoolName} received ${cedis(amount)} for ${p.name}${p.receiptNo ? ` (receipt ${p.receiptNo})` : ''}.`
+        + (credit > 0 ? ` The bill had already been paid, so ${cedis(credit)} is kept as credit and the school will be in touch.` : ''),
       data: { screen: 'fees', studentId: p.studentId },
     })
   } catch { /* a missed notification is not worth failing a payment for */ }

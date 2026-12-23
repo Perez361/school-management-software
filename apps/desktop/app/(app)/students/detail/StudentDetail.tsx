@@ -68,13 +68,13 @@ export default function StudentDetail() {
   }
 
   if (loading) return (
-    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100vh', fontFamily: 'system-ui', color: 'var(--text-muted)' }}>
+    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100vh', fontFamily: 'var(--font-body)', color: 'var(--text-muted)' }}>
       Loading…
     </div>
   )
 
   if (!student) return (
-    <div style={{ padding: 40, fontFamily: 'system-ui' }}>Student not found.</div>
+    <div style={{ padding: 40, fontFamily: 'var(--font-body)' }}>Student not found.</div>
   )
 
   // Newest term first (the API returns them in that order).
@@ -99,13 +99,13 @@ export default function StudentDetail() {
           <div style={{ minWidth: 0 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 4 }}>
               <div style={{ width: 24, height: 3, background: 'var(--gold)', borderRadius: 2 }} />
-              <span style={{ fontFamily: 'system-ui', fontSize: 10, letterSpacing: '0.12em', textTransform: 'uppercase', color: 'var(--gold)', fontWeight: 700 }}>Students</span>
+              <span style={{ fontFamily: 'var(--font-body)', fontSize: 10, letterSpacing: '0.12em', textTransform: 'uppercase', color: 'var(--gold)', fontWeight: 700 }}>Students</span>
             </div>
-            <h1 style={{ fontFamily: 'Georgia, serif', fontSize: 'clamp(18px,4vw,24px)', fontWeight: 700, color: 'var(--navy)', letterSpacing: '-0.02em', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{toTitleCase(student.name)}</h1>
+            <h1 style={{ fontFamily: 'var(--font-heading)', fontSize: 'clamp(18px,4vw,24px)', fontWeight: 700, color: 'var(--navy)', letterSpacing: '-0.02em', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{toTitleCase(student.name)}</h1>
             <div style={{ fontFamily: 'monospace', fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>{student.studentNo}</div>
           </div>
         </div>
-        <Link href={`/students/edit?id=${student.id}`} style={{ display: 'inline-flex', alignItems: 'center', gap: 7, padding: '10px 20px', background: 'var(--surface)', color: 'var(--navy)', border: '1px solid var(--border)', borderRadius: 10, fontFamily: 'system-ui', fontSize: 13, fontWeight: 600, textDecoration: 'none', whiteSpace: 'nowrap', flexShrink: 0 }}>
+        <Link href={`/students/edit?id=${student.id}`} style={{ display: 'inline-flex', alignItems: 'center', gap: 7, padding: '10px 20px', background: 'var(--surface)', color: 'var(--navy)', border: '1px solid var(--border)', borderRadius: 10, fontFamily: 'var(--font-body)', fontSize: 13, fontWeight: 600, textDecoration: 'none', whiteSpace: 'nowrap', flexShrink: 0 }}>
           <Edit size={15} /> Edit Student
         </Link>
       </div>
@@ -113,32 +113,32 @@ export default function StudentDetail() {
       <div style={{ padding: 'clamp(12px,3vw,24px) clamp(16px,4vw,32px)', display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(260px,1fr))', gap: 16, alignItems: 'start' }}>
         <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 14, overflow: 'hidden', alignSelf: 'start' }}>
           <div style={{ padding: '24px', display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', borderBottom: '1px solid var(--border-soft)' }}>
-            <div style={{ width: 64, height: 64, borderRadius: 16, background: 'var(--gold-pale)', border: '1px solid var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: 'Georgia, serif', fontSize: 22, fontWeight: 700, color: 'var(--navy)', marginBottom: 12 }}>
+            <div style={{ width: 64, height: 64, borderRadius: 16, background: 'var(--gold-pale)', border: '1px solid var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: 'var(--font-heading)', fontSize: 22, fontWeight: 700, color: 'var(--navy)', marginBottom: 12 }}>
               {toTitleCase(student.name).split(' ').map(n => n[0]).join('').slice(0, 2)}
             </div>
-            <div style={{ fontFamily: 'Georgia, serif', fontSize: 16, fontWeight: 700, color: 'var(--navy)', marginBottom: 6 }}>{toTitleCase(student.name)}</div>
+            <div style={{ fontFamily: 'var(--font-heading)', fontSize: 16, fontWeight: 700, color: 'var(--navy)', marginBottom: 6 }}>{toTitleCase(student.name)}</div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
               <span style={{ background: 'rgba(139,26,26,0.07)', color: 'var(--navy)', fontSize: 11, fontWeight: 600, padding: '3px 10px', borderRadius: 20 }}>
                 {transferDone ? <span style={{ color: '#15803d', display: 'inline-flex', alignItems: 'center', gap: 4 }}><CheckCircle2 size={12} /> Transferred</span> : student.className}
               </span>
               {!transferring && (
-                <button onClick={() => { setTransferring(true); setNewClassId(student.classId) }} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '3px 9px', borderRadius: 20, border: '1px solid var(--border)', background: 'transparent', color: 'var(--text-secondary)', fontFamily: 'system-ui', fontSize: 10, fontWeight: 600, cursor: 'pointer' }}>
+                <button onClick={() => { setTransferring(true); setNewClassId(student.classId) }} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '3px 9px', borderRadius: 20, border: '1px solid var(--border)', background: 'transparent', color: 'var(--text-secondary)', fontFamily: 'var(--font-body)', fontSize: 10, fontWeight: 600, cursor: 'pointer' }}>
                   <ArrowRightLeft size={10} /> Transfer
                 </button>
               )}
             </div>
             {transferring && (
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 10, flexWrap: 'wrap', justifyContent: 'center' }}>
-                <select value={newClassId} onChange={e => setNewClassId(e.target.value)} style={{ padding: '5px 10px', borderRadius: 8, border: '1.5px solid var(--border)', background: 'var(--surface-2)', fontFamily: 'system-ui', fontSize: 12, color: 'var(--text-primary)', outline: 'none' }}>
+                <select value={newClassId} onChange={e => setNewClassId(e.target.value)} style={{ padding: '5px 10px', borderRadius: 8, border: '1.5px solid var(--border)', background: 'var(--surface-2)', fontFamily: 'var(--font-body)', fontSize: 12, color: 'var(--text-primary)', outline: 'none' }}>
                   <option value="">Select class</option>
                   {classes.filter(c => c.id !== student.classId).map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
                 </select>
-                <button onClick={handleTransfer} disabled={!newClassId || transferSaving} style={{ padding: '5px 12px', borderRadius: 8, border: 'none', background: 'var(--navy)', color: 'var(--gold-pale)', fontFamily: 'system-ui', fontSize: 12, fontWeight: 600, cursor: !newClassId || transferSaving ? 'not-allowed' : 'pointer' }}>
+                <button onClick={handleTransfer} disabled={!newClassId || transferSaving} style={{ padding: '5px 12px', borderRadius: 8, border: 'none', background: 'var(--navy)', color: 'var(--gold-pale)', fontFamily: 'var(--font-body)', fontSize: 12, fontWeight: 600, cursor: !newClassId || transferSaving ? 'not-allowed' : 'pointer' }}>
                   {transferSaving ? '…' : 'Confirm'}
                 </button>
-                <button onClick={() => { setTransferring(false); setTransferError('') }} style={{ padding: '5px 10px', borderRadius: 8, border: '1px solid var(--border)', background: 'transparent', color: 'var(--text-secondary)', fontFamily: 'system-ui', fontSize: 12, cursor: 'pointer' }}>Cancel</button>
+                <button onClick={() => { setTransferring(false); setTransferError('') }} style={{ padding: '5px 10px', borderRadius: 8, border: '1px solid var(--border)', background: 'transparent', color: 'var(--text-secondary)', fontFamily: 'var(--font-body)', fontSize: 12, cursor: 'pointer' }}>Cancel</button>
                 {transferError && (
-                  <div role="alert" style={{ flexBasis: '100%', textAlign: 'center', fontFamily: 'system-ui', fontSize: 12, color: '#b91c1c' }}>{transferError}</div>
+                  <div role="alert" style={{ flexBasis: '100%', textAlign: 'center', fontFamily: 'var(--font-body)', fontSize: 12, color: '#b91c1c' }}>{transferError}</div>
                 )}
               </div>
             )}
@@ -152,17 +152,17 @@ export default function StudentDetail() {
               ['Address', student.address || '—'],
             ] as [string, string][]).map(([label, value]) => (
               <div key={label} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'flex-start' }}>
-                <span style={{ fontFamily: 'system-ui', fontSize: 11, color: 'var(--text-muted)', flexShrink: 0 }}>{label}</span>
-                <span style={{ fontFamily: 'system-ui', fontSize: 12, fontWeight: 600, color: 'var(--navy)', textAlign: 'right' }}>{value}</span>
+                <span style={{ fontFamily: 'var(--font-body)', fontSize: 11, color: 'var(--text-muted)', flexShrink: 0 }}>{label}</span>
+                <span style={{ fontFamily: 'var(--font-body)', fontSize: 12, fontWeight: 600, color: 'var(--navy)', textAlign: 'right' }}>{value}</span>
               </div>
             ))}
           </div>
           {student.parentName && (
             <div style={{ padding: '16px 20px', borderTop: '1px solid var(--border-soft)' }}>
-              <div style={{ fontFamily: 'system-ui', fontSize: 10, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 8 }}>Parent / Guardian</div>
-              <div style={{ fontFamily: 'system-ui', fontSize: 13, fontWeight: 600, color: 'var(--navy)' }}>{toTitleCase(student.parentName)}</div>
-              <div style={{ fontFamily: 'system-ui', fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>{student.parentPhone}</div>
-              {student.parentEmail && <div style={{ fontFamily: 'system-ui', fontSize: 11, color: 'var(--text-muted)' }}>{student.parentEmail}</div>}
+              <div style={{ fontFamily: 'var(--font-body)', fontSize: 10, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 8 }}>Parent / Guardian</div>
+              <div style={{ fontFamily: 'var(--font-body)', fontSize: 13, fontWeight: 600, color: 'var(--navy)' }}>{toTitleCase(student.parentName)}</div>
+              <div style={{ fontFamily: 'var(--font-body)', fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>{student.parentPhone}</div>
+              {student.parentEmail && <div style={{ fontFamily: 'var(--font-body)', fontSize: 11, color: 'var(--text-muted)' }}>{student.parentEmail}</div>}
             </div>
           )}
         </div>
@@ -170,39 +170,39 @@ export default function StudentDetail() {
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(120px,1fr))', gap: 12 }}>
             <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 12, padding: '16px 18px' }}>
-              <div style={{ fontFamily: 'system-ui', fontSize: 11, color: 'var(--text-muted)', marginBottom: 4 }}>Total Billed</div>
-              <div style={{ fontFamily: 'Georgia, serif', fontSize: 20, fontWeight: 700, color: 'var(--navy)' }}>{formatMoney(totalBilled)}</div>
+              <div style={{ fontFamily: 'var(--font-body)', fontSize: 11, color: 'var(--text-muted)', marginBottom: 4 }}>Total Billed</div>
+              <div style={{ fontFamily: 'var(--font-heading)', fontSize: 20, fontWeight: 700, color: 'var(--navy)' }}>{formatMoney(totalBilled)}</div>
             </div>
             <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderLeft: '3px solid #16a34a', borderRadius: 12, padding: '16px 18px' }}>
-              <div style={{ fontFamily: 'system-ui', fontSize: 11, color: '#15803d', marginBottom: 4 }}>Total Paid</div>
-              <div style={{ fontFamily: 'Georgia, serif', fontSize: 20, fontWeight: 700, color: 'var(--navy)' }}>{formatMoney(totalPaid)}</div>
+              <div style={{ fontFamily: 'var(--font-body)', fontSize: 11, color: '#15803d', marginBottom: 4 }}>Total Paid</div>
+              <div style={{ fontFamily: 'var(--font-heading)', fontSize: 20, fontWeight: 700, color: 'var(--navy)' }}>{formatMoney(totalPaid)}</div>
             </div>
             <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderLeft: '3px solid #dc2626', borderRadius: 12, padding: '16px 18px' }}>
-              <div style={{ fontFamily: 'system-ui', fontSize: 11, color: '#b91c1c', marginBottom: 4 }}>Outstanding</div>
-              <div style={{ fontFamily: 'Georgia, serif', fontSize: 20, fontWeight: 700, color: 'var(--navy)' }}>{formatMoney(totalBalance)}</div>
+              <div style={{ fontFamily: 'var(--font-body)', fontSize: 11, color: '#b91c1c', marginBottom: 4 }}>Outstanding</div>
+              <div style={{ fontFamily: 'var(--font-heading)', fontSize: 20, fontWeight: 700, color: 'var(--navy)' }}>{formatMoney(totalBalance)}</div>
             </div>
           </div>
 
           <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 14, overflow: 'hidden' }}>
             <div style={{ padding: '14px 20px', borderBottom: '1px solid var(--border-soft)', display: 'flex', alignItems: 'center', gap: 8 }}>
               <FileText size={15} color="var(--gold)" />
-              <span style={{ fontFamily: 'Georgia, serif', fontSize: 14, fontWeight: 700, color: 'var(--navy)' }}>Academic Results</span>
+              <span style={{ fontFamily: 'var(--font-heading)', fontSize: 14, fontWeight: 700, color: 'var(--navy)' }}>Academic Results</span>
             </div>
             {Object.keys(groupedResults).length === 0 ? (
-              <div style={{ padding: '40px 20px', textAlign: 'center', fontFamily: 'system-ui', fontSize: 13, color: 'var(--text-muted)' }}>No results recorded yet.</div>
+              <div style={{ padding: '40px 20px', textAlign: 'center', fontFamily: 'var(--font-body)', fontSize: 13, color: 'var(--text-muted)' }}>No results recorded yet.</div>
             ) : Object.entries(groupedResults).map(([termYear, termResults]) => (
               <div key={termYear} style={{ padding: '16px 20px', borderBottom: '1px solid var(--border-soft)' }}>
-                <div style={{ fontFamily: 'system-ui', fontSize: 10, fontWeight: 700, color: 'var(--navy)', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 10 }}>{termYear}</div>
+                <div style={{ fontFamily: 'var(--font-body)', fontSize: 10, fontWeight: 700, color: 'var(--navy)', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 10 }}>{termYear}</div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                   {termResults.map(r => {
                     const grade = r.grade
                     const gradeColors: Record<string, string> = { A: '#15803d', B: '#C9A84C', C: '#8B1A1A', D: '#b45309', E: '#c2410c', F: '#b91c1c' }
                     return (
                       <div key={r.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                        <span style={{ fontFamily: 'system-ui', fontSize: 13, color: 'var(--navy)' }}>{r.subjectName}</span>
+                        <span style={{ fontFamily: 'var(--font-body)', fontSize: 13, color: 'var(--navy)' }}>{r.subjectName}</span>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                          <span style={{ fontFamily: 'system-ui', fontSize: 11, color: 'var(--text-muted)' }}>CA: {r.ca} | Exam: {r.exam}</span>
-                          <span style={{ fontFamily: 'Georgia, serif', fontSize: 14, fontWeight: 700, color: 'var(--navy)', width: 32, textAlign: 'right' }}>{r.total}</span>
+                          <span style={{ fontFamily: 'var(--font-body)', fontSize: 11, color: 'var(--text-muted)' }}>CA: {r.ca} | Exam: {r.exam}</span>
+                          <span style={{ fontFamily: 'var(--font-heading)', fontSize: 14, fontWeight: 700, color: 'var(--navy)', width: 32, textAlign: 'right' }}>{r.total}</span>
                           <span style={{ background: `${gradeColors[grade]}15`, color: gradeColors[grade], fontSize: 11, fontWeight: 700, padding: '2px 8px', borderRadius: 20, width: 28, textAlign: 'center' }}>{grade}</span>
                         </div>
                       </div>
@@ -216,19 +216,19 @@ export default function StudentDetail() {
           <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 14, overflow: 'hidden' }}>
             <div style={{ padding: '14px 20px', borderBottom: '1px solid var(--border-soft)', display: 'flex', alignItems: 'center', gap: 8 }}>
               <CediReceipt size={15} color="#15803d" />
-              <span style={{ fontFamily: 'Georgia, serif', fontSize: 14, fontWeight: 700, color: 'var(--navy)' }}>Payment History</span>
+              <span style={{ fontFamily: 'var(--font-heading)', fontSize: 14, fontWeight: 700, color: 'var(--navy)' }}>Payment History</span>
             </div>
             {payments.length === 0 ? (
-              <div style={{ padding: '40px 20px', textAlign: 'center', fontFamily: 'system-ui', fontSize: 13, color: 'var(--text-muted)' }}>No payments recorded yet.</div>
+              <div style={{ padding: '40px 20px', textAlign: 'center', fontFamily: 'var(--font-body)', fontSize: 13, color: 'var(--text-muted)' }}>No payments recorded yet.</div>
             ) : payments.map((p, i) => (
               <div key={p.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 20px', borderBottom: i < payments.length - 1 ? '1px solid var(--border-soft)' : 'none' }}>
                 <div>
-                  <div style={{ fontFamily: 'system-ui', fontSize: 13, fontWeight: 600, color: 'var(--navy)' }}>{p.receiptNo ?? 'Payment'} · {METHOD_LABELS[p.method] ?? p.method}</div>
-                  <div style={{ fontFamily: 'system-ui', fontSize: 11, color: 'var(--text-muted)' }}>{formatDate(p.paidAt)}{p.invoiceNo ? ` · ${p.invoiceNo}` : ''}</div>
+                  <div style={{ fontFamily: 'var(--font-body)', fontSize: 13, fontWeight: 600, color: 'var(--navy)' }}>{p.receiptNo ?? 'Payment'} · {METHOD_LABELS[p.method] ?? p.method}</div>
+                  <div style={{ fontFamily: 'var(--font-body)', fontSize: 11, color: 'var(--text-muted)' }}>{formatDate(p.paidAt)}{p.invoiceNo ? ` · ${p.invoiceNo}` : ''}</div>
                 </div>
                 <div style={{ textAlign: 'right' }}>
-                  <div style={{ fontFamily: 'Georgia, serif', fontSize: 14, fontWeight: 700, color: p.status === 'reversed' ? 'var(--text-muted)' : '#15803d', textDecoration: p.status === 'reversed' ? 'line-through' : 'none' }}>GH₵ {formatAmount(p.amountMinor)}</div>
-                  {p.status === 'reversed' && <div style={{ fontFamily: 'system-ui', fontSize: 11, color: '#b91c1c', fontWeight: 500 }}>Reversed</div>}
+                  <div style={{ fontFamily: 'var(--font-heading)', fontSize: 14, fontWeight: 700, color: p.status === 'reversed' ? 'var(--text-muted)' : '#15803d', textDecoration: p.status === 'reversed' ? 'line-through' : 'none' }}>GH₵ {formatAmount(p.amountMinor)}</div>
+                  {p.status === 'reversed' && <div style={{ fontFamily: 'var(--font-body)', fontSize: 11, color: '#b91c1c', fontWeight: 500 }}>Reversed</div>}
                 </div>
               </div>
             ))}

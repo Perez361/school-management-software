@@ -111,6 +111,32 @@ export const dashboardRoutes: FastifyPluginAsyncZod = async (app) => {
           body: `${p.reference}: ${p.detail}`, refId: p.reference, refName: p.reference })
       }
 
+      // Money a bill didn't need: paid online after the bill was paid or voided,
+      // or cash taken offline that the server refused and was kept as credit.
+      // Someone should refund it or carry it to next term.
+      const credits = await tx.selectFrom('payments as p').innerJoin('students as s', 's.id', 'p.studentId')
+        .select(['p.id', 'p.amountMinor', 'p.receiptNo', 'p.studentId', 's.name'])
+        .where('p.invoiceId', 'is', null).where('p.status', '=', 'success').where('p.deletedAt', 'is', null)
+        .where((eb) => eb.or([eb('p.paystackReference', 'is not', null), eb('p.isProvisional', '=', true)]))
+        .where(sql<boolean>`p.paid_at >= now() - interval '120 days'`)
+        .orderBy('p.paidAt', 'desc').limit(25).execute()
+      for (const c of credits) {
+        notes.push({ id: `credit_${c.id}`, kind: 'credit', severity: 'warning', title: 'Credit to sort out',
+          body: `GH₵ ${(Number(c.amountMinor) / 100).toFixed(2)} for ${c.name} is not on any bill${c.receiptNo ? ` (receipt ${c.receiptNo})` : ''}. Refund it or carry it to next term.`,
+          refId: c.studentId, refName: c.name })
+      }
+      const overpaid = await tx.selectFrom('invoiceBalances as b').innerJoin('students as s', 's.id', 'b.studentId')
+        .innerJoin('studentInvoices as i', 'i.id', 'b.invoiceId')
+        .select(['b.invoiceId', 'b.balanceMinor', 'i.invoiceNo', 's.name'])
+        .where('b.balanceMinor', '<', 0).where('s.deletedAt', 'is', null)
+        .orderBy('b.balanceMinor').limit(25).execute()
+      for (const o of overpaid) {
+        const over = -Number(o.balanceMinor)
+        notes.push({ id: `overpaid_${o.invoiceId}_${over}`, kind: 'credit', severity: 'warning', title: 'Bill overpaid',
+          body: `${o.name}’s bill ${o.invoiceNo} was paid GH₵ ${(over / 100).toFixed(2)} more than it needed. Refund the difference or carry it to next term.`,
+          refId: o.invoiceId ?? '', refName: o.name })
+      }
+
       if (termId) {
 
         const weak = await tx.selectFrom('results as r').innerJoin('students as s', 's.id', 'r.studentId')

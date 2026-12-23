@@ -12,7 +12,7 @@ import { sql } from 'kysely'
 import { z } from 'zod'
 import { FEE_PRICING } from '../fee-pricing.js'
 import { AppError, notFound } from '../lib/errors.js'
-import { activePayoutAccount, feeCheckoutInput, settleFeeCheckout, startFeeCheckout } from '../lib/fee-payments.js'
+import { activePayoutAccount, checkAnswer, feeCheckoutInput, settleFeeCheckout, startFeeCheckout } from '../lib/fee-payments.js'
 import type { Paystack } from '../lib/paystack.js'
 import { notifyPaymentReceived, type Push } from '../lib/push.js'
 import { idParams } from '../lib/queries.js'
@@ -261,7 +261,7 @@ export const parentAppRoutes: FastifyPluginAsyncZod<ParentAppRouteOptions> = asy
     })
     const outcome = await db.withSchool(child.schoolId, (tx) => settleFeeCheckout(tx, ref, txn))
     if (outcome?.fresh && outcome.paymentId) void notifyPaymentReceived(db, push, outcome.paymentId)
-    return { status: outcome?.status ?? known.status, receiptNo: outcome?.receiptNo ?? null }
+    return checkAnswer(outcome, known.status, txn)
   })
 
   // ── Notices from the schools ─────────────────────────────────────────────

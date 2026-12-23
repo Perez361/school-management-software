@@ -2,7 +2,7 @@
 // Online school fees: the school's payout account in Settings, and taking an
 // online payment for a parent from an invoice.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react'
 import React from 'react'
 
 const mockApi = {
@@ -16,17 +16,20 @@ const mockApi = {
 vi.mock('../../lib/api', () => ({ api: mockApi }))
 
 const mockOpen = vi.fn().mockResolvedValue(undefined)
-/** What the panel asked to hear when the payment window finishes. */
+/** What the panel asked to hear when the payment window finishes, or closes. */
 let windowFinished: (() => void) | null = null
+let windowClosed: (() => void) | null = null
 vi.mock('../../lib/platform', () => ({
   openPaymentPage: mockOpen,
   onPaymentWindowFinished: (fn: () => void) => { windowFinished = fn; return () => { windowFinished = null } },
+  onPaymentWindowClosed: (_url: string, fn: () => void) => { windowClosed = fn; return () => { windowClosed = null } },
 }))
 
 const pricing = { commissionPercent: 1.5, paystackPercent: 1.95 }
 
 beforeEach(() => {
   vi.clearAllMocks()
+  localStorage.clear()
   mockApi.getPayoutBanks.mockResolvedValue([{ name: 'MTN Mobile Money', code: 'MTN', type: 'mobile_money' }])
   mockApi.getOnlinePrice.mockImplementation(async (amountMinor: number) => ({
     amountMinor, feeMinor: Math.ceil(amountMinor / 0.9805) + 1 - amountMinor, commissionMinor: Math.round(amountMinor * 0.015),
@@ -90,10 +93,46 @@ describe('taking an online payment from an invoice', () => {
     expect(mockOpen).toHaveBeenCalledWith('https://checkout.paystack.com/abc')
 
     fireEvent.click(screen.getByRole('button', { name: /check now/ }))
-    expect(await screen.findByText('Paystack has not confirmed the payment yet.')).toBeInTheDocument()
+    expect(await screen.findByText(/hasn’t confirmed the payment yet/)).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: /check now/ }))
-    expect(await screen.findByText(/Payment received · receipt RCT-000042/)).toBeInTheDocument()
+    expect(await screen.findByText('Receipt RCT-000042.')).toBeInTheDocument()
+    expect(screen.getByText('Payment received')).toBeInTheDocument()
     expect(onPaid).toHaveBeenCalled()
+    expect(localStorage.getItem('sms_online_payment_inv-1')).toBeNull() // settled: no longer remembered
+  })
+
+  it('says nothing was paid when the parent closes the payment window without paying', async () => {
+    mockApi.startOnlinePayment.mockResolvedValue({ reference: 'FEE-3', authorizationUrl: 'https://checkout.paystack.com/q', amountMinor: 100_000, feeMinor: 1_990, chargedMinor: 101_990 })
+    mockApi.checkOnlinePayment.mockResolvedValue({ status: 'pending', receiptNo: null, paystackStatus: 'abandoned' })
+    await renderPanel()
+    await screen.findByText(/GH₵ 1,019.90/)
+    vi.useFakeTimers()
+    try {
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Open Paystack to pay/ })) })
+      await act(() => vi.advanceTimersByTimeAsync(0))
+      expect(screen.getByText(/Waiting for the parent/)).toBeInTheDocument()
+
+      await act(async () => { windowClosed?.() })
+      // Paystack keeps calling it "abandoned": a few seconds on, that means nothing was paid.
+      for (const ms of [3_000, 3_000, 4_000]) await act(() => vi.advanceTimersByTimeAsync(ms))
+      expect(screen.getByText(/Nothing was paid/)).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: /Open Paystack to pay/ })).toBeInTheDocument() // ready to try again
+      expect(localStorage.getItem('sms_online_payment_inv-1')).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('carries on with a payment this computer was following when the invoice is opened again', async () => {
+    localStorage.setItem('sms_online_payment_inv-1', JSON.stringify({
+      reference: 'FEE-4', authorizationUrl: 'https://checkout.paystack.com/r', chargedMinor: 101_990, startedAt: Date.now() - 60_000, backAt: Date.now() - 30_000,
+    }))
+    mockApi.checkOnlinePayment.mockResolvedValue({ status: 'success', receiptNo: 'RCT-000044', paystackStatus: 'success', creditMinor: 0 })
+    const onPaid = await renderPanel()
+    expect(await screen.findByText('Receipt RCT-000044.')).toBeInTheDocument()
+    expect(mockApi.checkOnlinePayment).toHaveBeenCalledWith('FEE-4')
+    expect(onPaid).toHaveBeenCalled()
+    expect(mockApi.startOnlinePayment).not.toHaveBeenCalled()
   })
 
   it('confirms at once when the payment window reaches its last page', async () => {
@@ -106,7 +145,7 @@ describe('taking an online payment from an invoice', () => {
     expect(mockApi.checkOnlinePayment).not.toHaveBeenCalled()
 
     windowFinished?.()
-    expect(await screen.findByText(/receipt RCT-000043/)).toBeInTheDocument()
+    expect(await screen.findByText('Receipt RCT-000043.')).toBeInTheDocument()
     expect(mockApi.checkOnlinePayment).toHaveBeenCalledWith('FEE-2')
   })
 

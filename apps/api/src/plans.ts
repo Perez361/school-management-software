@@ -35,10 +35,12 @@ export const TRIAL = {
   studentLimit: null as number | null,
 }
 
+// TEST PRICES for trying Paystack test mode locally. Replace with the real
+// prices (D10) before they go to Render.
 export const PLANS: PlanDefinition[] = [
-  { code: 'basic', name: 'Basic', priceGhs: null, interval: 'termly', seatLimit: 5, deviceLimit: 2, studentLimit: 300 },
-  { code: 'standard', name: 'Standard', priceGhs: null, interval: 'termly', seatLimit: 15, deviceLimit: 4, studentLimit: 800 },
-  { code: 'premium', name: 'Premium', priceGhs: null, interval: 'termly', seatLimit: 40, deviceLimit: 10, studentLimit: null },
+  { code: 'basic', name: 'Basic', priceGhs: 300, interval: 'termly', seatLimit: 5, deviceLimit: 2, studentLimit: 300 },
+  { code: 'standard', name: 'Standard', priceGhs: 600, interval: 'termly', seatLimit: 15, deviceLimit: 4, studentLimit: 800 },
+  { code: 'premium', name: 'Premium', priceGhs: 1200, interval: 'termly', seatLimit: 40, deviceLimit: 10, studentLimit: null },
 ]
 
 /** How many months one payment of each interval covers. */

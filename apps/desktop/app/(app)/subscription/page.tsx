@@ -11,10 +11,10 @@ import { formatDate, formatMoney } from '@/lib/format'
 import { onPaymentWindowFinished, openPaymentPage } from '@/lib/platform'
 
 const card: React.CSSProperties = { background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 14, overflow: 'hidden' }
-const head: React.CSSProperties = { padding: '13px 20px', borderBottom: '1px solid var(--border-soft)', background: 'var(--gold-pale)', fontFamily: 'Georgia, serif', fontSize: 14, fontWeight: 700, color: 'var(--navy)' }
-const body: React.CSSProperties = { padding: '16px 20px', fontFamily: 'system-ui', fontSize: 13 }
-const btn: React.CSSProperties = { padding: '9px 16px', borderRadius: 9, border: 'none', background: 'var(--navy)', color: 'var(--gold-pale)', fontFamily: 'system-ui', fontSize: 13, fontWeight: 700, cursor: 'pointer' }
-const quiet: React.CSSProperties = { padding: '7px 12px', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--surface)', fontFamily: 'system-ui', fontSize: 12, fontWeight: 600, cursor: 'pointer' }
+const head: React.CSSProperties = { padding: '13px 20px', borderBottom: '1px solid var(--border-soft)', background: 'var(--gold-pale)', fontFamily: 'var(--font-heading)', fontSize: 14, fontWeight: 700, color: 'var(--navy)' }
+const body: React.CSSProperties = { padding: '16px 20px', fontFamily: 'var(--font-body)', fontSize: 13 }
+const btn: React.CSSProperties = { padding: '9px 16px', borderRadius: 9, border: 'none', background: 'var(--navy)', color: 'var(--gold-pale)', fontFamily: 'var(--font-body)', fontSize: 13, fontWeight: 700, cursor: 'pointer' }
+const quiet: React.CSSProperties = { padding: '7px 12px', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--surface)', fontFamily: 'var(--font-body)', fontSize: 12, fontWeight: 600, cursor: 'pointer' }
 
 /** Checking for the payment stops after this long; the admin can still check by hand. */
 const POLL_MS = 5_000
@@ -138,8 +138,8 @@ export default function SubscriptionPage() {
   return (
     <div style={{ minHeight: '100vh', background: 'var(--cream)' }}>
       <div style={{ padding: 'clamp(16px,4vw,28px) clamp(16px,4vw,32px) clamp(14px,3vw,24px)', background: 'var(--surface)', borderBottom: '1px solid var(--border-soft)' }}>
-        <h1 style={{ fontFamily: 'Georgia, serif', fontSize: 'clamp(20px,4vw,26px)', fontWeight: 700, color: 'var(--navy)', letterSpacing: '-0.02em' }}>Subscription</h1>
-        <p style={{ fontFamily: 'system-ui', fontSize: 12, color: 'var(--text-secondary)', marginTop: 4 }}>
+        <h1 style={{ fontFamily: 'var(--font-heading)', fontSize: 'clamp(20px,4vw,26px)', fontWeight: 700, color: 'var(--navy)', letterSpacing: '-0.02em' }}>Subscription</h1>
+        <p style={{ fontFamily: 'var(--font-body)', fontSize: 12, color: 'var(--text-secondary)', marginTop: 4 }}>
           Your school’s plan, and paying for it by mobile money, card or bank through Paystack.
         </p>
       </div>
@@ -157,7 +157,7 @@ export default function SubscriptionPage() {
             <div style={head}>Current plan</div>
             <div style={{ ...body, display: 'flex', flexDirection: 'column', gap: 16 }}>
               <div style={{ display: 'flex', alignItems: 'baseline', gap: 12, flexWrap: 'wrap' }}>
-                <span style={{ fontFamily: 'Georgia, serif', fontSize: 20, fontWeight: 700, color: 'var(--navy)' }}>{billing.plan.name}</span>
+                <span style={{ fontFamily: 'var(--font-heading)', fontSize: 20, fontWeight: 700, color: 'var(--navy)' }}>{billing.plan.name}</span>
                 <span style={{ padding: '3px 10px', borderRadius: 999, fontSize: 12, fontWeight: 700, color, background: `${color}14`, border: `1px solid ${color}40` }}>{label}</span>
               </div>
               <div style={{ color: 'var(--text-secondary)' }}>{detail}</div>
@@ -206,7 +206,7 @@ export default function SubscriptionPage() {
                 return (
                   <div key={p.id} style={{ border: `1.5px solid ${current ? 'var(--gold)' : 'var(--border)'}`, borderRadius: 12, padding: 16, display: 'flex', flexDirection: 'column', gap: 10 }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
-                      <span style={{ fontFamily: 'Georgia, serif', fontSize: 17, fontWeight: 700, color: 'var(--navy)' }}>{p.name}</span>
+                      <span style={{ fontFamily: 'var(--font-heading)', fontSize: 17, fontWeight: 700, color: 'var(--navy)' }}>{p.name}</span>
                       {current && <span style={{ fontSize: 11, fontWeight: 700, color: AMBER }}>CURRENT</span>}
                     </div>
                     <div>
@@ -250,7 +250,7 @@ export default function SubscriptionPage() {
             ? <div style={{ ...body, color: 'var(--text-muted)' }}>No payments yet.</div>
             : (
               <div style={{ overflowX: 'auto' }}>
-                <table style={{ width: '100%', borderCollapse: 'collapse', fontFamily: 'system-ui', fontSize: 13 }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse', fontFamily: 'var(--font-body)', fontSize: 13 }}>
                   <thead>
                     <tr style={{ textAlign: 'left', color: 'var(--text-muted)', fontSize: 11, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
                       {['Date', 'Plan', 'Amount', 'Paid by', 'Covers', 'Status'].map((h) => <th key={h} style={{ padding: '10px 20px', fontWeight: 600 }}>{h}</th>)}

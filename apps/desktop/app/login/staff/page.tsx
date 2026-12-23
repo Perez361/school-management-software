@@ -45,7 +45,7 @@ export default function StaffLoginPage() {
     width: "100%", padding: "13px 16px 13px 44px", fontSize: 15,
     background: focused ? "#fff" : "var(--gold-pale)",
     border: focused ? "2px solid #8B1A1A" : "2px solid #e2d9c8",
-    borderRadius: 10, outline: "none", fontFamily: "system-ui,sans-serif",
+    borderRadius: 10, outline: "none", fontFamily: "var(--font-body)",
     color: "var(--navy)", transition: "all 0.2s ease", boxSizing: "border-box",
   });
 
@@ -59,7 +59,7 @@ export default function StaffLoginPage() {
         .staff-shell {
           min-height: 100vh;
           display: flex;
-          font-family: system-ui, sans-serif;
+          font-family: var(--font-body);
           background: #f5f0e8;
         }
         .staff-form-panel {
@@ -232,7 +232,7 @@ export default function StaffLoginPage() {
                   background: loading ? "#94a3b8" : "linear-gradient(135deg, #4A0A0A 0%, #8B1A1A 100%)",
                   color: "#fff", border: "none", borderRadius: 10,
                   fontSize: 15, fontWeight: 700, cursor: loading ? "not-allowed" : "pointer",
-                  fontFamily: "system-ui,sans-serif",
+                  fontFamily: "var(--font-body)",
                   boxShadow: loading ? "none" : "0 4px 16px rgba(139,26,26,0.25)",
                   display: "flex", alignItems: "center", justifyContent: "center", gap: 8,
                 }}>

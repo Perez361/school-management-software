@@ -175,3 +175,108 @@ describe('changes made offline', () => {
     expect(outbox.syncState().pending).toHaveLength(0)
   })
 })
+
+describe('corrections and refusals', () => {
+  const pushed = () => calls.filter((c) => c.url.endsWith('/sync/push')).at(-1)!.body.operations
+  const answer = (fn: (o: { opId: string; type: string }) => object) =>
+    (c: Call) => (c.url.endsWith('/sync/push') ? json(200, { results: c.body.operations.map(fn) }) : json(200, []))
+
+  it('folds a corrected register into the one waiting to be sent', async () => {
+    const { api, refreshOfflineCopy, outbox } = await signedIn()
+    await refreshOfflineCopy()
+    online = false
+    await api.saveAttendance({ classId: 'c1', date: '2026-09-08', records: [{ studentId: 'st1', status: 'present' }, { studentId: 'st2', status: 'absent' }] })
+    await api.saveAttendance({ classId: 'c1', date: '2026-09-08', records: [{ studentId: 'st1', status: 'late' }, { studentId: 'st2', status: 'absent' }] })
+    // Another class, or another day, is a register of its own.
+    await api.saveAttendance({ classId: 'c2', date: '2026-09-08', records: [{ studentId: 'st3', status: 'present' }] })
+
+    const pending = outbox.syncState().pending
+    expect(pending).toHaveLength(2)
+    expect(pending[0].payload.records).toEqual([{ studentId: 'st1', status: 'late' }, { studentId: 'st2', status: 'absent' }])
+    expect(await api.getAttendance('c1', '2026-09-08')).toEqual([
+      expect.objectContaining({ studentId: 'st1', status: 'late' }), expect.objectContaining({ studentId: 'st2', status: 'absent' }),
+    ])
+  })
+
+  it('does not fold a register past a pupil admitted meanwhile, nor into one already sent', async () => {
+    const { api, refreshOfflineCopy, outbox, connection } = await signedIn()
+    await refreshOfflineCopy()
+    online = false
+    await api.saveAttendance({ classId: 'c1', date: '2026-09-09', records: [{ studentId: 'st1', status: 'present' }] })
+    const kwame = await api.createStudent({ name: 'Kwame', gender: 'male', dateOfBirth: '2013-02-05', classId: 'c1' })
+    await api.saveAttendance({ classId: 'c1', date: '2026-09-09', records: [{ studentId: 'st1', status: 'present' }, { studentId: kwame.id, status: 'present' }] })
+    // Folded into the first, the register would reach the server before Kwame does.
+    expect(outbox.syncState().pending.map((c) => c.type)).toEqual(['attendance.save', 'student.create', 'attendance.save'])
+
+    // Sent, but the connection drops before the answer: the server may already have it.
+    online = true
+    respond = (c) => (c.url.endsWith('/sync/push') ? Promise.reject(new TypeError('Failed to fetch')) : json(200, []))
+    connection.markOnline()
+    await outbox.pushChanges()
+    expect(outbox.syncState().pending.every((c) => c.sentAt)).toBe(true)
+    online = false
+    await api.saveAttendance({ classId: 'c1', date: '2026-09-09', records: [{ studentId: 'st1', status: 'late' }, { studentId: kwame.id, status: 'present' }] })
+    expect(outbox.syncState().pending).toHaveLength(4)
+  })
+
+  it('folds corrections to a pupil admitted offline into the admission, but not a class move', async () => {
+    const { api, refreshOfflineCopy, outbox } = await signedIn()
+    await refreshOfflineCopy()
+    online = false
+    const kwame = await api.createStudent({ name: 'Kwame Asante', gender: 'male', dateOfBirth: '2013-02-05', classId: 'c1' })
+    await api.updateStudent(kwame.id, { dateOfBirth: '2013-05-02' })
+    expect(outbox.syncState().pending).toEqual([expect.objectContaining({ type: 'student.create', payload: expect.objectContaining({ dateOfBirth: '2013-05-02' }) })])
+
+    await api.updateStudent(kwame.id, { classId: 'c2' })
+    expect(outbox.syncState().pending.map((c) => c.type)).toEqual(['student.create', 'student.update'])
+  })
+
+  it('keeps a register that was saved for everyone but a moved pupil, to say who was left out', async () => {
+    const { api, refreshOfflineCopy, outbox, connection } = await signedIn()
+    await refreshOfflineCopy()
+    online = false
+    await api.saveAttendance({ classId: 'c1', date: '2026-09-10', records: [{ studentId: 'st1', status: 'present' }, { studentId: 'st2', status: 'present' }] })
+
+    online = true
+    respond = answer((o) => ({ opId: o.opId, status: 'applied', leftOut: [{ studentId: 'st2', name: 'Esi', reason: 'moved', className: 'Basic 8' }] }))
+    connection.markOnline()
+    await outbox.pushChanges()
+    expect(outbox.syncState().pending).toHaveLength(0)
+    const [review] = outbox.syncState().reviews
+    expect(review).toMatchObject({ status: 'partial', leftOut: [{ studentId: 'st2', reason: 'moved' }] })
+    await outbox.dismissReview(review.opId)
+    expect(outbox.syncState().reviews).toHaveLength(0)
+  })
+
+  it('never lets refused cash just be dismissed: it is kept as credit or handed back', async () => {
+    const { api, refreshOfflineCopy, outbox, connection } = await signedIn()
+    await refreshOfflineCopy()
+    online = false
+    await api.recordPayment({ studentId: 'st1', invoiceId: 'i1', amountMinor: 50_000, method: 'cash' })
+    await api.recordPayment({ studentId: 'st2', invoiceId: 'i2', amountMinor: 30_000, method: 'cash' })
+
+    online = true
+    respond = answer((o) => ({ opId: o.opId, status: 'rejected', error: { code: 'conflict', message: 'The payment is more than the balance owed' } }))
+    connection.markOnline()
+    await outbox.pushChanges()
+    const [first, second] = outbox.syncState().reviews
+    expect(outbox.isRefusedCash(first)).toBe(true)
+    await expect(outbox.dismissReview(first.opId)).rejects.toThrow(/cash was received/)
+
+    // Kept as credit: the same cash, on no bill.
+    respond = answer((o) => ({ opId: o.opId, status: 'applied' }))
+    await outbox.keepCashAsCredit(first)
+    await outbox.pushChanges()
+    expect(pushed()).toEqual([expect.objectContaining({
+      type: 'payment.record', payload: expect.objectContaining({ studentId: 'st1', amountMinor: 50_000, invoiceId: null, notes: expect.stringMatching(/Kept as credit/) }),
+    })])
+
+    // Handed back: recorded, so the money is still accounted for.
+    await outbox.recordCashHandedBack(second)
+    await outbox.pushChanges()
+    expect(pushed()).toEqual([expect.objectContaining({
+      type: 'payment.handBack', payload: expect.objectContaining({ studentId: 'st2', amountMinor: 30_000, refusedOpId: second.opId }),
+    })])
+    expect(outbox.syncState().reviews).toHaveLength(0)
+  })
+})

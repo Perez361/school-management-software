@@ -7,9 +7,10 @@ import { useAuth } from '@/lib/auth-context'
 import {
   LayoutDashboard, Users, UserCheck, UserSquare2, BookOpen,
   FileText, BarChart3, Settings, GraduationCap, LogOut,
-  ChevronRight, Menu, X, ClipboardList, ShieldCheck, PenLine, CalendarCheck, Bell, CreditCard, Megaphone,
+  ChevronRight, Menu, X, ClipboardList, ShieldCheck, PenLine, CalendarCheck, Bell, CreditCard, Megaphone, Search,
 } from 'lucide-react'
 import { CediReceipt } from '@/components/CediIcons'
+import { OPEN_PALETTE } from '@/components/CommandPalette.prototype'
 import { allowedRoutes } from '@sms/shared/permissions'
 import { useNotifications } from '@/lib/notifications-context'
 
@@ -77,7 +78,7 @@ function SyncBadge({ sync }: { sync: ReturnType<typeof useSync> }) {
     : waiting ? [`${waiting} waiting to sync`, '#60a5fa']
     : ['Online', '#4ade80']
   return (
-    <Link href="/sync" title="Connection and changes made offline" style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '0 12px 8px', padding: '7px 10px', borderRadius: 8, background: 'rgba(255,255,255,0.06)', textDecoration: 'none', fontFamily: 'system-ui', fontSize: 12, color: 'rgba(255,255,255,0.85)' }}>
+    <Link href="/sync" title="Connection and changes made offline" style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '0 12px 8px', padding: '7px 10px', borderRadius: 8, background: 'rgba(255,255,255,0.06)', textDecoration: 'none', fontFamily: 'var(--font-body)', fontSize: 12, color: 'rgba(255,255,255,0.85)' }}>
       <span style={{ width: 8, height: 8, borderRadius: '50%', background: color, flexShrink: 0 }} />
       {text}
     </Link>
@@ -143,7 +144,7 @@ export default function Sidebar() {
           >
             <Bell size={16} />
             {unreadCount > 0 && (
-              <span style={{ position: 'absolute', top: 0, right: 0, minWidth: 14, height: 14, borderRadius: 7, background: '#dc2626', color: '#fff', fontFamily: 'system-ui', fontSize: 9, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '0 3px', lineHeight: 1, transform: 'translate(30%, -20%)' }}>
+              <span style={{ position: 'absolute', top: 0, right: 0, minWidth: 14, height: 14, borderRadius: 7, background: '#dc2626', color: '#fff', fontFamily: 'var(--font-body)', fontSize: 9, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '0 3px', lineHeight: 1, transform: 'translate(30%, -20%)' }}>
                 {unreadCount > 99 ? '99+' : unreadCount}
               </span>
             )}
@@ -154,6 +155,15 @@ export default function Sidebar() {
           </button>
         </div>
       </div>
+
+      {/* PROTOTYPE: opens the Ctrl+K command palette (development builds only). */}
+      {process.env.NODE_ENV !== 'production' && (
+        <button type="button" onClick={() => window.dispatchEvent(new Event(OPEN_PALETTE))}
+          style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '12px 12px 0', padding: '8px 10px', borderRadius: 9, border: '1px solid rgba(201,168,76,0.2)', background: 'rgba(255,255,255,0.05)', color: 'rgba(255,255,255,0.7)', fontFamily: 'var(--font-body)', fontSize: 12.5, cursor: 'pointer', position: 'relative', zIndex: 1 }}>
+          <Search size={14} /> Search
+          <kbd style={{ marginLeft: 'auto', fontSize: 10.5, padding: '1px 6px', borderRadius: 5, border: '1px solid rgba(255,255,255,0.2)', color: 'rgba(255,255,255,0.6)', fontFamily: 'var(--font-body)' }}>Ctrl K</kbd>
+        </button>
+      )}
 
       {/* Nav links */}
       <nav className="sidebar-nav">
@@ -215,7 +225,7 @@ export default function Sidebar() {
           <Menu size={20} />
         </button>
         <span className="mobile-topbar-title">{schoolName}</span>
-        <span style={{ fontFamily: 'system-ui', fontSize: 12, color: 'rgba(201,168,76,0.5)', flex: 1 }}>{pageTitle}</span>
+        <span style={{ fontFamily: 'var(--font-body)', fontSize: 12, color: 'rgba(201,168,76,0.5)', flex: 1 }}>{pageTitle}</span>
         <button
           onClick={openPanel}
           aria-label="Notifications"
@@ -223,7 +233,7 @@ export default function Sidebar() {
         >
           <Bell size={18} />
           {unreadCount > 0 && (
-            <span style={{ position: 'absolute', top: 2, right: 2, minWidth: 14, height: 14, borderRadius: 7, background: '#dc2626', color: '#fff', fontFamily: 'system-ui', fontSize: 9, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '0 3px' }}>
+            <span style={{ position: 'absolute', top: 2, right: 2, minWidth: 14, height: 14, borderRadius: 7, background: '#dc2626', color: '#fff', fontFamily: 'var(--font-body)', fontSize: 9, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '0 3px' }}>
               {unreadCount > 99 ? '99+' : unreadCount}
             </span>
           )}

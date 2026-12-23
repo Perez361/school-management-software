@@ -5,9 +5,9 @@ import { useEffect, useState } from 'react'
 import { CheckCircle2, Wallet } from 'lucide-react'
 import { api, type PayoutBank, type PayoutInfo } from '@/lib/api'
 
-const labelStyle: React.CSSProperties = { display: 'block', fontFamily: 'system-ui', fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 6 }
-const inputStyle: React.CSSProperties = { width: '100%', padding: '9px 13px', background: 'var(--surface-2)', border: '1.5px solid var(--border)', borderRadius: 8, fontFamily: 'system-ui', fontSize: 13, color: 'var(--text-primary)', outline: 'none', boxSizing: 'border-box' }
-const note: React.CSSProperties = { fontFamily: 'system-ui', fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.6 }
+const labelStyle: React.CSSProperties = { display: 'block', fontFamily: 'var(--font-body)', fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 6 }
+const inputStyle: React.CSSProperties = { width: '100%', padding: '9px 13px', background: 'var(--surface-2)', border: '1.5px solid var(--border)', borderRadius: 8, fontFamily: 'var(--font-body)', fontSize: 13, color: 'var(--text-primary)', outline: 'none', boxSizing: 'border-box' }
+const note: React.CSSProperties = { fontFamily: 'var(--font-body)', fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.6 }
 
 type Kind = 'bank' | 'mobile_money'
 
@@ -80,18 +80,18 @@ export function OnlinePaymentsSection({ sectionStyle, header }: { sectionStyle: 
           account ? (
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, padding: '12px 14px', borderRadius: 10, background: account.isActive ? 'rgba(22,163,74,0.07)' : 'var(--surface-2)', border: `1px solid ${account.isActive ? 'rgba(22,163,74,0.25)' : 'var(--border-soft)'}` }}>
               <div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontFamily: 'system-ui', fontSize: 13, fontWeight: 700, color: 'var(--navy)' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontFamily: 'var(--font-body)', fontSize: 13, fontWeight: 700, color: 'var(--navy)' }}>
                   {account.isActive && <CheckCircle2 size={14} color="#15803d" />}
                   {account.bankName} · {account.accountNumber}
                 </div>
                 <div style={{ ...note, fontSize: 11 }}>{account.accountName}{account.isActive ? ' · parents can pay online' : ' · not active yet'}</div>
               </div>
-              <button type="button" onClick={startEditing} style={{ padding: '6px 12px', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--surface)', color: 'var(--navy)', fontFamily: 'system-ui', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>Change</button>
+              <button type="button" onClick={startEditing} style={{ padding: '6px 12px', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--surface)', color: 'var(--navy)', fontFamily: 'var(--font-body)', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>Change</button>
             </div>
           ) : (
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
               <div style={note}>Parents can’t pay fees online until you add the school’s mobile money number or bank account.</div>
-              <button type="button" onClick={startEditing} disabled={!info.paymentsEnabled} style={{ flexShrink: 0, padding: '8px 14px', borderRadius: 8, border: 'none', background: info.paymentsEnabled ? 'var(--navy)' : 'var(--surface-2)', color: info.paymentsEnabled ? 'var(--gold-pale)' : 'var(--text-muted)', fontFamily: 'system-ui', fontSize: 12, fontWeight: 700, cursor: info.paymentsEnabled ? 'pointer' : 'not-allowed' }}>Set up</button>
+              <button type="button" onClick={startEditing} disabled={!info.paymentsEnabled} style={{ flexShrink: 0, padding: '8px 14px', borderRadius: 8, border: 'none', background: info.paymentsEnabled ? 'var(--navy)' : 'var(--surface-2)', color: info.paymentsEnabled ? 'var(--gold-pale)' : 'var(--text-muted)', fontFamily: 'var(--font-body)', fontSize: 12, fontWeight: 700, cursor: info.paymentsEnabled ? 'pointer' : 'not-allowed' }}>Set up</button>
             </div>
           )
         )}
@@ -100,7 +100,7 @@ export function OnlinePaymentsSection({ sectionStyle, header }: { sectionStyle: 
           <>
             <div style={{ display: 'flex', gap: 8 }}>
               {(['mobile_money', 'bank'] as const).map((k) => (
-                <button key={k} type="button" onClick={() => { setKind(k); setBankCode('') }} style={{ flex: 1, padding: '9px', borderRadius: 8, border: `1.5px solid ${kind === k ? 'var(--navy)' : 'var(--border)'}`, background: kind === k ? 'var(--gold-pale)' : 'var(--surface-2)', color: 'var(--navy)', fontFamily: 'system-ui', fontSize: 13, fontWeight: 600, cursor: 'pointer' }}>
+                <button key={k} type="button" onClick={() => { setKind(k); setBankCode('') }} style={{ flex: 1, padding: '9px', borderRadius: 8, border: `1.5px solid ${kind === k ? 'var(--navy)' : 'var(--border)'}`, background: kind === k ? 'var(--gold-pale)' : 'var(--surface-2)', color: 'var(--navy)', fontFamily: 'var(--font-body)', fontSize: 13, fontWeight: 600, cursor: 'pointer' }}>
                   {k === 'mobile_money' ? 'Mobile money' : 'Bank account'}
                 </button>
               ))}
@@ -124,10 +124,10 @@ export function OnlinePaymentsSection({ sectionStyle, header }: { sectionStyle: 
             </div>
             {error && <div style={{ ...note, color: '#b91c1c' }}>{error}</div>}
             <div style={{ display: 'flex', gap: 8 }}>
-              <button type="button" onClick={save} disabled={saving} style={{ padding: '9px 18px', borderRadius: 8, border: 'none', background: saving ? 'var(--surface-2)' : 'var(--navy)', color: saving ? 'var(--text-muted)' : 'var(--gold-pale)', fontFamily: 'system-ui', fontSize: 13, fontWeight: 700, cursor: saving ? 'not-allowed' : 'pointer' }}>
+              <button type="button" onClick={save} disabled={saving} style={{ padding: '9px 18px', borderRadius: 8, border: 'none', background: saving ? 'var(--surface-2)' : 'var(--navy)', color: saving ? 'var(--text-muted)' : 'var(--gold-pale)', fontFamily: 'var(--font-body)', fontSize: 13, fontWeight: 700, cursor: saving ? 'not-allowed' : 'pointer' }}>
                 {saving ? 'Saving with Paystack…' : 'Save'}
               </button>
-              <button type="button" onClick={() => setEditing(false)} disabled={saving} style={{ padding: '9px 14px', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--surface)', color: 'var(--navy)', fontFamily: 'system-ui', fontSize: 13, cursor: 'pointer' }}>Cancel</button>
+              <button type="button" onClick={() => setEditing(false)} disabled={saving} style={{ padding: '9px 14px', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--surface)', color: 'var(--navy)', fontFamily: 'var(--font-body)', fontSize: 13, cursor: 'pointer' }}>Cancel</button>
             </div>
           </>
         )}
