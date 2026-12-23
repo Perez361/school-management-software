@@ -58,6 +58,6 @@ export const routes: FastifyPluginAsyncZod<RouteOptions> = async (app, { db, tok
   await app.register(reportRoutes)
   await app.register(reportJobRoutes, { db, storage, onQueued: onReportQueued })
   await app.register(dashboardRoutes)
-  await app.register(syncRoutes, { db })
+  await app.register(syncRoutes, { db, push })
   await app.register(billingRoutes, { db, schoolAccess, paystack, push, webhookSecret: config.PAYSTACK_SECRET_KEY ?? null, publicUrl: config.API_PUBLIC_URL ?? null })
 }

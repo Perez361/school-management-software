@@ -249,7 +249,7 @@ export const feePaymentRoutes: FastifyPluginAsyncZod<FeePaymentRouteOptions> = a
   }, async (request) => {
     const day = request.body.day ?? yesterday()
     if (day > new Date().toISOString().slice(0, 10)) throw badRequest('That day has not happened yet')
-    const [result] = await reconcileFees(db, needPaystack(), day, request.staff().schoolId).catch((err) => {
+    const [result] = await reconcileFees(db, needPaystack(), push, day, request.staff().schoolId).catch((err) => {
       request.log.warn({ err }, 'fee reconciliation failed')
       throw new AppError('unavailable', 'Could not reach Paystack to compare payments. Try again shortly.')
     })

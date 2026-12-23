@@ -48,6 +48,7 @@ export interface Attendance {
   schoolId: string;
   status: Generated<string>;
   studentId: string;
+  takenAt: Generated<Timestamp>;
   termId: string;
   updatedAt: Generated<Timestamp>;
   version: Generated<number>;

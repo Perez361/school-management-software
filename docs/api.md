@@ -138,7 +138,7 @@ Grading is the same as the desktop app:
 | Method | Path | Access | Notes |
 |---|---|---|---|
 | GET | `/attendance?classId&date` | attendance | the class register for that day; `status` is null where not taken |
-| PUT | `/attendance` | attendance | `{ classId, date, termId?, records: [{ studentId, status }] }`. Status is `present`, `absent`, `late` or `excused`. Saving the same day again updates it. |
+| PUT | `/attendance` | attendance | `{ classId, date, termId?, records: [{ studentId, status }] }`. Status is `present`, `absent`, `late` or `excused`. Saving the same day again updates it. Returns `{ saved, keptLater, leftOut }`. |
 | GET | `/attendance/summary?studentId&termId` | attendance | `{ totalDays, present, absent, late, excused }` |
 | GET | `/attendance/class-summary?classId&termId` | attendance | the same counts per student |
 
@@ -191,33 +191,49 @@ bill below zero; if it pays more than was left, it goes on the bill and the exce
 Either way the parent's "Payment received" notification says so, and the school sees it in its
 notifications (`credit`).
 
-## Offline changes
+## Saves
+
+Every save that also works offline goes through one route, whether someone is waiting at the form or
+the change waited on the computer ([why](adr/0001-every-save-goes-to-this-computer-first.md)). Until
+the desktop has moved over, the separate routes above (`POST /payments`, `PUT /attendance` …) still
+work.
 
 | Method | Path | Access | Notes |
 |---|---|---|---|
-| POST | `/sync/push` | signed-in (each change checks its own permission) | `{ deviceId?, operations: [{ opId, type, payload, madeAt? }] }` (max 100). Returns `{ results: [{ opId, status, result?, conflicts?, leftOut?, error?, replayed? }] }`. |
+| POST | `/sync/push` | signed-in (each change checks its own permission) | `{ deviceId?, operations: [{ opId, type, payload, madeAt?, atForm? }] }` (max 100). Returns `{ results: [{ opId, status, result?, conflicts?, leftOut?, error?, replayed? }] }`, in the same order. |
 
-Change types and their payloads:
+- `opId`: the change's permanent id, made on the desktop. Sending the same one again never saves it
+  twice: it returns the stored answer with `replayed: true` (without embedded photos).
+- `madeAt`: when the change was made. A time in the future counts as now. Responses carry the server's
+  clock in the `Date` header, so a desktop can correct its own.
+- `atForm`: someone is still at the form. See "Saving for some of the pupils" below.
 
 | Type | Payload | Notes |
 |---|---|---|
-| `attendance.save` | same as `PUT /attendance` | last save wins; saves what fits (below) |
-| `ca.add` | same as `POST /ca-entries`, each entry with an `id` | resending never duplicates scores; saves what fits |
-| `result.save` | same as `PUT /results`, each entry with `base` (the result last seen, or null) | conflict if the server's result changed since `base`; `force: true` overwrites; saves what fits |
+| `attendance.save` | same as `PUT /attendance` | for each student the mark taken later (`madeAt`) is kept, whichever arrives first. Returns `{ saved, keptLater: [studentId] }` |
+| `ca.add` | same as `POST /ca-entries`, each entry with an `id` | |
+| `result.save` | same as `PUT /results`, each entry with `base` (the result last seen, or null) | conflict if the server's result changed since `base`; `force: true` overwrites |
 | `student.create` / `parent.create` | same as POST, plus `id` | the student number is given on arrival |
-| `student.update` / `parent.update` | `{ id, changes, before?, force? }` | field-by-field: fields changed on the server since `before` come back as conflicts, the rest are saved |
-| `payment.record` | same as `POST /payments`, plus `id` | saved as provisional; above-balance payments are rejected |
-| `payment.handBack` | `{ studentId, amountMinor, refusedOpId?, reason?, note? }` | records (in the audit log) that cash from a refused `payment.record` was handed back, so it is accounted for |
+| `student.update` / `parent.update` | `{ id, changes, before?, force? }` | field by field. A field equal to its `before` was not changed by the person and is ignored. A field someone else changed since `before` comes back as a conflict (`force: true` overwrites it); the rest are saved. Returns the record as it is now |
+| `invoice.create` | same as `POST /invoices`, plus `id` | the desktop only sends it online |
+| `payment.record` | same as `POST /payments`, plus `id` | provisional unless `atForm`; above-balance payments are rejected; the parent is notified |
+| `payment.handBack` | `{ studentId, amountMinor, refusedOpId?, reason?, note? }` | records (in the audit log) that money from a refused `payment.record` was handed back, so it is accounted for |
 
-Statuses: `applied`, `conflict` (the conflicting part was not saved), `rejected` (not allowed or
-not valid; `error` explains). Sending the same `opId` again returns the stored outcome with
-`replayed: true`.
+| Status | Meaning |
+|---|---|
+| `applied` | saved |
+| `conflict` | someone else changed part of it meanwhile. That part was not saved, the rest was |
+| `rejected` | not allowed or not valid; `error` explains. Nothing was saved |
+| `failed` | the server went wrong on this change. Nothing was saved, the other changes went on, and the same change can be sent again |
 
-Saves what fits: a register or scores taken offline may name pupils who have since moved class,
-or whose admission was refused. Everyone else is saved, and those pupils come back in
-`leftOut: [{ studentId, name, reason: "moved" | "not_found", className }]`. Only when nobody fits
-is the change rejected (with `error.details.leftOut`). The same requests made online stay all or
-nothing, so the screen shows the problem at once.
+If the database can't be reached the whole request fails (`500`): send everything again later.
+
+**Saving for some of the pupils.** A register or scores may name pupils who have since moved class,
+or who are not on the records. With `atForm` nothing is saved and the change is rejected, so the
+person can put it right; the refusal is not stored, so the same change can still be sent without
+`atForm`. Without it, everyone else is saved. Either way those pupils are listed in
+`leftOut: [{ studentId, name, reason: "moved" | "not_found", className }]` (in `error.details` when
+rejected). A change nobody fits is always rejected.
 
 ## Subscription
 
@@ -278,8 +294,8 @@ staff tokens are refused here.
 | GET | `/parent/notices` | parent | notices to the whole school of any child, or to a child's class (last 50) |
 | PUT / DELETE | `/parent/push-token` | parent | `{ token, platform: "android" \| "ios" }`: the Expo push token of this phone |
 
-Push notifications go to parents when: a notice is sent, a payment (cash or online) is recorded for
-their child, and a term's results are published.
+Push notifications go to parents when: a notice is sent, a payment is recorded for their child (taken at
+the school, paid online, or found by the daily check with Paystack), and a term's results are published.
 
 ## Reports built in the background
 

@@ -157,6 +157,34 @@ describe('changes made offline', () => {
     expect(outbox.syncState().reviews).toHaveLength(0)
   })
 
+  it('keeps a change waiting when the server goes wrong on it, and sends the others', async () => {
+    const { api, refreshOfflineCopy, outbox, connection } = await signedIn()
+    await refreshOfflineCopy()
+    online = false
+    await api.saveAttendance({ classId: 'c1', date: '2026-09-08', records: [{ studentId: 'st1', status: 'absent' }] })
+    await api.saveAttendance({ classId: 'c2', date: '2026-09-08', records: [{ studentId: 'st3', status: 'present' }] })
+    const [first, second] = outbox.syncState().pending.map((c) => c.opId)
+
+    online = true
+    let broken = true
+    respond = (c) => c.url.endsWith('/sync/push')
+      ? json(200, { results: c.body.operations.map((o: { opId: string }) => broken && o.opId === first
+        ? { opId: o.opId, status: 'failed', error: { code: 'internal', message: 'Something went wrong' } }
+        : { opId: o.opId, status: 'applied' }) })
+      : json(200, [])
+    connection.markOnline()
+    await outbox.pushChanges()
+    expect(outbox.syncState().pending.map((c) => c.opId)).toEqual([first])
+    expect(outbox.syncState().reviews).toEqual([])
+
+    broken = false
+    await outbox.pushChanges()
+    expect(outbox.syncState().pending).toEqual([])
+    const sent = calls.filter((c) => c.url.endsWith('/sync/push')).map((c) => c.body.operations.map((o: { opId: string }) => o.opId))
+    expect(sent.at(-2)).toEqual([first, second])
+    expect(sent.at(-1)).toEqual([first])
+  })
+
   it('stops accepting changes after 7 days without reaching the server', async () => {
     const { api, connection } = await signedIn()
     online = false

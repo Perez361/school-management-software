@@ -7,6 +7,7 @@
  *             "partial" so someone sees who was left out.
  *   conflict  someone changed the same thing meanwhile: kept for review
  *   rejected  not allowed / not valid: kept for review with the reason
+ *   failed    the server went wrong on this one: it stays queued, to be sent again
  *
  * A correction made before the change it corrects was sent folds into it
  * (see foldTarget), so a register taken and then corrected is one change.
@@ -235,7 +236,7 @@ export async function enqueue(
 
 interface PushResult {
   opId: string
-  status: 'applied' | 'conflict' | 'rejected'
+  status: 'applied' | 'conflict' | 'rejected' | 'failed'
   conflicts?: unknown[]
   error?: Review['error']
   leftOut?: LeftOut[]
@@ -272,7 +273,7 @@ export function pushChanges(): Promise<void> {
         )
         for (const r of res.results) {
           const change = batch.find((c) => c.opId === r.opId)
-          if (!change) continue
+          if (!change || r.status === 'failed') continue
           const leftOut = r.leftOut ?? (r.error?.details as { leftOut?: LeftOut[] } | undefined)?.leftOut
           if (r.status === 'applied') {
             applied++

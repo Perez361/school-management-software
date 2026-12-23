@@ -17,12 +17,12 @@ const positiveMoney = money.min(1, 'Amount must be more than zero')
 async function createInvoice(
   tx: Tx,
   schoolId: string,
-  input: { studentId: string; termId: string; dueOn?: string | null; notes?: string | null; lines: { feeItemId?: string | null; description: string; amountMinor: number }[] },
+  input: { id?: string; studentId: string; termId: string; dueOn?: string | null; notes?: string | null; lines: { feeItemId?: string | null; description: string; amountMinor: number }[] },
 ) {
   const year = new Date().getUTCFullYear()
   const invoiceNo = `INV-${year}-${pad(await nextNumber(tx, schoolId, `invoice:${year}`), 5)}`
   const invoice = await tx.insertInto('studentInvoices').values({
-    schoolId, studentId: input.studentId, termId: input.termId, invoiceNo,
+    ...(input.id ? { id: input.id } : {}), schoolId, studentId: input.studentId, termId: input.termId, invoiceNo,
     status: 'issued', issuedAt: new Date(), dueOn: input.dueOn ?? null, notes: input.notes ?? null,
   }).returning('id').executeTakeFirstOrThrow()
   await tx.insertInto('invoiceLines')
@@ -47,6 +47,27 @@ function selectInvoices(tx: Tx) {
     .where('i.deletedAt', 'is', null)
 }
 
+export const invoiceInput = z.object({
+  studentId: z.uuid(),
+  termId: z.uuid().optional(),
+  dueOn: isoDate.nullish(),
+  notes: optionalText(),
+  lines: z.array(z.object({
+    feeItemId: z.uuid().nullish(),
+    description: z.string().trim().min(1).max(200),
+    amountMinor: money,
+  })).min(1).max(50),
+})
+
+/** Bills one student. The desktop chooses the `id`, so sending it twice can't bill them twice. */
+export async function billStudent(tx: Tx, actor: Actor, input: z.infer<typeof invoiceInput> & { id?: string }) {
+  await mustExist(tx, 'students', input.studentId, 'Student')
+  const termId = await resolveTermId(tx, input.termId)
+  const id = await createInvoice(tx, actor.schoolId, { ...input, termId })
+  await writeAudit(tx, actor, { action: 'invoice.create', entity: 'student_invoices', entityId: id })
+  return selectInvoices(tx).where('i.id', '=', id).executeTakeFirstOrThrow()
+}
+
 export const paymentInput = z.object({
   studentId: z.uuid(),
   invoiceId: z.uuid().nullish(),
@@ -58,7 +79,9 @@ export const paymentInput = z.object({
 
 /**
  * Records a payment taken at the school and issues the receipt number.
- * `id` and `isProvisional` are set for cash taken on a desktop while offline.
+ * The desktop chooses the `id`, so sending it twice can't record it twice.
+ * `isProvisional`: it waited on the computer, so the payer left with a
+ * provisional receipt.
  */
 export async function recordPayment(
   tx: Tx, actor: Actor,
@@ -194,27 +217,9 @@ export const feeRoutes: FastifyPluginAsyncZod<{ db: Database; push: Push }> = as
 
   app.post('/invoices', {
     config: billing,
-    schema: {
-      body: z.object({
-        studentId: z.uuid(),
-        termId: z.uuid().optional(),
-        dueOn: isoDate.nullish(),
-        notes: optionalText(),
-        lines: z.array(z.object({
-          feeItemId: z.uuid().nullish(),
-          description: z.string().trim().min(1).max(200),
-          amountMinor: money,
-        })).min(1).max(50),
-      }),
-    },
+    schema: { body: invoiceInput },
   }, async (request, reply) => {
-    const created = await request.withSchool(async (tx) => {
-      await mustExist(tx, 'students', request.body.studentId, 'Student')
-      const termId = await resolveTermId(tx, request.body.termId)
-      const id = await createInvoice(tx, request.staff().schoolId, { ...request.body, termId })
-      await request.audit(tx, { action: 'invoice.create', entity: 'student_invoices', entityId: id })
-      return selectInvoices(tx).where('i.id', '=', id).executeTakeFirstOrThrow()
-    })
+    const created = await request.withSchool((tx) => billStudent(tx, request.staff(), request.body))
     return reply.status(201).send(created)
   })
 

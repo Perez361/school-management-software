@@ -30,7 +30,7 @@ const assessmentFilter = z.object({
 
 /**
  * The class of each student among the given ids; refused if any is missing.
- * Changes made offline (`saveWhatFits`) may name pupils whose admission was
+ * Changes that waited (`saveWhatFits`) may name pupils whose admission was
  * refused or who were deleted meanwhile: those are listed in `leftOut`, and
  * only refused if every one is missing.
  */
@@ -40,9 +40,10 @@ async function studentsById(tx: Tx, ids: string[], saveWhatFits = false) {
     .where('id', 'in', unique).where('deletedAt', 'is', null).execute()
   const classOf = new Map(rows.map((r) => [r.id, r.classId]))
   const missing = unique.filter((id) => !classOf.has(id))
-  if (missing.length > 0 && !saveWhatFits) throw badRequest('One or more students were not found')
-  if (missing.length > 0 && classOf.size === 0) throw badRequest('None of these students were found', { leftOut: await whyLeftOut(tx, missing) })
-  return { classOf, leftOut: await whyLeftOut(tx, missing) }
+  const leftOut = await whyLeftOut(tx, missing)
+  if (missing.length > 0 && !saveWhatFits) throw badRequest('One or more students were not found', { leftOut })
+  if (missing.length > 0 && classOf.size === 0) throw badRequest('None of these students were found', { leftOut })
+  return { classOf, leftOut }
 }
 
 const entryFields = {
@@ -89,9 +90,8 @@ export const resultsInput = z.object({
     ca: z.number().min(0).max(50),
     exam: z.number().min(0).max(100),
     /**
-     * Offline saves send the result as the desktop last saw it (null: none
-     * yet). If it has changed on the server since, the entry is a conflict
-     * and is not saved. Online saves leave it out.
+     * The result as the desktop last saw it (null: none yet). If it has
+     * changed on the server since, the entry is a conflict and is not saved.
      */
     base: z.object({ ca: z.number(), exam: z.number() }).nullable().optional(),
   })).min(1).max(500),
@@ -120,7 +120,9 @@ export async function saveResults(tx: Tx, actor: Actor, input: z.infer<typeof re
   const withBase = entries.filter((e) => e.base !== undefined)
   const current = withBase.length === 0 ? [] : await tx.selectFrom('results').select(['studentId', 'ca', 'exam'])
     .where('subjectId', '=', subjectId).where('termId', '=', termId).where('deletedAt', 'is', null)
-    .where('studentId', 'in', withBase.map((e) => e.studentId)).execute()
+    .where('studentId', 'in', withBase.map((e) => e.studentId))
+    // Two people saving at the same moment: the second waits, then sees the first one's scores.
+    .orderBy('id').forUpdate().execute()
   for (const e of entries) {
     if (e.base !== undefined) {
       const now = current.find((c) => c.studentId === e.studentId) ?? null

@@ -1,6 +1,6 @@
 // Test helpers: a real app against the Neon dev branch (DATABASE_URL_UNPOOLED),
 // plus throwaway schools that are purged afterwards.
-import { randomBytes } from 'node:crypto'
+import { randomBytes, randomInt } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { createDb, type Database } from '@sms/db'
@@ -35,7 +35,7 @@ export interface TestSchool {
   refreshToken: string
 }
 
-export async function setUp(options: { authRateLimit?: number; paystack?: Paystack; accessCacheMs?: number; storage?: FileStorage; push?: Push; sms?: Sms | null } = {}): Promise<TestContext> {
+export async function setUp(options: { authRateLimit?: number; paystack?: Paystack; accessCacheMs?: number; storage?: FileStorage; push?: Push; sms?: Sms | null; wrapDb?: (db: Database) => Database } = {}): Promise<TestContext> {
   const config = loadConfig({
     NODE_ENV: 'test',
     DATABASE_URL: databaseUrl,
@@ -45,7 +45,9 @@ export async function setUp(options: { authRateLimit?: number; paystack?: Paysta
   })
   const db = createDb({ connectionString: databaseUrl!, max: 4 })
   const app = await buildApp({
-    config, db, logger: false,
+    config, logger: false,
+    // wrapDb: lets a test make the app's database misbehave (ctx.db stays the real one).
+    db: options.wrapDb ? options.wrapDb(db) : db,
     authRateLimit: options.authRateLimit ?? 1000,
     paystack: options.paystack ?? null,
     accessCacheMs: options.accessCacheMs,
@@ -190,6 +192,26 @@ export function fakePush() {
     },
   }
   return { push, sent }
+}
+
+/**
+ * Adds a parent who has the parents' app on one phone, so notifications reach
+ * fakePush(). Call remove() at the end: the login outlives the purged school.
+ */
+export async function addParentWithApp(ctx: TestContext, admin: ReturnType<typeof as>, name: string) {
+  const phone = `+23324${String(randomInt(0, 10_000_000)).padStart(7, '0')}`
+  const parentId = (await admin.post('/parents', { name, phone })).body.id as string
+  const userId = await ctx.db.withBypass(async (tx) => {
+    const { id } = await tx.insertInto('users').values({ role: 'parent', name, phone }).returning('id').executeTakeFirstOrThrow()
+    await tx.updateTable('parents').set({ userId: id }).where('id', '=', parentId).execute()
+    await tx.insertInto('pushTokens').values({ userId: id, token: `ExponentPushToken[test-${id}]`, platform: 'android' }).execute()
+    return id
+  })
+  const remove = () => ctx.db.withBypass(async (tx) => {
+    await tx.updateTable('parents').set({ userId: null }).where('userId', '=', userId).execute()
+    await tx.deleteFrom('users').where('id', '=', userId).execute()
+  })
+  return { parentId, remove }
 }
 
 /** Records text messages instead of sending them. */

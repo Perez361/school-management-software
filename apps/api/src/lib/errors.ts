@@ -102,9 +102,14 @@ function fromPostgres(err: PgError): AppError | null {
       // Raised by our own triggers (e.g. "school_id cannot be changed").
       return badRequest(err.message)
     default:
-      return null
+      // Class 22: a value the database can't hold (too large, unreadable text …).
+      return err.code?.length === 5 && err.code.startsWith('22') ? badRequest('Some values are not valid') : null
   }
 }
+
+/** The reason a request can't be carried out as asked, or null if the server itself went wrong. */
+export const asRefusal = (error: unknown): AppError | null =>
+  error instanceof AppError ? error : fromPostgres(error as PgError)
 
 export function errorHandler(error: FastifyError | AppError | Error, request: FastifyRequest, reply: FastifyReply) {
   if (hasZodFastifySchemaValidationErrors(error)) {
@@ -120,7 +125,7 @@ export function errorHandler(error: FastifyError | AppError | Error, request: Fa
     })
   }
 
-  const appError = error instanceof AppError ? error : fromPostgres(error as PgError)
+  const appError = asRefusal(error)
   if (appError) {
     return reply.status(appError.status).send({
       error: { code: appError.code, message: appError.message, ...(appError.details ? { details: appError.details } : {}) },

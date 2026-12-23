@@ -35,7 +35,9 @@ export function selectStudents(tx: Tx) {
     .where('s.deletedAt', 'is', null)
 }
 
-/** Adds a student. `id` is set when the student was added on a desktop while offline. */
+export const findStudent = (tx: Tx, id: string) => selectStudents(tx).where('s.id', '=', id).executeTakeFirst()
+
+/** Adds a student. The desktop chooses the `id`, so sending it twice can't add them twice. */
 export async function createStudent(tx: Tx, actor: Actor, input: z.infer<typeof studentBody> & { id?: string }) {
   const { studentNo, id, ...fields } = input
   await mustExist(tx, 'classes', fields.classId, 'Class')
@@ -98,7 +100,7 @@ export const studentRoutes: FastifyPluginAsyncZod = async (app) => {
 
   app.get('/students/:id', { config: { access: 'students' }, schema: { params: idParams } }, async (request) =>
     request.withSchool(async (tx) => {
-      const student = await selectStudents(tx).where('s.id', '=', request.params.id).executeTakeFirst()
+      const student = await findStudent(tx, request.params.id)
       if (!student) throw notFound('Student')
       return student
     }))

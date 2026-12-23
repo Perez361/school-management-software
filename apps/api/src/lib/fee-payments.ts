@@ -17,6 +17,7 @@ import { sql } from 'kysely'
 import { priceOnlineFeePayment, type OnlineFeePrice } from '../fee-pricing.js'
 import { AppError, badRequest, conflict, notFound } from './errors.js'
 import type { Paystack, PaystackTransaction } from './paystack.js'
+import { notifyPaymentReceived, type Push } from './push.js'
 import { nextNumber, pad } from './school-setup.js'
 
 export const FEE_PURPOSE = 'school_fee'
@@ -261,9 +262,10 @@ const PENDING_GRACE_MS = 60 * 60_000
 
 /**
  * Compares one UTC day of Paystack's school-fee payments with ours, for every
- * school (or one), and saves the result per school.
+ * school (or one), and saves the result per school. Payments nobody had
+ * confirmed are recorded, and their parents told.
  */
-export async function reconcileFees(db: Database, paystack: Paystack, day: string, onlySchoolId?: string): Promise<ReconciliationResult[]> {
+export async function reconcileFees(db: Database, paystack: Paystack, push: Push, day: string, onlySchoolId?: string): Promise<ReconciliationResult[]> {
   const from = new Date(`${day}T00:00:00.000Z`)
   const to = new Date(from.getTime() + 86_400_000)
 
@@ -298,6 +300,7 @@ export async function reconcileFees(db: Database, paystack: Paystack, day: strin
       continue
     }
     const outcome = await db.withBypass((tx) => settleFeeCheckout(tx, txn.reference, txn))
+    if (outcome?.fresh && outcome.paymentId) await notifyPaymentReceived(db, push, outcome.paymentId)
     if (outcome?.status === 'success') r.fixed++
     else r.problems.push({ kind: 'not_recorded', reference: txn.reference, detail: 'Paystack has this payment as successful but it could not be recorded. Check the amount.' })
   }
@@ -326,6 +329,7 @@ export async function reconcileFees(db: Database, paystack: Paystack, day: strin
       // A checkout left pending: settle it either way so it stops waiting.
       const outcome = await db.withBypass((tx) => settleFeeCheckout(tx, row.reference,
         txn ?? { reference: row.reference, status: 'abandoned', amount: 0, currency: 'GHS', channel: null, paidAt: null }, { final: true }))
+      if (outcome?.fresh && outcome.paymentId) await notifyPaymentReceived(db, push, outcome.paymentId)
       if (outcome?.status === 'success') { r.checked++; r.fixed++ }
     }
   }
@@ -357,14 +361,14 @@ export const yesterday = (now = new Date()) => new Date(now.getTime() - 86_400_0
  * Render plan sleeps when idle, so this checks every hour and catches up on
  * the next wake; a missed day can also be run from the desktop.
  */
-export function startDailyReconciliation(db: Database, paystack: Paystack, log: { info: (o: object, m: string) => void; error: (o: object, m: string) => void }) {
+export function startDailyReconciliation(db: Database, paystack: Paystack, push: Push, log: { info: (o: object, m: string) => void; error: (o: object, m: string) => void }) {
   let lastDay: string | null = null
   const tick = async () => {
     const day = yesterday()
     if (day === lastDay) return
     const done = await db.withBypass((tx) => tx.selectFrom('feeReconciliations').select('id').where('day', '=', day).limit(1).executeTakeFirst())
     if (done) { lastDay = day; return }
-    const results = await reconcileFees(db, paystack, day)
+    const results = await reconcileFees(db, paystack, push, day)
     lastDay = day
     log.info({ day, schools: results.length, problems: results.reduce((n, r) => n + r.problems.length, 0) }, 'fee reconciliation ran')
   }

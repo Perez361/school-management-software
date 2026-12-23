@@ -4,7 +4,7 @@
 import { createHmac } from 'node:crypto'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { priceOnlineFeePayment } from '../src/fee-pricing.js'
-import { addStaffLogin, as, fakePaystack, hasDatabase, setUp, signUpSchool, TEST_PAYSTACK_KEY, type TestContext, type TestSchool } from './helpers.js'
+import { addParentWithApp, addStaffLogin, as, fakePaystack, fakePush, hasDatabase, setUp, signUpSchool, TEST_PAYSTACK_KEY, type TestContext, type TestSchool } from './helpers.js'
 
 describe('online fee price', () => {
   it('adds Paystack’s fee on top for the parent and takes 1.5% for the platform', () => {
@@ -19,11 +19,13 @@ describe('online fee price', () => {
 
 describe.skipIf(!hasDatabase)('school fees paid online', () => {
   const paystack = fakePaystack()
+  const phones = fakePush()
   let ctx: TestContext
   let school: TestSchool
   let admin: ReturnType<typeof as>
   let accountant: ReturnType<typeof as>
   let studentId: string
+  let parent: Awaited<ReturnType<typeof addParentWithApp>> | undefined
 
   function webhook(body: unknown) {
     const raw = JSON.stringify(body)
@@ -47,7 +49,7 @@ describe.skipIf(!hasDatabase)('school fees paid online', () => {
   const balance = async (invoiceId: string) => (await admin.get(`/invoices/${invoiceId}`)).body.balanceMinor as number
 
   beforeAll(async () => {
-    ctx = await setUp({ paystack: paystack.client, accessCacheMs: 0 })
+    ctx = await setUp({ paystack: paystack.client, push: phones.push, accessCacheMs: 0 })
     school = await signUpSchool(ctx, 'Fee School')
     admin = as(ctx, school.token)
     accountant = as(ctx, (await addStaffLogin(ctx, school, 'accountant')).token)
@@ -67,7 +69,10 @@ describe.skipIf(!hasDatabase)('school fees paid online', () => {
     await ctx.db.withBypass((tx) => tx.updateTable('schools').set({ email: 'office@feeschool.example' }).where('id', '=', school.id).execute())
   })
 
-  afterAll(async () => { await ctx?.close() })
+  afterAll(async () => {
+    await parent?.remove()
+    await ctx?.close()
+  })
 
   it('cannot take online payments until the school says where the money goes', async () => {
     const id = await invoice(50_000)
@@ -215,6 +220,9 @@ describe.skipIf(!hasDatabase)('school fees paid online', () => {
     const { reference } = (await accountant.post('/fees/checkout', { invoiceId: id })).body
     paystack.pay(reference) // no webhook, nobody checked
     expect(await balance(id)).toBe(60_000)
+    parent = await addParentWithApp(ctx, admin, 'Adjoa Mensah')
+    await admin.patch(`/students/${studentId}`, { parentId: parent.parentId })
+    phones.sent.length = 0
 
     const today = new Date().toISOString().slice(0, 10)
     const run = await accountant.post('/fees/reconciliation', { day: today })
@@ -225,6 +233,10 @@ describe.skipIf(!hasDatabase)('school fees paid online', () => {
     expect(run.body.problems[0]).toMatchObject({ kind: 'not_recorded' })
     expect(run.body.matched).toBeGreaterThanOrEqual(3)
     expect(await balance(id)).toBe(0)
+
+    // The parents' app said "if it goes through, you'll get a notification". Only for the payment just found.
+    await expect.poll(() => phones.sent.length, { timeout: 15_000 }).toBe(1)
+    expect(phones.sent[0].message.body).toMatch(/received GH₵ 600\.00 for Kofi Mensah \(receipt RCT-/)
 
     const history = (await accountant.get('/fees/reconciliation')).body
     expect(history[0]).toMatchObject({ day: today, fixed: 1 })

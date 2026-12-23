@@ -60,8 +60,8 @@ export async function buildApp({ config, db, authRateLimit = 10, logger, paystac
     origin: config.corsOrigins,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
     allowedHeaders: ['Authorization', 'Content-Type'],
-    // So the desktop can read a download's file name.
-    exposedHeaders: ['Content-Disposition'],
+    // So the desktop can read a download's file name, and the server's clock (to correct its own).
+    exposedHeaders: ['Content-Disposition', 'Date'],
   })
   // Off by default; sign-in routes opt in with config.rateLimit.
   await app.register(rateLimit, { global: false })

@@ -16,14 +16,18 @@ export const attendanceInput = z.object({
 })
 
 /**
- * Takes (or corrects) the register for a class on one day. Last save wins per
- * student and day.
+ * Takes (or corrects) the register for a class on one day. For each student
+ * the mark taken later (`takenAt`) is kept, whichever arrives first; those who
+ * already had a later one are listed in `keptLater`.
  *
- * A register taken offline (`saveWhatFits`) may name pupils who have since
- * moved class or were never admitted: everyone still in the class is saved
- * and the rest are listed in `leftOut`. Nothing is saved if nobody fits.
+ * A register that waited on a computer (`saveWhatFits`) may name pupils who
+ * have since moved class or were never admitted: everyone still in the class
+ * is saved and the rest are listed in `leftOut`. Nothing is saved if nobody fits.
  */
-export async function saveAttendance(tx: Tx, actor: Actor, input: z.infer<typeof attendanceInput>, { saveWhatFits = false } = {}) {
+export async function saveAttendance(
+  tx: Tx, actor: Actor, input: z.infer<typeof attendanceInput>,
+  { saveWhatFits = false, takenAt = new Date() }: { saveWhatFits?: boolean; takenAt?: Date } = {},
+) {
   const { classId, date } = input
   await mustExist(tx, 'classes', classId, 'Class')
   const termId = await resolveTermId(tx, input.termId)
@@ -31,21 +35,25 @@ export async function saveAttendance(tx: Tx, actor: Actor, input: z.infer<typeof
   const inClass = new Set((await tx.selectFrom('students').select('id')
     .where('id', 'in', ids).where('classId', '=', classId).where('deletedAt', 'is', null).execute()).map((s) => s.id))
   const missing = ids.filter((id) => !inClass.has(id))
-  if (missing.length > 0 && !saveWhatFits) throw badRequest('Some students are not in this class')
-  if (missing.length > 0 && inClass.size === 0) {
-    throw badRequest('None of these students are in this class any more', { leftOut: await whyLeftOut(tx, missing) })
-  }
-  const records = input.records.filter((r) => inClass.has(r.studentId))
+  const leftOut = await whyLeftOut(tx, missing)
+  if (missing.length > 0 && !saveWhatFits) throw badRequest('Some students are not in this class', { leftOut })
+  if (missing.length > 0 && inClass.size === 0) throw badRequest('None of these students are in this class any more', { leftOut })
 
-  for (const r of records) {
-    await tx.insertInto('attendance')
-      .values({ schoolId: actor.schoolId, studentId: r.studentId, classId, termId, date, status: r.status })
-      .onConflict((oc) => oc.columns(['studentId', 'date']).where('deletedAt', 'is', null)
-        .doUpdateSet({ status: r.status, classId, termId }))
-      .execute()
-  }
-  await writeAudit(tx, actor, { action: 'attendance.save', entity: 'attendance', data: { classId, date, count: records.length } })
-  return { saved: records.length, leftOut: await whyLeftOut(tx, missing) }
+  // One mark per student (the last, if named twice), always in the same order
+  // so two registers saved at once can't lock each other out.
+  const marks = [...new Map(input.records.filter((r) => inClass.has(r.studentId)).map((r) => [r.studentId, r.status]))]
+    .sort(([a], [b]) => a.localeCompare(b))
+  const saved = new Set((await tx.insertInto('attendance')
+    .values(marks.map(([studentId, status]) => ({ schoolId: actor.schoolId, studentId, classId, termId, date, status, takenAt })))
+    .onConflict((oc) => oc.columns(['studentId', 'date']).where('deletedAt', 'is', null)
+      .doUpdateSet((eb) => ({
+        status: eb.ref('excluded.status'), classId: eb.ref('excluded.classId'),
+        termId: eb.ref('excluded.termId'), takenAt: eb.ref('excluded.takenAt'),
+      }))
+      .whereRef('attendance.takenAt', '<=', 'excluded.takenAt'))
+    .returning('studentId').execute()).map((r) => r.studentId))
+  await writeAudit(tx, actor, { action: 'attendance.save', entity: 'attendance', data: { classId, date, count: saved.size } })
+  return { saved: saved.size, keptLater: marks.map(([id]) => id).filter((id) => !saved.has(id)), leftOut }
 }
 
 const countByStatus = {

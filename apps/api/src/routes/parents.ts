@@ -16,7 +16,10 @@ export const parentBody = z.object({
 
 const PARENT_COLUMNS = ['id', 'name', 'phone', 'email', 'address', 'photoUrl'] as const
 
-/** Adds a parent. `id` is set when the parent was added on a desktop while offline. */
+export const findParent = (tx: Tx, id: string) => tx.selectFrom('parents').select([...PARENT_COLUMNS])
+  .where('id', '=', id).where('deletedAt', 'is', null).executeTakeFirst()
+
+/** Adds a parent. The desktop chooses the `id`, so sending it twice can't add them twice. */
 export async function createParent(tx: Tx, actor: Actor, input: z.infer<typeof parentBody> & { id?: string }) {
   const { id, ...fields } = input
   const row = await tx.insertInto('parents').values({ ...(id ? { id } : {}), schoolId: actor.schoolId, ...fields })
@@ -60,9 +63,7 @@ export const parentRoutes: FastifyPluginAsyncZod = async (app) => {
 
   app.get('/parents/:id', { config: { access: 'parents' }, schema: { params: idParams } }, async (request) =>
     request.withSchool(async (tx) => {
-      const parent = await tx.selectFrom('parents')
-        .select(['id', 'name', 'phone', 'email', 'address', 'photoUrl'])
-        .where('id', '=', request.params.id).where('deletedAt', 'is', null).executeTakeFirst()
+      const parent = await findParent(tx, request.params.id)
       if (!parent) throw notFound('Parent')
       const students = await tx.selectFrom('students as s')
         .innerJoin('classes as c', 'c.id', 's.classId')
