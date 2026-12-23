@@ -1,22 +1,29 @@
 /**
- * Changes made while offline wait here, then go to POST /sync/push as soon as
- * the server is reachable. Each has an id made on this computer, so sending
- * it twice is harmless. The server's answer for each:
- *   applied   removed from the queue. If it named pupils the server could not
- *             save it for (moved class, not on the records), it is kept as
- *             "partial" so someone sees who was left out.
+ * Every save that also works offline goes through here (docs/adr/0001). It is
+ * kept on this computer with a permanent id, then sent to POST /sync/push, in
+ * the order the changes were made. The id makes sending it twice harmless.
+ *
+ * save() waits up to 10 seconds for the answer, for the person at the form.
+ * Until the server has answered, the change is a waiting change. The answers:
+ *   applied   done. If it named pupils the server could not save it for (moved
+ *             class, not on the records), it is kept as "partial" so someone
+ *             sees who was left out.
  *   conflict  someone changed the same thing meanwhile: kept for review
- *   rejected  not allowed / not valid: kept for review with the reason
- *   failed    the server went wrong on this one: it stays queued, to be sent again
+ *   rejected  not allowed / not valid. At the form the person is told, and
+ *             nothing is kept; otherwise it is kept for review with the reason
+ *   failed    the server went wrong on this one: tried again later, and kept
+ *             for review after the third time, so it can't hold up the rest
  *
  * A correction made before the change it corrects was sent folds into it
  * (see foldTarget), so a register taken and then corrected is one change.
- * Refused cash is never just dismissed: someone keeps it as credit or records
- * that it was handed back. These rules were worked out with the prototype in
+ * A payment that could not be recorded is never just dismissed: the money was
+ * received. These rules were worked out with the prototype in
  * offline-changes.prototype.html.
  */
+import { SAVE_WAIT_MS } from '../config'
 import { currentSession, onSessionChange, request, ApiError } from '../http'
 import { getDevice } from '../platform'
+import { now } from './clock'
 import { connectionStatus, isReadOnly, onConnectionChange } from './connection'
 import { local } from './store'
 
@@ -25,6 +32,7 @@ export type ChangeType =
   | 'student.create' | 'student.update'
   | 'parent.create' | 'parent.update'
   | 'payment.record' | 'payment.handBack'
+  | 'invoice.create' // online only: never kept here (see sendNow)
 
 export interface QueuedChange {
   opId: string
@@ -35,9 +43,18 @@ export interface QueuedChange {
   madeAt: string
   userId: string
   schoolId: string
+  /** Its place in the queue: the clock can be put back, this can't. */
+  order?: number
   /** When it was first sent. From then on nothing folds into it: the server may already have it. */
   sentAt?: string
+  /** How often the server went wrong on it, and when it last did (this computer's clock). */
+  tries?: number
+  triedAt?: number
 }
+
+/** Just the change, without what the server has said about it so far. */
+const asMade = ({ opId, type, payload, label, madeAt, userId, schoolId, order, sentAt }: QueuedChange): QueuedChange =>
+  ({ opId, type, payload, label, madeAt, userId, schoolId, order, sentAt })
 
 /** A pupil the server could not save a change for (the API's LeftOut). */
 export interface LeftOut {
@@ -49,8 +66,11 @@ export interface LeftOut {
 }
 
 export interface Review extends QueuedChange {
-  /** partial: saved for everyone except the pupils in leftOut. */
-  status: 'conflict' | 'rejected' | 'partial'
+  /**
+   * partial: saved for everyone except the pupils in leftOut.
+   * failed: the server kept going wrong on it, so nothing was saved; it can be sent again.
+   */
+  status: 'conflict' | 'rejected' | 'partial' | 'failed'
   conflicts?: unknown[]
   error?: { code: string; message: string; details?: unknown }
   leftOut?: LeftOut[]
@@ -68,6 +88,11 @@ let state: SyncState = { pending: [], reviews: [], pushing: false, lastSyncAt: n
 const listeners = new Set<() => void>()
 const syncedListeners = new Set<() => void>()
 
+function update(changed: Partial<SyncState>) {
+  state = { ...state, ...changed }
+  listeners.forEach((fn) => fn())
+}
+
 export function syncState(): SyncState {
   return state
 }
@@ -78,17 +103,31 @@ export function subscribeSync(fn: () => void): () => void {
   return () => listeners.delete(fn)
 }
 
-/** Called after changes were applied on the server (screens re-fetch). */
+/** Called after changes nobody was waiting for were saved on the server (screens re-fetch). */
 export function onSynced(fn: () => void): () => void {
   syncedListeners.add(fn)
   return () => syncedListeners.delete(fn)
 }
 
+/** Something to tell the person about a save they just made. */
+export interface SaveNotice {
+  /** waiting: kept here, not answered yet. conflict: saved, except what someone else changed meanwhile. */
+  kind: 'waiting' | 'conflict'
+  label: string
+}
+const noticeListeners = new Set<(n: SaveNotice) => void>()
+
+export function onSaveNotice(fn: (n: SaveNotice) => void): () => void {
+  noticeListeners.add(fn)
+  return () => noticeListeners.delete(fn)
+}
+
+/** The signed-in user's, in the order they were made. */
 function mine<T extends QueuedChange>(rows: T[]): T[] {
   const s = currentSession()
   if (!s) return []
   return rows.filter((r) => r.userId === s.user.id && r.schoolId === s.school.id)
-    .sort((a, b) => a.madeAt.localeCompare(b.madeAt))
+    .sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || a.madeAt.localeCompare(b.madeAt))
 }
 
 /**
@@ -110,8 +149,7 @@ export async function refreshSyncState(): Promise<void> {
     local.all<Review>('reviews'),
     local.get<string>('meta', 'lastSyncAt'),
   ])
-  state = { ...state, pending: mine(pending), reviews: mine(reviews), lastSyncAt: lastSyncAt ?? null }
-  listeners.forEach((fn) => fn())
+  update({ pending: mine(pending), reviews: mine(reviews), lastSyncAt: lastSyncAt ?? null })
 }
 
 /** Pending changes of one kind for the signed-in user (for showing them on screen before they sync). */
@@ -203,33 +241,104 @@ function merge(target: QueuedChange, change: QueuedChange): QueuedChange {
   }
 }
 
-/**
- * Saves a change made offline and tries to send it. `label` may be worked out
- * from the payload, so a folded change can say what it now holds.
- */
-export async function enqueue(
-  type: ChangeType,
-  payload: Record<string, unknown>,
-  label: string | ((payload: Record<string, unknown>) => string),
-): Promise<QueuedChange> {
+// ── Keeping a change on this computer ───────────────────────────────────────
+
+/** A label may be worked out from the payload, so a folded change can say what it now holds. */
+type Label = string | ((payload: Record<string, unknown>) => string)
+const labelOf = (label: Label, payload: Record<string, unknown>) => (typeof label === 'function' ? label(payload) : label)
+
+function newChange(type: ChangeType, payload: Record<string, unknown>, label: Label): QueuedChange {
   if (isReadOnly()) throw new ReadOnlyError()
   const session = currentSession()
   if (!session) throw new Error('Sign in again to save changes.')
-  const labelOf = (p: Record<string, unknown>) => (typeof label === 'function' ? label(p) : label)
-  const change: QueuedChange = {
-    opId: crypto.randomUUID(), type, payload, label: labelOf(payload),
-    madeAt: new Date().toISOString(), userId: session.user.id, schoolId: session.school.id,
+  return {
+    opId: crypto.randomUUID(), type, payload, label: labelOf(label, payload),
+    madeAt: now().toISOString(), userId: session.user.id, schoolId: session.school.id,
   }
-  const saved = await exclusive(async () => {
-    const target = foldTarget(mine(await local.all<QueuedChange>('outbox')), change)
-    const result = target ? merge(target, change) : change
-    if (target && !target.type.endsWith('.create')) result.label = labelOf(result.payload)
+}
+
+async function keep(change: QueuedChange, label: Label): Promise<QueuedChange> {
+  const kept = await exclusive(async () => {
+    const queue = mine(await local.all<QueuedChange>('outbox'))
+    const target = change.sentAt ? null : foldTarget(queue, change)
+    const result = target ? merge(target, change) : { ...change, order: (queue.at(-1)?.order ?? 0) + 1 }
+    if (target && !target.type.endsWith('.create')) result.label = labelOf(label, result.payload)
     await local.set('outbox', result.opId, result)
     return result
   })
   await refreshSyncState()
-  pushChanges().catch(() => {})
+  return kept
+}
+
+/** Keeps a change and sends it when it can, with nobody waiting for the answer. */
+export async function enqueue(type: ChangeType, payload: Record<string, unknown>, label: Label): Promise<QueuedChange> {
+  const kept = await keep(newChange(type, payload, label), label)
+  quietly(pushChanges())
+  return kept
+}
+
+// ── Saving from a form ──────────────────────────────────────────────────────
+
+/** `result` is what the server saved. waiting: it is on this computer, and will be sent. */
+export type Saved = { status: 'saved' | 'conflict'; result: unknown } | { status: 'waiting' }
+
+/** People still at a form, by the change they are waiting for. Not kept: closing the app is leaving the form. */
+const forms = new Map<string, { answer: (a: Saved | ApiError) => void; timer: ReturnType<typeof setTimeout> }>()
+
+/** Whoever takes the form answers it, so it is answered once. */
+function takeForm(opId: string) {
+  const form = forms.get(opId)
+  if (form) clearTimeout(form.timer)
+  forms.delete(opId)
+  return form
+}
+
+/**
+ * Saves a change for someone at a form: kept on this computer, sent, and
+ * answered within 10 seconds. Throws if the server refuses it; then nothing
+ * is kept, and they can put it right.
+ */
+export async function save(type: ChangeType, payload: Record<string, unknown>, label: Label): Promise<Saved> {
+  const change = newChange(type, payload, label)
+  const online = connectionStatus() === 'online'
+  // It goes out at once, so nothing may fold into it.
+  if (online) change.sentAt = change.madeAt
+  let kept: QueuedChange
+  try {
+    kept = await keep(change, label)
+  } catch {
+    // This computer can't keep anything (its disk is full, say): send it all the same.
+    if (!online) throw new Error('This computer could not keep the change (its disk may be full), and the server can’t be reached. Nothing was saved.')
+    const result = await sendNow(change).catch((e) => {
+      if (e instanceof ApiError && e.status > 0 && e.status < 500) throw e
+      throw new Error('The server did not answer, and this computer could not keep the change (its disk may be full). Check whether it was saved before trying again.')
+    })
+    return { status: 'saved', result }
+  }
+  const saved = !online ? { status: 'waiting' as const } : await new Promise<Saved>((resolve, reject) => {
+    forms.set(kept.opId, {
+      answer: (a) => (a instanceof ApiError ? reject(a) : resolve(a)),
+      timer: setTimeout(() => takeForm(kept.opId)?.answer({ status: 'waiting' }), SAVE_WAIT_MS),
+    })
+    quietly(pushChanges())
+  })
+  if (saved.status !== 'saved') {
+    const notice: SaveNotice = { kind: saved.status, label: kept.label }
+    noticeListeners.forEach((fn) => fn(notice))
+  }
   return saved
+}
+
+/**
+ * Sends one change without keeping it, for what only works online. Returns
+ * what the server saved, or throws. After an error with status 0 or 500 and
+ * up, it may or may not have been saved: send it again with the same opId.
+ */
+export async function sendNow(change: Outgoing): Promise<unknown> {
+  const [r] = await post([change], () => true)
+  if (r.status === 'applied') return r.result
+  if (r.status === 'conflict') throw new ApiError(409, 'conflict', 'Someone else changed this meanwhile. Open it again to see their version.')
+  throw refusal(r)
 }
 
 // ── Sending ─────────────────────────────────────────────────────────────────
@@ -237,87 +346,196 @@ export async function enqueue(
 interface PushResult {
   opId: string
   status: 'applied' | 'conflict' | 'rejected' | 'failed'
+  result?: unknown
   conflicts?: unknown[]
   error?: Review['error']
   leftOut?: LeftOut[]
 }
+type Outgoing = Pick<QueuedChange, 'opId' | 'type' | 'payload' | 'madeAt'>
 
-let pushing: Promise<void> | null = null
+/** Longer than the server takes to wake up, but not for ever. */
+const ANSWER_TIMEOUT_MS = 90_000
+const MAX_BATCH = 50
+/** The server takes 1 MB at a time; a pupil's photo can be most of that. */
+const MAX_BATCH_BYTES = 900_000
+/** A change the server went wrong on is tried this often, this far apart, before it is set aside. */
+const MAX_TRIES = 3
+const RETRY_AFTER_MS = 25_000
 
-/** Sends waiting changes, oldest first. Safe to call often. */
-export function pushChanges(): Promise<void> {
-  if (connectionStatus() === 'offline' || !currentSession()) return Promise.resolve()
-  pushing ??= (async () => {
+const refusal = ({ status, error }: PushResult) =>
+  new ApiError(status === 'failed' ? 500 : 400, error?.code ?? 'error', error?.message ?? 'The server could not save this.', error?.details)
+
+async function post(changes: Outgoing[], atForm: (opId: string) => boolean): Promise<PushResult[]> {
+  const device = await getDevice()
+  const { results } = await request<{ results: PushResult[] }>('POST', '/sync/push', {
+    deviceId: device.id,
+    operations: changes.map(({ opId, type, payload, madeAt }) => ({ opId, type, payload, madeAt, atForm: atForm(opId) })),
+  }, { timeoutMs: ANSWER_TIMEOUT_MS })
+  return results
+}
+
+/**
+ * The next changes to send together, marked as sent before they go: from here
+ * on, corrections wait as changes of their own. Changes are sent in order; one
+ * that builds on an earlier change (a register naming a pupil being added, a
+ * correction to a mark sheet) waits until that one has been answered.
+ */
+function nextBatch(tried: Set<string>, max: number): Promise<QueuedChange[]> {
+  return exclusive(async () => {
+    const batch: QueuedChange[] = []
+    const unanswered: string[] = []
+    let bytes = 0
+    for (const c of mine(await local.all<QueuedChange>('outbox'))) {
+      const payload = JSON.stringify(c.payload)
+      const held = tried.has(c.opId)
+        || (c.triedAt !== undefined && Math.abs(Date.now() - c.triedAt) < RETRY_AFTER_MS)
+        || unanswered.some((id) => payload.includes(id))
+      if (PEOPLE.has(c.type)) unanswered.push(String(c.payload.id))
+      if (c.type === 'result.save') unanswered.push(String(c.payload.subjectId))
+      if (held) continue
+      bytes += payload.length
+      if (batch.length === max || (batch.length > 0 && bytes > MAX_BATCH_BYTES)) break
+      batch.push(c)
+    }
+    const sentAt = now().toISOString()
+    const unsent = batch.filter((c) => !c.sentAt)
+    for (const c of unsent) c.sentAt = sentAt
+    if (unsent.length > 0) await local.setAll('outbox', unsent.map((c) => [c.opId, c]))
+    return batch
+  })
+}
+
+/** Sends everything that can go now, and deals with each answer. */
+async function sendWaiting(): Promise<void> {
+  const tried = new Set<string>()
+  let max = MAX_BATCH
+  while (connectionStatus() === 'online' && currentSession()) {
+    const batch = await nextBatch(tried, max)
+    if (batch.length === 0) return
+    update({ pushing: true })
+    const atForm = new Set(batch.map((c) => c.opId).filter((id) => forms.has(id)))
+    let paused = false
+    let results: PushResult[]
     try {
-      // Marked as sent before they go: from here on, corrections wait as changes of their own.
-      const queued = await exclusive(async () => {
-        const list = mine(await local.all<QueuedChange>('outbox'))
-        const now = new Date().toISOString()
-        for (const c of list) {
-          if (c.sentAt) continue
-          c.sentAt = now
-          await local.set('outbox', c.opId, c)
-        }
-        return list
-      })
-      if (queued.length === 0) return
-      state = { ...state, pushing: true }
-      listeners.forEach((fn) => fn())
-      const device = await getDevice()
-      let applied = 0
-      for (let i = 0; i < queued.length; i += 50) {
-        const batch = queued.slice(i, i + 50)
-        const res = await request<{ results: PushResult[] }>(
-          'POST', '/sync/push',
-          { deviceId: device.id, operations: batch.map(({ opId, type, payload, madeAt }) => ({ opId, type, payload, madeAt })) },
-        )
-        for (const r of res.results) {
-          const change = batch.find((c) => c.opId === r.opId)
-          if (!change || r.status === 'failed') continue
-          const leftOut = r.leftOut ?? (r.error?.details as { leftOut?: LeftOut[] } | undefined)?.leftOut
-          if (r.status === 'applied') {
-            applied++
-            if (leftOut?.length) {
-              const review: Review = { ...change, status: 'partial', leftOut, receivedAt: new Date().toISOString() }
-              await local.set('reviews', change.opId, review)
-            }
-          } else {
-            const review: Review = {
-              ...change, status: r.status, conflicts: r.conflicts, error: r.error,
-              ...(leftOut?.length ? { leftOut } : {}), receivedAt: new Date().toISOString(),
-            }
-            await local.set('reviews', change.opId, review)
-          }
-          await local.delete('outbox', change.opId)
-        }
-      }
-      await local.set('meta', 'lastSyncAt', new Date().toISOString())
-      if (applied > 0) syncedListeners.forEach((fn) => fn())
+      results = await post(batch, (id) => atForm.has(id))
     } catch (err) {
-      // Offline again or signed out: the changes stay queued for next time.
       if (!(err instanceof ApiError)) throw err
+      // Offline again, signed out, or the server is in trouble: everything waits for next time.
+      if (err.status < 400 || err.status >= 500 || err.status === 401 || err.status === 429) return refreshSyncState()
+      // The school's changes are paused (402, 403): what is waiting stays, and whoever is at a form is told why.
+      paused = err.status === 402 || err.status === 403
+      // Otherwise one of these changes can't be taken at all (too large, say): find out which.
+      if (!paused && batch.length > 1) { max = 1; continue }
+      const { code, message, details } = err
+      results = batch.filter((c) => !paused || forms.has(c.opId))
+        .map((c) => ({ opId: c.opId, status: 'rejected', error: { code, message, details } }))
+      if (results.length === 0) return refreshSyncState()
+    }
+    if (await settle(batch, results, atForm, tried)) syncedListeners.forEach((fn) => fn())
+    if (paused) return
+  }
+}
+
+/** Deals with the answers to a batch. True if something was saved that nobody was waiting for. */
+async function settle(batch: QueuedChange[], results: PushResult[], atForm: Set<string>, tried: Set<string>): Promise<boolean> {
+  const answers: (() => void)[] = []
+  let savedForLater = false
+  for (const c of batch) tried.add(c.opId)
+  try {
+    for (const r of results) {
+      const change = batch.find((c) => c.opId === r.opId)
+      if (!change) continue
+      const form = takeForm(r.opId)
+      const answer = (a: Saved | ApiError) => { if (form) answers.push(() => form.answer(a)) }
+      const review = (status: Review['status'], more: Partial<Review> = {}) =>
+        local.set('reviews', change.opId, { ...asMade(change), status, ...more, receivedAt: now().toISOString() } satisfies Review)
+
+      if (r.status === 'failed') {
+        answer({ status: 'waiting' })
+        const tries = (change.tries ?? 0) + 1
+        if (tries < MAX_TRIES) {
+          await local.set('outbox', change.opId, { ...change, tries, triedAt: Date.now() })
+          continue
+        }
+        await review('failed', { error: r.error })
+      } else if (r.status === 'rejected') {
+        if (form) {
+          answer(refusal(r))
+        } else if (atForm.has(r.opId)) {
+          // They have moved on since, and a refusal at the form is not final: send it again as one that waited.
+          tried.delete(r.opId)
+          continue
+        } else {
+          const leftOut = (r.error?.details as { leftOut?: LeftOut[] } | undefined)?.leftOut
+          await review('rejected', { error: r.error, ...(leftOut?.length ? { leftOut } : {}) })
+        }
+      } else {
+        answer({ status: r.status === 'applied' ? 'saved' : 'conflict', result: r.result })
+        savedForLater ||= !form
+        const leftOut = r.leftOut?.length ? { leftOut: r.leftOut } : {}
+        if (r.status === 'conflict') await review('conflict', { conflicts: r.conflicts, ...leftOut })
+        else if (r.leftOut?.length) await review('partial', leftOut)
+      }
+      await local.delete('outbox', change.opId)
+    }
+    await local.set('meta', 'lastSyncAt', new Date().toISOString())
+    await refreshSyncState()
+  } finally {
+    answers.forEach((give) => give())
+  }
+  return savedForLater
+}
+
+let running: Promise<void> | null = null
+let again = false
+
+/**
+ * Sends waiting changes, oldest first. Safe to call often: while it is
+ * running, another call makes it look once more before it stops.
+ */
+export function pushChanges(): Promise<void> {
+  again = true
+  running ??= (async () => {
+    try {
+      while (again) {
+        again = false
+        await sendWaiting()
+      }
     } finally {
-      state = { ...state, pushing: false }
-      pushing = null
-      await refreshSyncState()
+      running = null
+      // Not answered this time round: they are waiting changes now.
+      for (const opId of [...forms.keys()]) takeForm(opId)?.answer({ status: 'waiting' })
+      if (state.pushing) update({ pushing: false })
     }
   })()
-  return pushing
+  return running
 }
 
 // ── Reviewing ───────────────────────────────────────────────────────────────
 
-/** Cash the server refused was still received: it can't just be dismissed. */
-export const isRefusedCash = (r: Pick<Review, 'type' | 'status'>) => r.type === 'payment.record' && r.status === 'rejected'
+/** A payment the server did not record was still received: it can't just be dismissed. */
+export const isUnrecordedPayment = (r: Pick<Review, 'type' | 'status'>) =>
+  r.type === 'payment.record' && (r.status === 'rejected' || r.status === 'failed')
 
 /** Drop a flagged or refused change (keep what the server has), or acknowledge a partial one. */
 export async function dismissReview(opId: string): Promise<void> {
   const review = await local.get<Review>('reviews', opId)
-  if (review && isRefusedCash(review)) {
-    throw new Error('This cash was received: keep it as credit for the pupil, or record that it was handed back.')
+  if (review && isUnrecordedPayment(review)) {
+    throw new Error(review.status === 'failed'
+      ? 'This payment was received: try sending it again, or record that it was handed back.'
+      : 'This payment was received: keep it as credit for the pupil, or record that it was handed back.')
   }
   await local.delete('reviews', opId)
   await refreshSyncState()
+}
+
+/** The server went wrong on it too often: back in its place in the queue. It is still the same change. */
+export async function tryAgain(review: Review): Promise<void> {
+  if (review.status !== 'failed') throw new Error('Only a change the server could not save can be tried again.')
+  await local.set('outbox', review.opId, asMade(review))
+  await local.delete('reviews', review.opId)
+  await refreshSyncState()
+  quietly(pushChanges())
 }
 
 /** After reviewing a conflict: send the change again, overwriting the server's version. */
@@ -327,9 +545,9 @@ export async function resendForced(review: Review): Promise<void> {
   await refreshSyncState()
 }
 
-/** Refused cash: record it again on no bill, as credit on the pupil's account. */
-export async function keepCashAsCredit(review: Review): Promise<void> {
-  if (!isRefusedCash(review)) throw new Error('Only refused cash can be kept as credit.')
+/** A refused payment: record it again on no bill, as credit on the pupil's account. */
+export async function keepAsCredit(review: Review): Promise<void> {
+  if (!isUnrecordedPayment(review)) throw new Error('Only a payment that was not recorded can be kept as credit.')
   const p = review.payload
   const why = `Kept as credit: ${review.error?.message ?? 'the bill could not take it'}`
   await enqueue('payment.record', {
@@ -339,9 +557,9 @@ export async function keepCashAsCredit(review: Review): Promise<void> {
   await refreshSyncState()
 }
 
-/** Refused cash: record that it was handed back, so the money is accounted for. */
-export async function recordCashHandedBack(review: Review): Promise<void> {
-  if (!isRefusedCash(review)) throw new Error('Only refused cash can be handed back.')
+/** An unrecorded payment: record that it was handed back, so the money is accounted for. */
+export async function recordHandedBack(review: Review): Promise<void> {
+  if (!isUnrecordedPayment(review)) throw new Error('Only a payment that was not recorded can be handed back.')
   const p = review.payload
   await enqueue('payment.handBack', {
     studentId: p.studentId, amountMinor: p.amountMinor, refusedOpId: review.opId, reason: review.error?.message,
@@ -350,10 +568,12 @@ export async function recordCashHandedBack(review: Review): Promise<void> {
   await refreshSyncState()
 }
 
-/** Background sync: failures (e.g. no offline storage) leave the queue for the next try. */
-const quietly = (p: Promise<unknown>) => { p.catch(() => {}) }
+/** Background sync: failures (e.g. no storage on this computer) leave the queue for the next try. */
+function quietly(p: Promise<unknown>) { p.catch(() => {}) }
 
 if (typeof window !== 'undefined') {
+  // Asks the browser engine not to clear this storage when the disk is nearly full.
+  quietly(Promise.resolve(navigator.storage?.persist?.()))
   onConnectionChange((s) => { if (s === 'online') quietly(pushChanges()) })
   onSessionChange((s) => { quietly(refreshSyncState().then(() => (s ? pushChanges() : undefined))) })
   setInterval(() => quietly(pushChanges()), 30_000)

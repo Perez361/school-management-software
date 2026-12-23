@@ -34,7 +34,7 @@ function studentFromCreate(p: P, classes: Class[], parents: Parent[]): Student {
   }
 }
 
-/** Adds students created offline and applies offline edits. */
+/** Adds students whose admission is still waiting, and applies waiting edits. */
 export function overlayStudents(rows: Student[], ctx: { classes: Class[]; parents: Parent[] }, params?: Parameters<typeof filterStudents>[1]): Student[] {
   let out = rows.slice()
   for (const c of pendingChanges('student.create')) {
@@ -63,7 +63,7 @@ export function overlayParents(rows: Parent[]): Parent[] {
   return out
 }
 
-/** The register for a class and day, including attendance taken offline. */
+/** The register for a class and day, including one still waiting to be sent. */
 export function overlayAttendance(rows: AttendanceRow[], classId: string, date: string): AttendanceRow[] {
   const statuses = new Map<string, AttendanceRow['status']>()
   for (const c of pendingChanges('attendance.save')) {
@@ -130,7 +130,7 @@ function pendingPaymentsFor(invoiceId: string) {
   return pendingChanges('payment.record').filter((c) => c.payload.invoiceId === invoiceId)
 }
 
-/** Invoice balances including cash taken offline. */
+/** Invoice balances including payments still waiting to be sent. */
 export function overlayInvoices<T extends Invoice>(rows: T[]): T[] {
   return rows.map((i) => {
     const paid = pendingPaymentsFor(i.id).reduce((sum, c) => sum + Number(c.payload.amountMinor), 0)
@@ -139,11 +139,12 @@ export function overlayInvoices<T extends Invoice>(rows: T[]): T[] {
 }
 
 export function overlayInvoiceDetail(detail: InvoiceDetail): InvoiceDetail {
-  const pending = pendingPaymentsFor(detail.id)
+  // The server may already have one whose answer has not arrived.
+  const pending = pendingPaymentsFor(detail.id).filter((c) => !detail.payments.some((p) => p.id === c.payload.id))
   if (pending.length === 0) return detail
-  const [withTotals] = overlayInvoices([detail])
+  const paid = pending.reduce((sum, c) => sum + Number(c.payload.amountMinor), 0)
   return {
-    ...withTotals,
+    ...detail, paidMinor: detail.paidMinor + paid, balanceMinor: detail.balanceMinor - paid,
     payments: [...detail.payments, ...pending.map((c) => ({
       id: str(c.payload.id), receiptNo: PENDING_NUMBER, studentId: str(c.payload.studentId), invoiceId: detail.id,
       amountMinor: Number(c.payload.amountMinor), method: c.payload.method as InvoiceDetail['payments'][number]['method'],

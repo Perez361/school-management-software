@@ -194,9 +194,9 @@ notifications (`credit`).
 ## Saves
 
 Every save that also works offline goes through one route, whether someone is waiting at the form or
-the change waited on the computer ([why](adr/0001-every-save-goes-to-this-computer-first.md)). Until
-the desktop has moved over, the separate routes above (`POST /payments`, `PUT /attendance` …) still
-work.
+the change waited on the computer ([why](adr/0001-every-save-goes-to-this-computer-first.md)). The
+desktop uses only this route for them; the separate routes above (`POST /payments`,
+`PUT /attendance` …) are about to be removed.
 
 | Method | Path | Access | Notes |
 |---|---|---|---|
@@ -204,7 +204,8 @@ work.
 
 - `opId`: the change's permanent id, made on the desktop. Sending the same one again never saves it
   twice: it returns the stored answer with `replayed: true` (without embedded photos).
-- `madeAt`: when the change was made. A time in the future counts as now. Responses carry the server's
+- `madeAt`: when the change was made. A time in the future counts as now, and so does any time with
+  `atForm`. Responses carry the server's
   clock in the `Date` header, so a desktop can correct its own.
 - `atForm`: someone is still at the form. See "Saving for some of the pupils" below.
 

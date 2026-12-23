@@ -6,10 +6,10 @@
  */
 import type { CheckoutAnswer } from '@sms/shared/checkout'
 import { ApiError, cachedGet, currentSession, downloadFile, query, request } from './http'
-import { connectionStatus } from './offline/connection'
-import { enqueue } from './offline/outbox'
+import { now } from './offline/clock'
+import { pushChanges, save, sendNow, syncState } from './offline/outbox'
 import {
-  computeResult, filterStudents, overlayAttendance, overlayCAEntries, overlayInvoiceDetail, overlayInvoices,
+  filterStudents, overlayAttendance, overlayCAEntries, overlayInvoiceDetail, overlayInvoices,
   overlayParents, overlayResults, overlayStudents, PENDING_NUMBER,
 } from './offline/overlay'
 
@@ -428,22 +428,12 @@ export interface SchoolInput {
 
 // ── Working offline ──────────────────────────────────────────────────────────
 // Reads: the server's answer, or this computer's saved copy when offline (see
-// http.ts), with changes still waiting to sync shown on top. Writes that work
-// offline (decision D6) go to the server when it is reachable and otherwise
-// wait in the queue (offline/outbox.ts).
+// http.ts), with changes still waiting to be sent shown on top. Writes that
+// work offline (decision D6) go through save() in offline/outbox.ts, online
+// or not: kept on this computer first, then sent. They return what the screen
+// should show, which is this computer's version while the change is waiting.
 
 const isOffline = (e: unknown) => e instanceof ApiError && e.status === 0
-
-/** Online: send now. Server unreachable: queue the change and return what the screen should show. */
-async function sendOrQueue<T>(online: () => Promise<T>, queue: () => Promise<T>): Promise<T> {
-  if (connectionStatus() === 'offline') return queue()
-  try {
-    return await online()
-  } catch (e) {
-    if (isOffline(e)) return queue()
-    throw e
-  }
-}
 
 /** The whole school's saved lists, used to answer questions offline. */
 async function savedLists() {
@@ -455,8 +445,8 @@ async function savedLists() {
   return { students: students ?? [], classes: classes ?? [], parents: parents ?? [] }
 }
 
-// What this computer last saw, so offline edits can say what they changed from
-// (the server uses it to spot conflicting edits).
+// What this computer last showed (waiting changes included), so edits can say
+// what they changed from: the server uses it to spot conflicting edits.
 const seenResults = new Map<string, { ca: number; exam: number }>()
 const seenStudents = new Map<string, Student>()
 const seenParents = new Map<string, Parent>()
@@ -529,9 +519,43 @@ async function getAttendance(classId: string, date: string) {
 
 async function getResults(params: { classId?: string; subjectId?: string; studentId?: string; termId?: string; allTerms?: boolean }) {
   const rows = await get<Result[]>(`/results${query(params)}`)
-  for (const r of rows) seenResults.set(resultKey(r.studentId, r.subjectId, r.termId), { ca: r.ca, exam: r.exam })
   const { students } = await savedLists()
-  return overlayResults(rows, students, params)
+  const shown = overlayResults(rows, students, params)
+  // A mark sheet: whoever is not on it has no result any more.
+  if (params.subjectId && params.termId) {
+    for (const key of seenResults.keys()) if (key.endsWith(resultKey('', params.subjectId, params.termId))) seenResults.delete(key)
+  }
+  for (const r of shown) seenResults.set(resultKey(r.studentId, r.subjectId, r.termId), { ca: r.ca, exam: r.exam })
+  return shown
+}
+
+/** A bill whose answer was lost: it may have been saved, so the next try for that pupil and term says it is the same one. */
+const unansweredBills = new Map<string, { id: string; opId: string; content: string }>()
+
+/**
+ * Bills one student. Needs a connection, and never waits on this computer; but
+ * like the saves that do, sending it again after a lost answer can't bill twice.
+ */
+async function createInvoice(input: { studentId: string; termId?: string; dueOn?: string | null; notes?: string | null; lines: { description: string; amountMinor: number; feeItemId?: string | null }[] }) {
+  // The pupil may still be waiting to be sent.
+  if (syncState().pending.length > 0) await pushChanges()
+  const key = `${input.studentId}|${input.termId ?? ''}`
+  const content = JSON.stringify(input)
+  const earlier = unansweredBills.get(key)
+  const bill = earlier?.content === content ? earlier : { id: earlier?.id ?? crypto.randomUUID(), opId: crypto.randomUUID(), content }
+  unansweredBills.set(key, bill)
+  try {
+    const saved = await sendNow({ opId: bill.opId, type: 'invoice.create', payload: { ...input, id: bill.id }, madeAt: now().toISOString() })
+    unansweredBills.delete(key)
+    return saved as Invoice
+  } catch (e) {
+    if (!(e instanceof ApiError) || e.status === 0 || e.status >= 500) throw e // still not known
+    unansweredBills.delete(key)
+    if ((e.details as { constraint?: string } | undefined)?.constraint === 'student_invoices_pkey') {
+      throw new ApiError(e.status, e.code, 'An earlier bill for this pupil was saved after all, although the answer never arrived. Look at the pupil’s bills. If this one is still needed, save it again.')
+    }
+    throw e
+  }
 }
 
 const label = (what: string, detail?: string) => (detail ? `${what} · ${detail}` : what)
@@ -562,22 +586,19 @@ export const api = {
   // People
   getParents,
   getParent: (id: string) => get<ParentDetail>(`/parents/${id}`),
-  createParent: (input: ParentInput) => sendOrQueue(
-    () => post<Parent>('/parents', input),
-    async () => {
-      const id = crypto.randomUUID()
-      await enqueue('parent.create', { id, ...input }, label('New parent', input.name))
-      return { id, name: input.name, phone: input.phone, email: input.email ?? null, address: input.address ?? null, photoUrl: input.photoUrl ?? null, studentCount: 0 }
-    },
-  ),
-  updateParent: (id: string, input: Partial<ParentInput>) => sendOrQueue(
-    () => patch<Parent>(`/parents/${id}`, input),
-    async () => {
-      const previous = seenParents.get(id)
-      await enqueue('parent.update', { id, changes: input, before: beforeValues(previous, input) }, label('Edit parent', input.name ?? previous?.name))
-      return { ...(previous as Parent), ...input, id } as Parent
-    },
-  ),
+  createParent: async (input: ParentInput): Promise<Parent> => {
+    const id = crypto.randomUUID()
+    const saved = await save('parent.create', { id, ...input }, label('New parent', input.name))
+    if (saved.status !== 'waiting') return saved.result as Parent
+    return { id, name: input.name, phone: input.phone, email: input.email ?? null, address: input.address ?? null, photoUrl: input.photoUrl ?? null, studentCount: 0 }
+  },
+  updateParent: async (id: string, input: Partial<ParentInput>): Promise<Parent> => {
+    const previous = seenParents.get(id)
+    const saved = await save('parent.update', { id, changes: input, before: beforeValues(previous, input) }, label('Edit parent', input.name ?? previous?.name))
+    const shown = { ...previous, ...(saved.status === 'waiting' ? input : saved.result as Parent), id } as Parent
+    seenParents.set(id, shown)
+    return shown
+  },
   deleteParent: (id: string) => del(`/parents/${id}`),
 
   getStaff: () => get<Staff[]>('/staff'),
@@ -587,24 +608,21 @@ export const api = {
 
   getStudents,
   getStudent,
-  createStudent: (input: StudentInput) => sendOrQueue(
-    () => post<Student>('/students', input),
-    async () => {
-      const id = crypto.randomUUID()
-      await enqueue('student.create', { id, ...input }, label('New student', input.name))
-      const lists = await savedLists()
-      const [shown] = overlayStudents([], lists).filter((s) => s.id === id)
-      return shown ?? ({ id, studentNo: PENDING_NUMBER, ...input } as unknown as Student)
-    },
-  ),
-  updateStudent: (id: string, input: Partial<StudentInput> & { status?: StudentStatus }) => sendOrQueue(
-    () => patch<Student>(`/students/${id}`, input),
-    async () => {
-      const previous = seenStudents.get(id)
-      await enqueue('student.update', { id, changes: input, before: beforeValues(previous, input) }, label('Edit student', input.name ?? previous?.name))
-      return { ...(previous as Student), ...input, id } as Student
-    },
-  ),
+  createStudent: async (input: StudentInput): Promise<Student> => {
+    const id = crypto.randomUUID()
+    const saved = await save('student.create', { id, ...input }, label('New student', input.name))
+    if (saved.status !== 'waiting') return saved.result as Student
+    const [shown] = overlayStudents([], await savedLists()).filter((s) => s.id === id)
+    return shown ?? ({ id, studentNo: PENDING_NUMBER, ...input } as unknown as Student)
+  },
+  updateStudent: async (id: string, input: Partial<StudentInput> & { status?: StudentStatus }): Promise<Student> => {
+    const previous = seenStudents.get(id)
+    const saved = await save('student.update', { id, changes: input, before: beforeValues(previous, input) }, label('Edit student', input.name ?? previous?.name))
+    const shown = saved.status !== 'waiting' ? saved.result as Student
+      : overlayStudents([{ ...previous, ...input, id } as Student], await savedLists()).find((s) => s.id === id)!
+    seenStudents.set(id, shown)
+    return shown
+  },
   deleteStudent: (id: string) => del(`/students/${id}`),
 
   // Login accounts and computers
@@ -624,45 +642,34 @@ export const api = {
     const rows = await get<CAEntry[]>(`/ca-entries${query(params)}`)
     return overlayCAEntries(rows, (await savedLists()).students, params)
   },
-  addCAEntries: (input: { subjectId: string; termId?: string; assessmentType: string; maxScore: number; entries: { studentId: string; score: number }[] }) => sendOrQueue(
-    () => post<CAEntry[]>('/ca-entries', input),
-    async () => {
-      // Ids made here, so the same scores are never saved twice when resent.
-      const entries = input.entries.map((e) => ({ id: crypto.randomUUID(), ...e }))
-      await enqueue('ca.add', { ...input, entries }, label('CA scores', `${input.assessmentType}, ${entries.length} student(s)`))
-      return [] as CAEntry[]
-    },
-  ),
+  addCAEntries: (input: { subjectId: string; termId?: string; assessmentType: string; maxScore: number; entries: { studentId: string; score: number }[] }): Promise<void> =>
+    save('ca.add', { ...input, entries: input.entries.map((e) => ({ id: crypto.randomUUID(), ...e })) },
+      label('CA scores', `${input.assessmentType}, ${input.entries.length} student(s)`)).then(() => undefined),
   updateCAEntry: (id: string, input: { score: number; maxScore?: number }) => patch<CAEntry>(`/ca-entries/${id}`, input),
   deleteCAEntry: (id: string) => del(`/ca-entries/${id}`),
   getCAScores: (params: { classId?: string; subjectId?: string; studentId?: string; termId?: string }) =>
     get<CAScore[]>(`/ca-scores${query(params)}`),
   getResults,
-  saveResults: (input: { subjectId: string; termId?: string; entries: { studentId: string; ca: number; exam: number }[] }) => sendOrQueue(
-    () => put<Result[]>('/results', input),
-    async () => {
-      // Each score says what it was when last seen here, so the server can spot
-      // a teacher on another computer having changed it meanwhile.
-      const entries = input.entries.map((e) => ({
-        ...e,
-        base: input.termId ? seenResults.get(resultKey(e.studentId, input.subjectId, input.termId)) ?? null : null,
-      }))
-      // A label worked out from the payload: a corrected mark sheet folds into the one waiting.
-      await enqueue('result.save', { ...input, entries }, (p) => label('Exam scores', `${(p.entries as unknown[]).length} student(s)`))
-      return input.entries.map((e) => ({ studentId: e.studentId, subjectId: input.subjectId, ...computeResult(e.ca, e.exam) })) as unknown as Result[]
-    },
-  ),
+  saveResults: async (input: { subjectId: string; termId: string; entries: { studentId: string; ca: number; exam: number }[] }): Promise<void> => {
+    const key = (studentId: string) => resultKey(studentId, input.subjectId, input.termId)
+    // Each score says what it was when last shown here, so the server can spot
+    // a teacher on another computer having changed it meanwhile. Scores the
+    // person left as they were are not theirs to save.
+    const entries = input.entries
+      .map((e) => ({ ...e, base: seenResults.get(key(e.studentId)) ?? null }))
+      .filter((e) => e.base?.ca !== e.ca || e.base.exam !== e.exam)
+    if (entries.length === 0) return
+    // A label worked out from the payload: a corrected mark sheet folds into the one waiting.
+    await save('result.save', { ...input, entries }, (p) => label('Exam scores', `${(p.entries as unknown[]).length} student(s)`))
+    // The next correction starts from here, even for a score someone else changed: that one is decided in Needs review.
+    for (const { studentId, ca, exam } of entries) seenResults.set(key(studentId), { ca, exam })
+  },
   deleteResult: (id: string) => del(`/results/${id}`),
 
   // Attendance
   getAttendance,
-  saveAttendance: (input: { classId: string; date: string; termId?: string; records: { studentId: string; status: AttendanceStatus }[] }) => sendOrQueue(
-    () => put<{ saved: number }>('/attendance', input),
-    async () => {
-      await enqueue('attendance.save', input, label('Attendance', input.date))
-      return { saved: input.records.length }
-    },
-  ),
+  saveAttendance: (input: { classId: string; date: string; termId?: string; records: { studentId: string; status: AttendanceStatus }[] }): Promise<void> =>
+    save('attendance.save', input, label('Attendance', input.date)).then(() => undefined),
   getAttendanceSummary: (studentId: string, termId?: string) =>
     get<AttendanceCounts>(`/attendance/summary${query({ studentId, termId })}`),
   getClassAttendanceSummary: (classId: string, termId?: string) =>
@@ -678,23 +685,20 @@ export const api = {
   getInvoices: async (params: { termId?: string; classId?: string; studentId?: string; status?: 'paid' | 'part_paid' | 'unpaid' | 'all'; allTerms?: boolean } = {}) =>
     overlayInvoices(await get<Invoice[]>(`/invoices${query(params)}`)),
   getInvoice: async (id: string) => overlayInvoiceDetail(await get<InvoiceDetail>(`/invoices/${id}`)),
-  createInvoice: (input: { studentId: string; termId?: string; dueOn?: string | null; notes?: string | null; lines: { description: string; amountMinor: number; feeItemId?: string | null }[] }) =>
-    post<Invoice>('/invoices', input),
+  createInvoice,
   generateInvoices: (input: { termId?: string; classId?: string; dueOn?: string | null }) =>
     post<{ created: number }>('/invoices/generate', input),
   voidInvoice: (id: string, reason: string) => post<Invoice>(`/invoices/${id}/void`, { reason }),
   getPayments: (params: { studentId?: string; invoiceId?: string; termId?: string } = {}) =>
     get<Payment[]>(`/payments${query(params)}`),
-  recordPayment: (input: { studentId: string; invoiceId?: string | null; amountMinor: number; method: PaymentMethod; paidAt?: string; notes?: string | null }) => sendOrQueue(
-    () => post<Payment>('/payments', input),
-    async () => {
-      // Offline: the receipt is provisional; the real number comes when it syncs.
-      const id = crypto.randomUUID()
-      const paidAt = input.paidAt ?? new Date().toISOString()
-      await enqueue('payment.record', { id, ...input, paidAt }, label('Payment', `GH₵ ${(input.amountMinor / 100).toFixed(2)}`))
-      return { id, receiptNo: PENDING_NUMBER, studentId: input.studentId, invoiceId: input.invoiceId ?? null, amountMinor: input.amountMinor, method: input.method, status: 'pending', isProvisional: true, paidAt, notes: input.notes ?? null } as Payment
-    },
-  ),
+  recordPayment: async (input: { studentId: string; invoiceId?: string | null; amountMinor: number; method: PaymentMethod; paidAt?: string; notes?: string | null }): Promise<Payment> => {
+    const id = crypto.randomUUID()
+    const paidAt = input.paidAt ?? now().toISOString()
+    const saved = await save('payment.record', { id, ...input, paidAt }, label('Payment', `GH₵ ${(input.amountMinor / 100).toFixed(2)}`))
+    if (saved.status !== 'waiting') return saved.result as Payment
+    // The receipt is provisional; the real number comes with the server's answer.
+    return { id, receiptNo: PENDING_NUMBER, studentId: input.studentId, invoiceId: input.invoiceId ?? null, amountMinor: input.amountMinor, method: input.method, status: 'pending', isProvisional: true, paidAt, notes: input.notes ?? null }
+  },
   reversePayment: (id: string, reason: string) => post<Payment>(`/payments/${id}/reverse`, { reason }),
   getFeeSummary: (params: { termId?: string; classId?: string } = {}) => get<FeeSummary>(`/fees/summary${query(params)}`),
 

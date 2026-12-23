@@ -66,7 +66,7 @@ function getPageTitle(pathname: string, groups: typeof ALL_NAV_GROUPS, fallback:
 
 const ROLE_LABELS: Record<string, string> = { school_admin: 'Administrator', teacher: 'Teacher', accountant: 'Accountant' }
 
-/** Connection and offline-changes status; opens the Changes screen. */
+/** Connection and waiting changes; opens the Changes screen. */
 function SyncBadge({ sync }: { sync: ReturnType<typeof useSync> }) {
   const review = sync.reviews.length
   const waiting = sync.pending.length
@@ -78,7 +78,7 @@ function SyncBadge({ sync }: { sync: ReturnType<typeof useSync> }) {
     : waiting ? [`${waiting} waiting to sync`, '#60a5fa']
     : ['Online', '#4ade80']
   return (
-    <Link href="/sync" title="Connection and changes made offline" style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '0 12px 8px', padding: '7px 10px', borderRadius: 8, background: 'rgba(255,255,255,0.06)', textDecoration: 'none', fontFamily: 'var(--font-body)', fontSize: 12, color: 'rgba(255,255,255,0.85)' }}>
+    <Link href="/sync" title="Connection and waiting changes" style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '0 12px 8px', padding: '7px 10px', borderRadius: 8, background: 'rgba(255,255,255,0.06)', textDecoration: 'none', fontFamily: 'var(--font-body)', fontSize: 12, color: 'rgba(255,255,255,0.85)' }}>
       <span style={{ width: 8, height: 8, borderRadius: '50%', background: color, flexShrink: 0 }} />
       {text}
     </Link>
@@ -117,7 +117,7 @@ export default function Sidebar() {
   }, [open])
 
   async function handleLogout() {
-    if (sync.pending.length > 0 && !confirm(`${sync.pending.length} change(s) made offline have not reached the server yet. They will be sent the next time you sign in on this computer. Sign out anyway?`)) return
+    if (sync.pending.length > 0 && !confirm(`${sync.pending.length} change(s) saved on this computer have not reached the server yet. They will be sent the next time you sign in on this computer. Sign out anyway?`)) return
     await logout()
     router.push('/')
   }

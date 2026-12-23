@@ -1,14 +1,14 @@
 'use client'
-// Connection status and changes made offline: what is waiting to be sent, and
-// what the server flagged for review (a conflict with someone else's change,
-// or a change it refused).
+// Connection status and changes: what is waiting to be sent, and what needs
+// review (a conflict with someone else's change, or a change the server
+// refused or could not save).
 import { useEffect, useState } from 'react'
 import { RefreshCw, Wifi, WifiOff, AlertTriangle, Clock } from 'lucide-react'
 import { api, Student } from '@/lib/api'
 import { formatDate } from '@/lib/format'
 import { lastContactAt, probe } from '@/lib/offline/connection'
 import {
-  dismissReview, isRefusedCash, keepCashAsCredit, pushChanges, recordCashHandedBack, resendForced, type Review,
+  dismissReview, isUnrecordedPayment, keepAsCredit, pushChanges, recordHandedBack, resendForced, tryAgain, type Review,
 } from '@/lib/offline/outbox'
 import { useSync } from '@/lib/offline/use-sync'
 import { errorMessage } from '@/lib/utils'
@@ -51,7 +51,7 @@ function leftOutText(review: Review, names: Map<string, string>) {
   }).join(', ')
 }
 
-type Action = 'mine' | 'theirs' | 'ok' | 'credit' | 'handedBack'
+type Action = 'mine' | 'theirs' | 'ok' | 'again' | 'credit' | 'handedBack'
 
 export default function SyncPage() {
   const sync = useSync()
@@ -65,7 +65,7 @@ export default function SyncPage() {
       .catch(() => {})
   }, [])
 
-  // Pupils admitted offline are only named in their own change (or its refusal).
+  // Pupils whose admission is waiting are only named in their own change (or its refusal).
   const names = new Map(loaded)
   for (const c of [...sync.pending, ...sync.reviews]) {
     if (c.type === 'student.create' && typeof c.payload.id === 'string') names.set(c.payload.id, String(c.payload.name))
@@ -81,8 +81,9 @@ export default function SyncPage() {
     setProblem('')
     try {
       if (action === 'mine') await resendForced(review)
-      else if (action === 'credit') await keepCashAsCredit(review)
-      else if (action === 'handedBack') await recordCashHandedBack(review)
+      else if (action === 'again') await tryAgain(review)
+      else if (action === 'credit') await keepAsCredit(review)
+      else if (action === 'handedBack') await recordHandedBack(review)
       else await dismissReview(review.opId)
     } catch (e) {
       setProblem(errorMessage(e))
@@ -96,7 +97,7 @@ export default function SyncPage() {
         <div>
           <h1 style={{ fontFamily: 'var(--font-heading)', fontSize: 'clamp(20px,4vw,26px)', fontWeight: 700, color: 'var(--navy)', letterSpacing: '-0.02em' }}>Connection & Changes</h1>
           <p style={{ fontFamily: 'var(--font-body)', fontSize: 12, color: 'var(--text-secondary)', marginTop: 4 }}>
-            Work saved while offline is sent automatically when the connection returns.
+            Everything is saved on this computer first, then sent. What is waiting goes by itself as soon as the server can be reached.
           </p>
         </div>
         <button onClick={syncNow} disabled={working !== ''} style={{ ...btn, display: 'inline-flex', alignItems: 'center', gap: 7, padding: '10px 18px', background: 'var(--navy)', color: 'var(--gold-pale)', border: 'none' }}>
@@ -126,7 +127,7 @@ export default function SyncPage() {
           {problem && <div style={{ ...row, color: '#b91c1c' }}>{problem}</div>}
           {sync.reviews.length === 0 && <div style={{ ...row, color: 'var(--text-muted)', borderBottom: 'none' }}>Nothing to review.</div>}
           {sync.reviews.map((r) => {
-            const cash = isRefusedCash(r)
+            const payment = isUnrecordedPayment(r)
             const who = leftOutText(r, names)
             return (
               <div key={r.opId} style={row}>
@@ -143,29 +144,32 @@ export default function SyncPage() {
                       </>
                     ) : r.status === 'partial' ? (
                       <button onClick={() => act(r, 'ok')} disabled={working !== ''} style={btn}>OK</button>
-                    ) : cash ? (
-                      <>
-                        <button onClick={() => act(r, 'credit')} disabled={working !== '' || sync.readOnly} style={btn} title="Record the cash again on no bill, as credit on the pupil’s account">Keep as credit for {names.get(String(r.payload.studentId)) ?? 'the pupil'}</button>
-                        <button onClick={() => act(r, 'handedBack')} disabled={working !== '' || sync.readOnly} style={btn} title="Record that the cash was given back to the payer">Cash was handed back</button>
-                      </>
                     ) : (
-                      <button onClick={() => act(r, 'theirs')} disabled={working !== ''} style={btn}>Dismiss</button>
+                      <>
+                        {r.status === 'failed' && <button onClick={() => act(r, 'again')} disabled={working !== '' || sync.readOnly} style={btn} title="Send it again">Try again</button>}
+                        {payment && r.status === 'rejected' && (
+                          <button onClick={() => act(r, 'credit')} disabled={working !== '' || sync.readOnly} style={btn} title="Record the payment again on no bill, as credit on the pupil’s account">Keep as credit for {names.get(String(r.payload.studentId)) ?? 'the pupil'}</button>
+                        )}
+                        {payment
+                          ? <button onClick={() => act(r, 'handedBack')} disabled={working !== '' || sync.readOnly} style={btn} title="Record that the money was given back to the payer">It was handed back</button>
+                          : <button onClick={() => act(r, 'theirs')} disabled={working !== ''} style={btn}>Dismiss</button>}
+                      </>
                     )}
                   </div>
                 </div>
                 {r.status === 'conflict' && (
                   <>
-                    <div style={{ marginTop: 6, fontSize: 12, color: '#b45309' }}>Someone changed this on another computer while you were offline. The parts below were not saved:</div>
+                    <div style={{ marginTop: 6, fontSize: 12, color: '#b45309' }}>Someone else changed this meanwhile. The parts below were not saved:</div>
                     <ConflictDetails review={r} names={names} />
                   </>
                 )}
                 {r.status === 'partial' && (
                   <div style={{ marginTop: 6, fontSize: 12, color: '#b45309' }}>Saved for everyone else. Not saved for {who}.</div>
                 )}
-                {r.status === 'rejected' && (
+                {(r.status === 'rejected' || r.status === 'failed') && (
                   <div style={{ marginTop: 6, fontSize: 12, color: '#b91c1c' }}>
-                    Not saved: {r.error?.message ?? 'refused by the server'}{who ? ` (${who})` : ''}
-                    {cash && <span style={{ display: 'block', color: 'var(--text-secondary)', marginTop: 2 }}>This cash was received, so it can’t just be dismissed: say what happened to it.</span>}
+                    {r.status === 'failed' ? 'Not saved: the server went wrong on it three times.' : `Not saved: ${r.error?.message ?? 'refused by the server'}${who ? ` (${who})` : ''}`}
+                    {payment && <span style={{ display: 'block', color: 'var(--text-secondary)', marginTop: 2 }}>This payment was received, so it can’t just be dismissed{r.status === 'rejected' ? ': say what happened to it' : ''}.</span>}
                   </div>
                 )}
               </div>

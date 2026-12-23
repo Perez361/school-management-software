@@ -256,7 +256,7 @@ export default function InvoicePage() {
                     ? <span style={{ fontSize: 11, fontWeight: 600, color: '#b91c1c' }}>{p.paystackReference ? 'Refunded' : 'Reversed'}</span>
                     : p.paystackReference
                       ? (can('settings') && <button type="button" onClick={() => refund(p.id, p.receiptNo, p.amountMinor)} disabled={busy !== ''} style={{ ...small, color: '#b91c1c' }}>{busy === p.id ? '…' : 'Refund'}</button>)
-                      : <button type="button" onClick={() => reverse(p.id, p.receiptNo)} disabled={busy !== ''} style={{ ...small, color: '#b91c1c' }}>{busy === p.id ? '…' : 'Reverse'}</button>}
+                      : p.status !== 'pending' && <button type="button" onClick={() => reverse(p.id, p.receiptNo)} disabled={busy !== ''} style={{ ...small, color: '#b91c1c' }}>{busy === p.id ? '…' : 'Reverse'}</button>}
                 </div>
               </div>
             ))}

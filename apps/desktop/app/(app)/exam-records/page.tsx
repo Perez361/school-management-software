@@ -73,6 +73,7 @@ export default function ExamRecordsPage() {
   useEffect(() => { loadData() }, [loadData])
 
   async function saveAll() {
+    if (!termId) { setError('Choose a term.'); return }
     setSaving(true); setSaved(false); setError('')
     try {
       // Save students who have an exam score OR have a CA record (absent students get exam=0)
@@ -84,7 +85,7 @@ export default function ExamRecordsPage() {
       if (entries.length === 0) { setSaving(false); return }
       await api.saveResults({
         subjectId,
-        termId: termId || undefined,
+        termId,
         entries: entries.map(([studentId, examStr]) => ({
           studentId,
           ca: caScores[studentId] ?? 0,

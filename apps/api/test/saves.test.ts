@@ -172,6 +172,10 @@ describe.skipIf(!hasDatabase)('saves', () => {
     await send(teacher, taken(-86_400, [{ studentId: yaw, status: 'absent' }]))
     expect(await one(admin, taken(0, [{ studentId: yaw, status: 'excused' }]))).toMatchObject({ result: { saved: 1, keptLater: [] } })
     expect((await register(classA, date))[yaw]).toBe('excused')
+
+    // Someone at the form is taking it now, however slow that computer's clock is.
+    expect(await one(admin, { ...taken(86_400, [{ studentId: yaw, status: 'late' }]), atForm: true })).toMatchObject({ result: { saved: 1, keptLater: [] } })
+    expect((await register(classA, date))[yaw]).toBe('late')
   })
 
   it('tells the parent about every payment, once', async () => {

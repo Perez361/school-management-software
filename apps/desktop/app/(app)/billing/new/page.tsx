@@ -35,7 +35,8 @@ export default function NewPaymentPage() {
   const [studentId, setStudentId] = useState(searchParams.get('studentId') ?? '')
   const [termId, setTermId] = useSelectedTerm()
   const [loadedInvoices, setInvoices] = useState<Invoice[]>([])
-  const [invoiceId, setInvoiceId] = useState(searchParams.get('invoiceId') ?? '')
+  const openedFor = searchParams.get('invoiceId') ?? ''
+  const [invoiceId, setInvoiceId] = useState(openedFor)
   const [newCharge, setNewCharge] = useState(false)
   const [feeType, setFeeType] = useState('Tuition')
   const [chargeAmount, setChargeAmount] = useState('')
@@ -53,13 +54,26 @@ export default function NewPaymentPage() {
   // The student's invoices for the term, newest balance first.
   useEffect(() => {
     if (!studentId || !termId) return
-    api.getInvoices({ studentId, termId }).then((rows) => {
+    let left = false
+    const load = async () => {
+      let rows: Invoice[] = []
+      let known = true
+      try { rows = await api.getInvoices({ studentId, termId }) } catch { known = false }
+      // Offline, the list kept here may be older than the bill this form was opened for.
+      if (openedFor && !rows.some((r) => r.id === openedFor)) {
+        const bill = await api.getInvoice(openedFor).catch(() => null)
+        if (bill?.status === 'issued' && bill.studentId === studentId && bill.termId === termId) rows = [...rows, bill]
+      }
+      if (left) return
       setInvoices(rows)
       const owing = rows.find((r) => r.balanceMinor > 0)
       setInvoiceId((current) => (rows.some((r) => r.id === current) ? current : owing?.id ?? ''))
-      setNewCharge(rows.length === 0)
-    }).catch(() => {})
-  }, [studentId, termId])
+      setNewCharge(known && rows.length === 0)
+    }
+    void load()
+    // Another pupil or term was chosen: these bills must not show under that one.
+    return () => { left = true; setInvoices([]) }
+  }, [studentId, termId, openedFor])
   const invoices = studentId && termId ? loadedInvoices : []
 
   const invoice = invoices.find((i) => i.id === invoiceId)
@@ -86,6 +100,10 @@ export default function NewPaymentPage() {
           lines: [{ description: feeType, amountMinor: chargeMinor! }],
         })
         targetInvoiceId = created.id
+        // It is an existing bill now: if the payment is refused, trying again must not bill twice.
+        setInvoices((rows) => [...rows, created])
+        setInvoiceId(created.id)
+        setNewCharge(false)
       }
       if (paidMinor > 0) {
         await api.recordPayment({ studentId, invoiceId: targetInvoiceId, amountMinor: paidMinor, method, notes: notes.trim() || null })

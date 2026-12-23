@@ -10,6 +10,7 @@
  *   server can't be reached, and the last session resumes without a network.
  */
 import { API_URL } from './config'
+import { readServerClock } from './offline/clock'
 import { markOffline, markOnline } from './offline/connection'
 import { local } from './offline/store'
 import { getDevice, secureStore } from './platform'
@@ -114,27 +115,37 @@ export async function cachedGet<T>(path: string): Promise<T | undefined> {
   return key ? local.get<T>('cache', key).catch(() => undefined) : undefined
 }
 
-async function send(method: string, path: string, body?: unknown, token?: string | null): Promise<Response> {
+/** No answer: the server may or may not have received the request. */
+function unreachable(): never {
+  markOffline()
+  throw new ApiError(0, 'offline', 'Cannot reach the server. Check your internet connection and try again.')
+}
+
+async function send(method: string, path: string, body?: unknown, token?: string | null, timeoutMs?: number): Promise<Response> {
   const headers: Record<string, string> = {}
   if (body !== undefined) headers['Content-Type'] = 'application/json'
   if (token) headers.Authorization = `Bearer ${token}`
+  const started = performance.now()
+  let res: Response
   try {
-    const res = await fetch(`${API_URL}/v1${path}`, {
+    res = await fetch(`${API_URL}/v1${path}`, {
       method,
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
+      signal: timeoutMs ? AbortSignal.timeout(timeoutMs) : undefined,
     })
-    markOnline()
-    return res
   } catch {
-    markOffline()
-    throw new ApiError(0, 'offline', 'Cannot reach the server. Check your internet connection and try again.')
+    return unreachable()
   }
+  markOnline()
+  // Not from a GET: the browser may answer those from its own store, with an old time.
+  if (method !== 'GET') readServerClock(res.headers.get('date'), performance.now() - started)
+  return res
 }
 
 async function parse<T>(res: Response): Promise<T> {
   if (res.status === 204) return undefined as T
-  const text = await res.text()
+  const text = await res.text().catch(unreachable) // the connection dropped halfway
   const data = text ? JSON.parse(text) : undefined
   if (!res.ok) {
     const err = data?.error
@@ -186,13 +197,16 @@ export async function downloadFile(path: string): Promise<{ blob: Blob; fileName
 /**
  * Calls the API as the signed-in user, renewing the session once if needed.
  * GETs: the response is kept on this computer; when the server can't be
- * reached, the kept copy is returned instead.
+ * reached, the kept copy is returned instead. Waits as long as the server
+ * takes, unless given `timeoutMs`.
  */
-export async function request<T>(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body?: unknown): Promise<T> {
+export async function request<T>(
+  method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body?: unknown, { timeoutMs }: { timeoutMs?: number } = {},
+): Promise<T> {
   try {
-    let res = await send(method, path, body, accessToken)
+    let res = await send(method, path, body, accessToken, timeoutMs)
     if (res.status === 401 && await refreshSession()) {
-      res = await send(method, path, body, accessToken)
+      res = await send(method, path, body, accessToken, timeoutMs)
     }
     if (res.status === 401) await forget()
     const data = await parse<T>(res)

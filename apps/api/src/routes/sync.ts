@@ -45,7 +45,7 @@ type Outcome = Saved | { status: 'rejected' | 'failed'; error: { code: string; m
 interface Arrival {
   /** Someone is still at the form (otherwise it waited on the computer). */
   atForm: boolean
-  /** When it was made, never later than now. */
+  /** When it was made: now if someone is still at the form, and never later than now. */
   madeAt: Date
 }
 
@@ -298,7 +298,7 @@ export const syncRoutes: FastifyPluginAsyncZod<{ db: Database; push: Push }> = a
     for (const { madeAt, ...op } of operations) {
       const now = Date.now()
       const outcome = await settle(request, {
-        ...op, deviceId, madeAt: new Date(madeAt ? Math.min(Date.parse(madeAt), now) : now),
+        ...op, deviceId, madeAt: new Date(madeAt && !op.atForm ? Math.min(Date.parse(madeAt), now) : now),
       })
       // Told once, when it is recorded: not again when the answer is.
       if (op.type === 'payment.record' && outcome.status === 'applied' && !outcome.replayed) {
