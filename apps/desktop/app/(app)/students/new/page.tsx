@@ -6,6 +6,7 @@ import Link from 'next/link'
 import Image from 'next/image'
 import { ArrowLeft, Save, UserPlus, Camera, X } from 'lucide-react'
 import { api, Class, Parent } from '@/lib/api'
+import { readPhoto } from '@/lib/photo'
 import { toTitleCase, errorMessage } from '@/lib/utils'
 
 interface StudentForm {
@@ -34,9 +35,8 @@ export default function NewStudentPage() {
   function handlePhotoChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]
     if (!file) return
-    const reader = new FileReader()
-    reader.onload = () => setPhoto(reader.result as string)
-    reader.readAsDataURL(file)
+    setError('')
+    readPhoto(file).then(setPhoto, (err: unknown) => setError(errorMessage(err)))
   }
 
   async function onSubmit(data: StudentForm) {

@@ -38,10 +38,10 @@ describe.skipIf(!hasDatabase)('background reports', () => {
 
     jhs1 = (await admin.post('/classes', { name: 'JHS 1', level: 'JHS' })).body.id
     jhs2 = (await admin.post('/classes', { name: 'JHS 2', level: 'JHS' })).body.id
-    const add = (name: string, classId: string) => admin.post('/students', { name, gender: 'female', dateOfBirth: '2013-01-01', classId })
+    const add = (name: string, classId: string) => admin.save('student.create', { name, gender: 'female', dateOfBirth: '2013-01-01', classId })
     const students = [
-      (await add('Ama Owusu', jhs1)).body.id, (await add('Esi Boateng', jhs1)).body.id, (await add('Abena Mensah', jhs1)).body.id,
-      (await add('Akua Asante', jhs2)).body.id,
+      (await add('Ama Owusu', jhs1)).id, (await add('Esi Boateng', jhs1)).id, (await add('Abena Mensah', jhs1)).id,
+      (await add('Akua Asante', jhs2)).id,
     ]
     termId = (await admin.get('/academic-years')).body[0].terms.find((t: { isCurrent: boolean }) => t.isCurrent).id
     // Results for the first three (the fourth has none yet).

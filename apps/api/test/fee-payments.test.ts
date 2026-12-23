@@ -41,9 +41,8 @@ describe.skipIf(!hasDatabase)('school fees paid online', () => {
   }
 
   async function invoice(amountMinor: number) {
-    const res = await admin.post('/invoices', { studentId, lines: [{ description: 'Tuition', amountMinor }] })
-    expect(res.status).toBe(201)
-    return res.body.id as string
+    const bill = await admin.save('invoice.create', { studentId, lines: [{ description: 'Tuition', amountMinor }] })
+    return bill.id as string
   }
 
   const balance = async (invoiceId: string) => (await admin.get(`/invoices/${invoiceId}`)).body.balanceMinor as number
@@ -54,7 +53,7 @@ describe.skipIf(!hasDatabase)('school fees paid online', () => {
     admin = as(ctx, school.token)
     accountant = as(ctx, (await addStaffLogin(ctx, school, 'accountant')).token)
     const classId = (await admin.post('/classes', { name: 'JHS 1', level: 'JHS' })).body.id
-    studentId = (await admin.post('/students', { name: 'Kofi Mensah', gender: 'male', dateOfBirth: '2013-03-14', classId })).body.id
+    studentId = (await admin.save('student.create', { name: 'Kofi Mensah', gender: 'male', dateOfBirth: '2013-03-14', classId })).id
   })
 
   it('needs an email for Paystack’s receipt: the payer’s, the parent’s, or the school’s', async () => {
@@ -146,7 +145,7 @@ describe.skipIf(!hasDatabase)('school fees paid online', () => {
     const id = await invoice(50_000)
     const { reference } = (await accountant.post('/fees/checkout', { invoiceId: id })).body
     // While the parent is on Paystack's page, the bill is paid in cash at the office.
-    expect((await accountant.post('/payments', { studentId, invoiceId: id, amountMinor: 50_000, method: 'cash' })).status).toBe(201)
+    await accountant.save('payment.record', { studentId, invoiceId: id, amountMinor: 50_000, method: 'cash' })
 
     paystack.pay(reference)
     await webhook(chargeSuccess(reference))
@@ -163,7 +162,7 @@ describe.skipIf(!hasDatabase)('school fees paid online', () => {
     const id = await invoice(50_000)
     const { reference } = (await accountant.post('/fees/checkout', { invoiceId: id })).body
     // Part of it is paid in cash meanwhile.
-    await accountant.post('/payments', { studentId, invoiceId: id, amountMinor: 20_000, method: 'cash' })
+    await accountant.save('payment.record', { studentId, invoiceId: id, amountMinor: 20_000, method: 'cash' })
 
     paystack.pay(reference)
     expect((await accountant.post(`/fees/checkouts/${reference}/check`)).body).toMatchObject({ status: 'success', creditMinor: 20_000 })
@@ -211,8 +210,8 @@ describe.skipIf(!hasDatabase)('school fees paid online', () => {
     expect(row.status).toBe('processed')
 
     // Cash can't be refunded through Paystack.
-    const cash = await accountant.post('/payments', { studentId, invoiceId: await invoice(5_000), amountMinor: 5_000, method: 'cash' })
-    expect((await admin.post(`/payments/${cash.body.id}/refund`, { reason: 'no' })).status).toBe(400)
+    const cash = await accountant.save('payment.record', { studentId, invoiceId: await invoice(5_000), amountMinor: 5_000, method: 'cash' })
+    expect((await admin.post(`/payments/${cash.id}/refund`, { reason: 'no' })).status).toBe(400)
   })
 
   it('reconciliation records a payment Paystack confirmed that we never heard about', async () => {
@@ -221,7 +220,7 @@ describe.skipIf(!hasDatabase)('school fees paid online', () => {
     paystack.pay(reference) // no webhook, nobody checked
     expect(await balance(id)).toBe(60_000)
     parent = await addParentWithApp(ctx, admin, 'Adjoa Mensah')
-    await admin.patch(`/students/${studentId}`, { parentId: parent.parentId })
+    await admin.save('student.update', { id: studentId, changes: { parentId: parent.parentId } })
     phones.sent.length = 0
 
     const today = new Date().toISOString().slice(0, 10)

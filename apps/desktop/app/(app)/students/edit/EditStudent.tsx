@@ -5,7 +5,8 @@ import { useState, useEffect, useRef } from 'react'
 import Link from 'next/link'
 import Image from 'next/image'
 import { ArrowLeft, Save, Trash2, Camera, X } from 'lucide-react'
-import { api, Class, Parent } from '@/lib/api'
+import { api, Class, Parent, Student } from '@/lib/api'
+import { readPhoto } from '@/lib/photo'
 import { toTitleCase, errorMessage } from '@/lib/utils'
 
 interface StudentForm {
@@ -43,12 +44,15 @@ export default function EditStudent() {
   const [fetchLoading, setFetchLoading] = useState(true)
   const [error, setError] = useState('')
   const [photo, setPhoto] = useState<string | null>(null)
+  /** The pupil as this form showed them when it opened. */
+  const [opened, setOpened] = useState<Student | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     api.getClasses().then(setClasses).catch(() => {})
     api.getParents().then(setParents).catch(() => {})
     api.getStudent(studentId).then(student => {
+      setOpened(student)
       setPhoto(student.photoUrl ?? null)
       reset({
         name: student.name,
@@ -59,22 +63,22 @@ export default function EditStudent() {
         phone: student.phone ?? '',
         address: student.address ?? '',
       })
-    }).finally(() => setFetchLoading(false))
+    }).catch((e: unknown) => setError(errorMessage(e))).finally(() => setFetchLoading(false))
   }, [studentId, reset])
 
   function handlePhotoChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]
     if (!file) return
-    const reader = new FileReader()
-    reader.onload = () => setPhoto(reader.result as string)
-    reader.readAsDataURL(file)
+    setError('')
+    readPhoto(file).then(setPhoto, (err: unknown) => setError(errorMessage(err)))
   }
 
   async function onSubmit(data: StudentForm) {
+    if (!opened) { setError('This student could not be loaded. Go back and open them again.'); return }
     setLoading(true); setError('')
     try {
-      await api.updateStudent(studentId, {
-        name: toTitleCase(data.name),
+      await api.updateStudent(opened, {
+        name: data.name === opened.name ? opened.name : toTitleCase(data.name),
         gender: data.gender.toLowerCase() as 'male' | 'female',
         dateOfBirth: data.dob,
         classId: data.classId,

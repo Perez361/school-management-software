@@ -258,7 +258,7 @@ each seeing the other's changes.
 
   | Data | When two people changed it |
   |---|---|
-  | Attendance | the later change wins |
+  | Attendance | the register taken later wins, pupil by pupil |
   | Scores (CA, exams) | flagged for the admin to choose |
   | Student / parent / staff details | different fields merge; same field → flagged |
   | Cash payments | always kept, never overwritten; possible duplicates flagged |
@@ -277,11 +277,12 @@ correctly, with conflicts showing on the Conflicts screen. Automated sync tests 
 **Status (2026-12-07): done.**
 - **API:** `POST /v1/sync/push` takes a batch of offline changes (attendance, CA, exam scores,
   students, parents, payments). Each has a desktop-made id; outcomes are stored in
-  `sync_operations`, so a resent change is answered, not applied twice. The same shared functions
-  run for normal requests and synced changes, so the rules can't drift apart.
+  `sync_operations`, so a resent change is answered, not applied twice. Since 2026-12-23 every such
+  save goes this way, online too, so each rule exists once ([why](adr/0001-every-save-goes-to-this-computer-first.md)).
 - **Conflicts:** an exam score someone else changed meanwhile, or a student/parent field edited on
-  both sides, is not overwritten: it comes back for review ("Use mine" resends with `force`,
-  "Keep theirs" drops it). Different fields of the same record merge. Attendance: last save wins.
+  both sides, is not overwritten: whoever made the change chooses "Use mine" or "Keep theirs", at the
+  form or later under "Needs review". Different fields of the same record merge. Attendance: the
+  register taken later wins, pupil by pupil.
   Offline cash is recorded as provisional and gets its real receipt number on sync; anything above
   the balance is refused and shown for review.
 - **Desktop:** every screen's data is kept on the computer (IndexedDB) and shown when the server

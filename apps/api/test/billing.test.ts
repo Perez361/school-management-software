@@ -4,7 +4,7 @@ import { createHmac, randomBytes, randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { accessFor, addMonths, syncPlans } from '../src/lib/billing.js'
 import { validPaystackSignature, type PaystackTransaction } from '../src/lib/paystack.js'
-import { addStaffLogin, as, fakePaystack, hasDatabase, setUp, signUpSchool, TEST_PAYSTACK_KEY, type TestContext, type TestSchool } from './helpers.js'
+import { addStaffLogin, as, fakePaystack, hasDatabase, refused, setUp, signUpSchool, TEST_PAYSTACK_KEY, type TestContext, type TestSchool } from './helpers.js'
 
 const DAY = 86_400_000
 
@@ -169,18 +169,17 @@ describe.skipIf(!hasDatabase)('subscriptions and seats', () => {
   it('refuses active students beyond the plan’s limit, online and from offline changes', async () => {
     const classId = (await admin.post('/classes', { name: 'Basic 1', level: 'Primary 1' })).body.id
     const student = (name: string) => ({ name, gender: 'female', dateOfBirth: '2019-01-01', classId })
-    expect((await admin.post('/students', student('One'))).status).toBe(201)
-    const two = await admin.post('/students', student('Two'))
-    expect(two.status).toBe(201)
-    expect((await admin.post('/students', student('Three'))).body.error?.code).toBe('plan_limit')
+    await admin.save('student.create', student('One'))
+    const two = await admin.save('student.create', student('Two'))
+    expect(await admin.trySave('student.create', student('Three'))).toMatchObject(refused('plan_limit'))
 
     const synced = await admin.post('/sync/push', { operations: [{ opId: randomUUID(), type: 'student.create', payload: { id: randomUUID(), ...student('Offline') } }] })
     expect(synced.body.results[0]).toMatchObject({ status: 'rejected', error: { code: 'plan_limit' } })
 
     // A student who left frees a place; bringing them back needs one.
-    await admin.patch(`/students/${two.body.id}`, { status: 'transferred' })
-    expect((await admin.post('/students', student('Three'))).status).toBe(201)
-    expect((await admin.patch(`/students/${two.body.id}`, { status: 'active' })).body.error?.code).toBe('plan_limit')
+    await admin.save('student.update', { id: two.id, changes: { status: 'transferred' } })
+    await admin.save('student.create', student('Three'))
+    expect(await admin.trySave('student.update', { id: two.id, changes: { status: 'active' } })).toMatchObject(refused('plan_limit'))
   })
 
   it('limits computers, and lets an admin replace an old one when signing in on a new one', async () => {

@@ -8,7 +8,9 @@
  *   applied   done. If it named pupils the server could not save it for (moved
  *             class, not on the records), it is kept as "partial" so someone
  *             sees who was left out.
- *   conflict  someone changed the same thing meanwhile: kept for review
+ *   conflict  someone changed the same thing meanwhile. Whoever is at the form
+ *             chooses which version stays (see decide); until someone has
+ *             chosen, it is kept for review
  *   rejected  not allowed / not valid. At the form the person is told, and
  *             nothing is kept; otherwise it is kept for review with the reason
  *   failed    the server went wrong on this one: tried again later, and kept
@@ -24,7 +26,9 @@ import { SAVE_WAIT_MS } from '../config'
 import { currentSession, onSessionChange, request, ApiError } from '../http'
 import { getDevice } from '../platform'
 import { now } from './clock'
+import { conflictKey, overwriting, type Conflict } from './conflicts'
 import { connectionStatus, isReadOnly, onConnectionChange } from './connection'
+import { leftOutText } from './describe'
 import { local } from './store'
 
 export type ChangeType =
@@ -47,14 +51,16 @@ export interface QueuedChange {
   order?: number
   /** When it was first sent. From then on nothing folds into it: the server may already have it. */
   sentAt?: string
+  /** The person's answer to a conflict, compared with the version they were shown: nothing folds into it, nor it into anything. */
+  decided?: true
   /** How often the server went wrong on it, and when it last did (this computer's clock). */
   tries?: number
   triedAt?: number
 }
 
 /** Just the change, without what the server has said about it so far. */
-const asMade = ({ opId, type, payload, label, madeAt, userId, schoolId, order, sentAt }: QueuedChange): QueuedChange =>
-  ({ opId, type, payload, label, madeAt, userId, schoolId, order, sentAt })
+const asMade = ({ opId, type, payload, label, madeAt, userId, schoolId, order, sentAt, decided }: QueuedChange): QueuedChange =>
+  ({ opId, type, payload, label, madeAt, userId, schoolId, order, sentAt, ...(decided ? { decided } : {}) })
 
 /** A pupil the server could not save a change for (the API's LeftOut). */
 export interface LeftOut {
@@ -67,13 +73,15 @@ export interface LeftOut {
 
 export interface Review extends QueuedChange {
   /**
-   * partial: saved for everyone except the pupils in leftOut.
+   * partial: saved for everyone except the pupils in leftOut and keptLater.
    * failed: the server kept going wrong on it, so nothing was saved; it can be sent again.
    */
   status: 'conflict' | 'rejected' | 'partial' | 'failed'
-  conflicts?: unknown[]
+  conflicts?: Conflict[]
   error?: { code: string; message: string; details?: unknown }
   leftOut?: LeftOut[]
+  /** Pupils whose attendance someone took again later than this register: the later mark stays. */
+  keptLater?: string[]
   receivedAt: string
 }
 
@@ -109,17 +117,22 @@ export function onSynced(fn: () => void): () => void {
   return () => syncedListeners.delete(fn)
 }
 
-/** Something to tell the person about a save they just made. */
-export interface SaveNotice {
-  /** waiting: kept here, not answered yet. conflict: saved, except what someone else changed meanwhile. */
-  kind: 'waiting' | 'conflict'
-  label: string
-}
-const noticeListeners = new Set<(n: SaveNotice) => void>()
+const waitingListeners = new Set<(label: string) => void>()
 
-export function onSaveNotice(fn: (n: SaveNotice) => void): () => void {
-  noticeListeners.add(fn)
-  return () => noticeListeners.delete(fn)
+/** Called with the label of a save the person just made that is kept here, and not answered yet. */
+export function onWaiting(fn: (label: string) => void): () => void {
+  waitingListeners.add(fn)
+  return () => waitingListeners.delete(fn)
+}
+
+/** Shows a conflict to the person at the form. Answers with what they decided, or null if they left it for later. */
+type Ask = (review: Review) => Promise<Saved | null>
+let askAtForm: Ask | null = null
+
+/** Who asks people at a form about a conflict (components/ConflictDialog). */
+export function onConflict(ask: Ask): () => void {
+  askAtForm = ask
+  return () => { if (askAtForm === ask) askAtForm = null }
 }
 
 /** The signed-in user's, in the order they were made. */
@@ -182,7 +195,7 @@ const changesOf = (c: QueuedChange) => (c.payload.changes ?? {}) as Record<strin
  */
 function foldTarget(queue: QueuedChange[], change: QueuedChange): QueuedChange | null {
   const p = change.payload
-  if (p.force) return null
+  if (change.decided) return null
   let same: (c: QueuedChange) => boolean
   let blocks: (c: QueuedChange) => boolean = () => false
   switch (change.type) {
@@ -206,7 +219,8 @@ function foldTarget(queue: QueuedChange[], change: QueuedChange): QueuedChange |
   }
   for (let i = queue.length - 1; i >= 0; i--) {
     const c = queue[i]
-    if (same(c)) return c.sentAt || c.payload.force ? null : c
+    // (force: an overwrite kept by an earlier version of the app.)
+    if (same(c)) return c.sentAt || c.decided || c.payload.force ? null : c
     if (blocks(c)) return null
   }
   return null
@@ -279,11 +293,19 @@ export async function enqueue(type: ChangeType, payload: Record<string, unknown>
 
 // ── Saving from a form ──────────────────────────────────────────────────────
 
-/** `result` is what the server saved. waiting: it is on this computer, and will be sent. */
-export type Saved = { status: 'saved' | 'conflict'; result: unknown } | { status: 'waiting' }
+export interface Saved {
+  /** waiting: it is on this computer, and will be sent. */
+  status: 'saved' | 'waiting'
+  /** What the server saved. */
+  result?: unknown
+  /** Where someone else's version stays: they changed it meanwhile, and this person has not put their own in its place. */
+  theirs: Conflict[]
+}
+
+type Answer = { status: 'saved' | 'conflict'; result: unknown } | { status: 'waiting' }
 
 /** People still at a form, by the change they are waiting for. Not kept: closing the app is leaving the form. */
-const forms = new Map<string, { answer: (a: Saved | ApiError) => void; timer: ReturnType<typeof setTimeout> }>()
+const forms = new Map<string, { answer: (a: Answer | ApiError) => void; timer: ReturnType<typeof setTimeout> }>()
 
 /** Whoever takes the form answers it, so it is answered once. */
 function takeForm(opId: string) {
@@ -295,11 +317,12 @@ function takeForm(opId: string) {
 
 /**
  * Saves a change for someone at a form: kept on this computer, sent, and
- * answered within 10 seconds. Throws if the server refuses it; then nothing
- * is kept, and they can put it right.
+ * answered within 10 seconds. If someone else changed the same thing, they are
+ * asked which version stays, however long that takes. Throws if the server
+ * refuses it; then nothing is kept, and they can put it right.
  */
-export async function save(type: ChangeType, payload: Record<string, unknown>, label: Label): Promise<Saved> {
-  const change = newChange(type, payload, label)
+export async function save(type: ChangeType, payload: Record<string, unknown>, label: Label, { decided }: { decided?: true } = {}): Promise<Saved> {
+  const change: QueuedChange = { ...newChange(type, payload, label), ...(decided ? { decided } : {}) }
   const online = connectionStatus() === 'online'
   // It goes out at once, so nothing may fold into it.
   if (online) change.sentAt = change.madeAt
@@ -313,20 +336,40 @@ export async function save(type: ChangeType, payload: Record<string, unknown>, l
       if (e instanceof ApiError && e.status > 0 && e.status < 500) throw e
       throw new Error('The server did not answer, and this computer could not keep the change (its disk may be full). Check whether it was saved before trying again.')
     })
-    return { status: 'saved', result }
+    return { status: 'saved', result, theirs: [] }
   }
-  const saved = !online ? { status: 'waiting' as const } : await new Promise<Saved>((resolve, reject) => {
+  const answer = !online ? { status: 'waiting' as const } : await new Promise<Answer>((resolve, reject) => {
     forms.set(kept.opId, {
       answer: (a) => (a instanceof ApiError ? reject(a) : resolve(a)),
       timer: setTimeout(() => takeForm(kept.opId)?.answer({ status: 'waiting' }), SAVE_WAIT_MS),
     })
     quietly(pushChanges())
   })
-  if (saved.status !== 'saved') {
-    const notice: SaveNotice = { kind: saved.status, label: kept.label }
-    noticeListeners.forEach((fn) => fn(notice))
+  if (answer.status === 'waiting') {
+    waitingListeners.forEach((fn) => fn(kept.label))
+    return { status: 'waiting', theirs: [] }
   }
-  return saved
+  if (answer.status === 'saved') return { status: 'saved', result: answer.result, theirs: [] }
+  // Kept for review already, so it is not lost if they close the app instead of choosing.
+  const review = state.reviews.find((r) => r.opId === kept.opId)
+  const chosen = review && askAtForm ? await askAtForm(review) : null
+  if (chosen) return { ...chosen, result: chosen.result ?? answer.result }
+  return { status: 'saved', result: answer.result, theirs: review?.conflicts ?? [] }
+}
+
+/**
+ * What the person chose for a conflict: `mine` holds the parts (conflictKey)
+ * where their own version replaces the other one. The rest stays as the other
+ * person left it. Throws if the server refuses it; the conflict is then still there.
+ */
+export async function decide(review: Review, mine: ReadonlySet<string>): Promise<Saved> {
+  const conflicts = review.conflicts ?? []
+  const chosen = conflicts.filter((c) => mine.has(conflictKey(c)))
+  const saved: Saved = chosen.length === 0 ? { status: 'saved', theirs: [] }
+    : await save(review.type, overwriting(review.payload, chosen), review.label, { decided: true })
+  await local.delete('reviews', review.opId)
+  await refreshSyncState()
+  return { ...saved, theirs: [...conflicts.filter((c) => !mine.has(conflictKey(c))), ...saved.theirs] }
 }
 
 /**
@@ -347,7 +390,7 @@ interface PushResult {
   opId: string
   status: 'applied' | 'conflict' | 'rejected' | 'failed'
   result?: unknown
-  conflicts?: unknown[]
+  conflicts?: Conflict[]
   error?: Review['error']
   leftOut?: LeftOut[]
 }
@@ -362,8 +405,13 @@ const MAX_BATCH_BYTES = 900_000
 const MAX_TRIES = 3
 const RETRY_AFTER_MS = 25_000
 
-const refusal = ({ status, error }: PushResult) =>
-  new ApiError(status === 'failed' ? 500 : 400, error?.code ?? 'error', error?.message ?? 'The server could not save this.', error?.details)
+const leftOutOf = (error: PushResult['error']) => (error?.details as { leftOut?: LeftOut[] } | undefined)?.leftOut ?? []
+
+function refusal({ status, error }: PushResult) {
+  const message = error?.message ?? 'The server could not save this.'
+  const who = leftOutText(leftOutOf(error))
+  return new ApiError(status === 'failed' ? 500 : 400, error?.code ?? 'error', who ? `${message}: ${who}` : message, error?.details)
+}
 
 async function post(changes: Outgoing[], atForm: (opId: string) => boolean): Promise<PushResult[]> {
   const device = await getDevice()
@@ -446,7 +494,7 @@ async function settle(batch: QueuedChange[], results: PushResult[], atForm: Set<
       const change = batch.find((c) => c.opId === r.opId)
       if (!change) continue
       const form = takeForm(r.opId)
-      const answer = (a: Saved | ApiError) => { if (form) answers.push(() => form.answer(a)) }
+      const answer = (a: Answer | ApiError) => { if (form) answers.push(() => form.answer(a)) }
       const review = (status: Review['status'], more: Partial<Review> = {}) =>
         local.set('reviews', change.opId, { ...asMade(change), status, ...more, receivedAt: now().toISOString() } satisfies Review)
 
@@ -466,15 +514,16 @@ async function settle(batch: QueuedChange[], results: PushResult[], atForm: Set<
           tried.delete(r.opId)
           continue
         } else {
-          const leftOut = (r.error?.details as { leftOut?: LeftOut[] } | undefined)?.leftOut
-          await review('rejected', { error: r.error, ...(leftOut?.length ? { leftOut } : {}) })
+          const leftOut = leftOutOf(r.error)
+          await review('rejected', { error: r.error, ...(leftOut.length ? { leftOut } : {}) })
         }
       } else {
         answer({ status: r.status === 'applied' ? 'saved' : 'conflict', result: r.result })
         savedForLater ||= !form
-        const leftOut = r.leftOut?.length ? { leftOut: r.leftOut } : {}
-        if (r.status === 'conflict') await review('conflict', { conflicts: r.conflicts, ...leftOut })
-        else if (r.leftOut?.length) await review('partial', leftOut)
+        const later = (r.result as { keptLater?: string[] } | null | undefined)?.keptLater
+        const notSaved = { ...(r.leftOut?.length ? { leftOut: r.leftOut } : {}), ...(later?.length ? { keptLater: later } : {}) }
+        if (r.status === 'conflict') await review('conflict', { conflicts: r.conflicts, ...notSaved })
+        else if (Object.keys(notSaved).length > 0) await review('partial', notSaved)
       }
       await local.delete('outbox', change.opId)
     }
@@ -536,13 +585,6 @@ export async function tryAgain(review: Review): Promise<void> {
   await local.delete('reviews', review.opId)
   await refreshSyncState()
   quietly(pushChanges())
-}
-
-/** After reviewing a conflict: send the change again, overwriting the server's version. */
-export async function resendForced(review: Review): Promise<void> {
-  await enqueue(review.type, { ...review.payload, force: true }, review.label)
-  await local.delete('reviews', review.opId)
-  await refreshSyncState()
 }
 
 /** A refused payment: record it again on no bill, as credit on the pupil's account. */

@@ -34,16 +34,26 @@ function studentFromCreate(p: P, classes: Class[], parents: Parent[]): Student {
   }
 }
 
-/** Adds students whose admission is still waiting, and applies waiting edits. */
-export function overlayStudents(rows: Student[], ctx: { classes: Class[]; parents: Parent[] }, params?: Parameters<typeof filterStudents>[1]): Student[] {
+/**
+ * Adds students whose admission is still waiting, and applies waiting edits.
+ * `ctx.students` is the whole school: a list of one class gains the pupils
+ * who are being moved into it.
+ */
+export function overlayStudents(rows: Student[], ctx: { students: Student[]; classes: Class[]; parents: Parent[] }, params?: Parameters<typeof filterStudents>[1]): Student[] {
   let out = rows.slice()
   for (const c of pendingChanges('student.create')) {
     if (!out.some((s) => s.id === c.payload.id)) out.push(studentFromCreate(c.payload, ctx.classes, ctx.parents))
   }
   for (const c of pendingChanges('student.update')) {
     const changes = (c.payload.changes ?? {}) as Partial<Student>
+    if (params && !out.some((s) => s.id === c.payload.id)) out.push(...ctx.students.filter((s) => s.id === c.payload.id))
+    const parent = ctx.parents.find((p) => p.id === changes.parentId)
     out = out.map((s) => s.id === c.payload.id
-      ? { ...s, ...changes, ...(changes.classId ? { className: ctx.classes.find((k) => k.id === changes.classId)?.name ?? s.className } : {}) }
+      ? {
+          ...s, ...changes,
+          ...(changes.classId ? { className: ctx.classes.find((k) => k.id === changes.classId)?.name ?? s.className } : {}),
+          ...('parentId' in changes ? { parentName: parent?.name ?? null, parentPhone: parent?.phone ?? null, parentEmail: parent?.email ?? null } : {}),
+        }
       : s)
   }
   return params ? filterStudents(out, params) : out
@@ -63,14 +73,26 @@ export function overlayParents(rows: Parent[]): Parent[] {
   return out
 }
 
-/** The register for a class and day, including one still waiting to be sent. */
-export function overlayAttendance(rows: AttendanceRow[], classId: string, date: string): AttendanceRow[] {
+export const notMarked = (s: Student): AttendanceRow =>
+  ({ studentId: s.id, studentName: s.name, studentNo: s.studentNo, id: null, status: null })
+
+/**
+ * The register for a class and day, including one still waiting to be sent.
+ * `inClass` is who is in the class now: pupils who join or leave it in a
+ * change that is still waiting are not on the server's register yet.
+ */
+export function overlayAttendance(rows: AttendanceRow[], inClass: Student[], classId: string, date: string): AttendanceRow[] {
+  const moving = new Set([...pendingChanges('student.create'), ...pendingChanges('student.update')].map((c) => c.payload.id))
+  const register = moving.size === 0 ? rows : [
+    ...rows.filter((r) => !moving.has(r.studentId) || inClass.some((s) => s.id === r.studentId)),
+    ...inClass.filter((s) => moving.has(s.id) && !rows.some((r) => r.studentId === s.id)).map(notMarked),
+  ].sort((a, b) => a.studentName.localeCompare(b.studentName))
   const statuses = new Map<string, AttendanceRow['status']>()
   for (const c of pendingChanges('attendance.save')) {
     if (c.payload.classId !== classId || c.payload.date !== date) continue
     for (const r of c.payload.records as { studentId: string; status: AttendanceRow['status'] }[]) statuses.set(r.studentId, r.status)
   }
-  return rows.map((r) => (statuses.has(r.studentId) ? { ...r, status: statuses.get(r.studentId)! } : r))
+  return register.map((r) => (statuses.has(r.studentId) ? { ...r, status: statuses.get(r.studentId)! } : r))
 }
 
 export function overlayCAEntries(rows: CAEntry[], students: Student[], params: { subjectId?: string; termId?: string; classId?: string; studentId?: string }): CAEntry[] {
@@ -109,7 +131,7 @@ export function overlayResults(rows: Result[], students: Student[], params: { su
     for (const e of p.entries as { studentId: string; ca: number; exam: number }[]) {
       if (params.studentId && e.studentId !== params.studentId) continue
       const values = computeResult(e.ca, e.exam)
-      const existing = out.find((r) => r.studentId === e.studentId && r.subjectId === p.subjectId)
+      const existing = out.find((r) => r.studentId === e.studentId && r.subjectId === p.subjectId && (!p.termId || r.termId === p.termId))
       if (existing) {
         out = out.map((r) => (r === existing ? { ...r, ...values } : r))
       } else {

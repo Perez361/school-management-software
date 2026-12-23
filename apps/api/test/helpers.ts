@@ -1,6 +1,6 @@
 // Test helpers: a real app against the Neon dev branch (DATABASE_URL_UNPOOLED),
 // plus throwaway schools that are purged afterwards.
-import { randomBytes, randomInt } from 'node:crypto'
+import { randomBytes, randomInt, randomUUID } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { createDb, type Database } from '@sms/db'
@@ -8,6 +8,7 @@ import { purgeSchool } from '@sms/db/admin'
 import { loadEnv } from '@sms/db/env'
 import { buildApp, type App } from '../src/app.js'
 import { loadConfig } from '../src/config.js'
+import type { ErrorCode } from '../src/lib/errors.js'
 import type { Push, PushMessage } from '../src/lib/push.js'
 import type { Sms } from '../src/lib/sms.js'
 import { diskStorage, type FileStorage } from '../src/lib/storage.js'
@@ -95,7 +96,22 @@ export function as(ctx: TestContext, token: string) {
     const body = res.body ? res.json() : undefined
     return { status: res.statusCode, body }
   }
+  const trySave = async (type: string, payload: object) => {
+    const { status, body } = await call('POST', '/sync/push', {
+      operations: [{ opId: randomUUID(), type, payload: { id: randomUUID(), ...payload }, atForm: true }],
+    })
+    if (status !== 200) throw new Error(`${type} failed: ${status} ${JSON.stringify(body)}`)
+    return body.results[0]
+  }
   return {
+    /** Saves a change as the desktop does with someone at the form, and returns what was saved. */
+    save: async (type: string, payload: object) => {
+      const answer = await trySave(type, payload)
+      if (answer.status !== 'applied') throw new Error(`${type} was not saved: ${JSON.stringify(answer)}`)
+      return answer.result
+    },
+    /** The same for a change that may be refused: returns the whole answer (see refused()). */
+    trySave,
     get: (url: string) => call('GET', url),
     post: (url: string, payload?: unknown) => call('POST', url, payload ?? {}),
     put: (url: string, payload?: unknown) => call('PUT', url, payload ?? {}),
@@ -103,6 +119,9 @@ export function as(ctx: TestContext, token: string) {
     delete: (url: string) => call('DELETE', url),
   }
 }
+
+/** What trySave() answers for a change that was refused. */
+export const refused = (code: ErrorCode) => ({ status: 'rejected', error: { code } })
 
 /** Creates a staff member with a login (teacher or accountant) and signs them in by staff ID. */
 export async function addStaffLogin(ctx: TestContext, school: TestSchool, role: 'teacher' | 'accountant') {
@@ -200,7 +219,7 @@ export function fakePush() {
  */
 export async function addParentWithApp(ctx: TestContext, admin: ReturnType<typeof as>, name: string) {
   const phone = `+23324${String(randomInt(0, 10_000_000)).padStart(7, '0')}`
-  const parentId = (await admin.post('/parents', { name, phone })).body.id as string
+  const parentId = (await admin.save('parent.create', { name, phone })).id as string
   const userId = await ctx.db.withBypass(async (tx) => {
     const { id } = await tx.insertInto('users').values({ role: 'parent', name, phone }).returning('id').executeTakeFirstOrThrow()
     await tx.updateTable('parents').set({ userId: id }).where('id', '=', parentId).execute()

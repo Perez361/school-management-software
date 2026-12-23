@@ -1,13 +1,12 @@
 // Fees: fee items -> invoices (what a student owes for a term) -> payments.
 // All amounts are whole pesewas (GHS 1,500.00 = 150000). Balances are always
 // calculated from invoice lines and successful payments, never stored.
-import type { Database, Tx } from '@sms/db'
+import type { Tx } from '@sms/db'
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod'
 import { sql } from 'kysely'
 import { z } from 'zod'
 import { writeAudit, type Actor } from '../lib/actor.js'
 import { badRequest, conflict, notFound } from '../lib/errors.js'
-import { notifyPaymentReceived, type Push } from '../lib/push.js'
 import { idParams, isoDate, mustExist, optionalText, resolveTermId, softDelete } from '../lib/queries.js'
 import { nextNumber, pad } from '../lib/school-setup.js'
 
@@ -60,7 +59,7 @@ export const invoiceInput = z.object({
 })
 
 /** Bills one student. The desktop chooses the `id`, so sending it twice can't bill them twice. */
-export async function billStudent(tx: Tx, actor: Actor, input: z.infer<typeof invoiceInput> & { id?: string }) {
+export async function billStudent(tx: Tx, actor: Actor, input: z.infer<typeof invoiceInput> & { id: string }) {
   await mustExist(tx, 'students', input.studentId, 'Student')
   const termId = await resolveTermId(tx, input.termId)
   const id = await createInvoice(tx, actor.schoolId, { ...input, termId })
@@ -85,7 +84,7 @@ export const paymentInput = z.object({
  */
 export async function recordPayment(
   tx: Tx, actor: Actor,
-  input: z.infer<typeof paymentInput> & { id?: string; isProvisional?: boolean },
+  input: z.infer<typeof paymentInput> & { id: string; isProvisional: boolean },
 ) {
   const { studentId, invoiceId, amountMinor, method, paidAt, notes, id, isProvisional } = input
   await mustExist(tx, 'students', studentId, 'Student')
@@ -106,17 +105,15 @@ export async function recordPayment(
   }
   const receiptNo = `RCT-${pad(await nextNumber(tx, actor.schoolId, 'receipt'), 6)}`
   const row = await tx.insertInto('payments').values({
-    ...(id ? { id } : {}),
-    schoolId: actor.schoolId, studentId, invoiceId: invoiceId ?? null, amountMinor, method, status: 'success',
-    isProvisional: isProvisional ?? false,
-    receiptNo, recordedByUserId: actor.userId, paidAt: paidAt ? new Date(paidAt) : new Date(), notes: notes ?? null,
+    id, schoolId: actor.schoolId, studentId, invoiceId: invoiceId ?? null, amountMinor, method, status: 'success',
+    isProvisional, receiptNo, recordedByUserId: actor.userId, paidAt: paidAt ? new Date(paidAt) : new Date(), notes: notes ?? null,
   }).returning(['id', 'receiptNo', 'studentId', 'invoiceId', 'amountMinor', 'currency', 'method', 'status', 'isProvisional', 'paidAt', 'notes'])
     .executeTakeFirstOrThrow()
-  await writeAudit(tx, actor, { action: 'payment.create', entity: 'payments', entityId: row.id, data: { amountMinor, method, invoiceId, offline: !!isProvisional } })
+  await writeAudit(tx, actor, { action: 'payment.create', entity: 'payments', entityId: row.id, data: { amountMinor, method, invoiceId, offline: isProvisional } })
   return row
 }
 
-export const feeRoutes: FastifyPluginAsyncZod<{ db: Database; push: Push }> = async (app, { db, push }) => {
+export const feeRoutes: FastifyPluginAsyncZod = async (app) => {
   const billing = { access: 'billing' as const }
 
   // ── Fee items ────────────────────────────────────────────────────────────
@@ -215,13 +212,7 @@ export const feeRoutes: FastifyPluginAsyncZod<{ db: Database; push: Push }> = as
       return { ...invoice, lines, payments }
     }))
 
-  app.post('/invoices', {
-    config: billing,
-    schema: { body: invoiceInput },
-  }, async (request, reply) => {
-    const created = await request.withSchool((tx) => billStudent(tx, request.staff(), request.body))
-    return reply.status(201).send(created)
-  })
+  // One student is billed through routes/sync.ts.
 
   // Bill every active student (optionally one class) from the term's fee
   // items. Students who already have an invoice for the term are skipped.
@@ -276,8 +267,8 @@ export const feeRoutes: FastifyPluginAsyncZod<{ db: Database; push: Push }> = as
     }))
 
   // ── Payments ─────────────────────────────────────────────────────────────
-  // Recorded at the school here; online payments arrive through
-  // routes/fee-payments.ts with a paystackReference.
+  // Those taken at the school are recorded through routes/sync.ts; online
+  // payments arrive through routes/fee-payments.ts with a paystackReference.
 
   app.get('/payments', {
     config: billing,
@@ -296,16 +287,6 @@ export const feeRoutes: FastifyPluginAsyncZod<{ db: Database; push: Push }> = as
       if (termId) query = query.where('i.termId', '=', termId)
       return query.orderBy('p.paidAt', 'desc').limit(1000).execute()
     }))
-
-  app.post('/payments', {
-    config: billing,
-    schema: { body: paymentInput },
-  }, async (request, reply) => {
-    const created = await request.withSchool((tx) => recordPayment(tx, request.staff(), request.body))
-    void notifyPaymentReceived(db, push, created.id)
-    return reply.status(201).send(created)
-  })
-
 
   // Mistakes are corrected by reversing, never by editing or deleting.
   app.post('/payments/:id/reverse', {

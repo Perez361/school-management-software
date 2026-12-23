@@ -23,6 +23,8 @@ export default function StudentDetail() {
   const [results, setResults] = useState<Result[]>([])
   const [payments, setPayments] = useState<Payment[]>([])
   const [invoices, setInvoices] = useState<Invoice[]>([])
+  /** What could not be loaded, and why: offline, a pupil never opened on this computer is only known from the class list. */
+  const [missing, setMissing] = useState<{ student?: string; results?: string; payments?: string; fees?: string }>({})
   const [loading, setLoading] = useState(true)
   const [classes, setClasses] = useState<Class[]>([])
   const [transferring, setTransferring] = useState(false)
@@ -35,26 +37,31 @@ export default function StudentDetail() {
     if (!studentId) return
     const canSeeResults = can('results')
     const canSeeFees = can('billing')
+    const why: typeof missing = {}
+    const or = <T, E>(part: keyof typeof why | null, load: Promise<T>, empty: E) =>
+      load.catch((e: unknown) => { if (part) why[part] = errorMessage(e); return empty })
     Promise.all([
-      api.getStudent(studentId),
-      canSeeResults ? api.getResults({ studentId, allTerms: true }) : Promise.resolve([]),
-      canSeeFees ? api.getPayments({ studentId }) : Promise.resolve([]),
-      canSeeFees ? api.getInvoices({ studentId, allTerms: true }) : Promise.resolve([]),
-      api.getClasses(),
+      or('student', api.getStudent(studentId), null),
+      canSeeResults ? or('results', api.getResults({ studentId, allTerms: true }), []) : [],
+      canSeeFees ? or('payments', api.getPayments({ studentId }), []) : [],
+      canSeeFees ? or('fees', api.getInvoices({ studentId, allTerms: true }), []) : [],
+      or(null, api.getClasses(), []),
     ]).then(([s, r, p, inv, cls]) => {
       setStudent(s)
       setResults(r)
       setPayments(p)
       setInvoices(inv)
       setClasses(cls)
-    }).catch(() => setStudent(null)).finally(() => setLoading(false))
+      setMissing(why)
+      setLoading(false)
+    })
   }, [studentId, can])
 
   async function handleTransfer() {
     if (!newClassId || !student) return
     setTransferSaving(true); setTransferError('')
     try {
-      const updated = await api.updateStudent(student.id, { classId: newClassId })
+      const updated = await api.updateStudent(student, { classId: newClassId })
       setStudent(updated)
       setTransferDone(true)
       setTransferring(false)
@@ -74,7 +81,7 @@ export default function StudentDetail() {
   )
 
   if (!student) return (
-    <div style={{ padding: 40, fontFamily: 'var(--font-body)' }}>Student not found.</div>
+    <div style={{ padding: 40, fontFamily: 'var(--font-body)' }}>{missing.student ?? 'Student not found.'}</div>
   )
 
   // Newest term first (the API returns them in that order).
@@ -171,15 +178,15 @@ export default function StudentDetail() {
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(120px,1fr))', gap: 12 }}>
             <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 12, padding: '16px 18px' }}>
               <div style={{ fontFamily: 'var(--font-body)', fontSize: 11, color: 'var(--text-muted)', marginBottom: 4 }}>Total Billed</div>
-              <div style={{ fontFamily: 'var(--font-heading)', fontSize: 20, fontWeight: 700, color: 'var(--navy)' }}>{formatMoney(totalBilled)}</div>
+              <div style={{ fontFamily: 'var(--font-heading)', fontSize: 20, fontWeight: 700, color: 'var(--navy)' }}>{missing.fees ? '—' : formatMoney(totalBilled)}</div>
             </div>
             <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderLeft: '3px solid #16a34a', borderRadius: 12, padding: '16px 18px' }}>
               <div style={{ fontFamily: 'var(--font-body)', fontSize: 11, color: '#15803d', marginBottom: 4 }}>Total Paid</div>
-              <div style={{ fontFamily: 'var(--font-heading)', fontSize: 20, fontWeight: 700, color: 'var(--navy)' }}>{formatMoney(totalPaid)}</div>
+              <div style={{ fontFamily: 'var(--font-heading)', fontSize: 20, fontWeight: 700, color: 'var(--navy)' }}>{missing.fees ? '—' : formatMoney(totalPaid)}</div>
             </div>
             <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderLeft: '3px solid #dc2626', borderRadius: 12, padding: '16px 18px' }}>
               <div style={{ fontFamily: 'var(--font-body)', fontSize: 11, color: '#b91c1c', marginBottom: 4 }}>Outstanding</div>
-              <div style={{ fontFamily: 'var(--font-heading)', fontSize: 20, fontWeight: 700, color: 'var(--navy)' }}>{formatMoney(totalBalance)}</div>
+              <div style={{ fontFamily: 'var(--font-heading)', fontSize: 20, fontWeight: 700, color: 'var(--navy)' }}>{missing.fees ? '—' : formatMoney(totalBalance)}</div>
             </div>
           </div>
 
@@ -189,7 +196,7 @@ export default function StudentDetail() {
               <span style={{ fontFamily: 'var(--font-heading)', fontSize: 14, fontWeight: 700, color: 'var(--navy)' }}>Academic Results</span>
             </div>
             {Object.keys(groupedResults).length === 0 ? (
-              <div style={{ padding: '40px 20px', textAlign: 'center', fontFamily: 'var(--font-body)', fontSize: 13, color: 'var(--text-muted)' }}>No results recorded yet.</div>
+              <div style={{ padding: '40px 20px', textAlign: 'center', fontFamily: 'var(--font-body)', fontSize: 13, color: 'var(--text-muted)' }}>{missing.results ?? 'No results recorded yet.'}</div>
             ) : Object.entries(groupedResults).map(([termYear, termResults]) => (
               <div key={termYear} style={{ padding: '16px 20px', borderBottom: '1px solid var(--border-soft)' }}>
                 <div style={{ fontFamily: 'var(--font-body)', fontSize: 10, fontWeight: 700, color: 'var(--navy)', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 10 }}>{termYear}</div>
@@ -219,7 +226,7 @@ export default function StudentDetail() {
               <span style={{ fontFamily: 'var(--font-heading)', fontSize: 14, fontWeight: 700, color: 'var(--navy)' }}>Payment History</span>
             </div>
             {payments.length === 0 ? (
-              <div style={{ padding: '40px 20px', textAlign: 'center', fontFamily: 'var(--font-body)', fontSize: 13, color: 'var(--text-muted)' }}>No payments recorded yet.</div>
+              <div style={{ padding: '40px 20px', textAlign: 'center', fontFamily: 'var(--font-body)', fontSize: 13, color: 'var(--text-muted)' }}>{missing.payments ?? 'No payments recorded yet.'}</div>
             ) : payments.map((p, i) => (
               <div key={p.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 20px', borderBottom: i < payments.length - 1 ? '1px solid var(--border-soft)' : 'none' }}>
                 <div>

@@ -30,9 +30,9 @@ describe.skipIf(!hasDatabase)('saves', () => {
   const send = (api: Api, ...operations: Op[]) => api.post('/sync/push', { operations })
   const one = async (api: Api, operation: Op) => (await send(api, operation)).body.results[0]
   const pupil = async (name: string, more: object = {}) =>
-    (await admin.post('/students', { name, gender: 'female', dateOfBirth: '2013-01-01', classId: classA, ...more })).body.id as string
+    (await admin.save('student.create', { name, gender: 'female', dateOfBirth: '2013-01-01', classId: classA, ...more })).id as string
   const bill = async (studentId: string, amountMinor: number) =>
-    (await admin.post('/invoices', { studentId, lines: [{ description: 'Tuition', amountMinor }] })).body.id as string
+    (await admin.save('invoice.create', { studentId, lines: [{ description: 'Tuition', amountMinor }] })).id as string
   const paymentsOf = async (studentId: string) => (await admin.get(`/payments?studentId=${studentId}`)).body as { receiptNo: string; isProvisional: boolean }[]
   const register = async (classId: string, date: string) => Object.fromEntries(
     ((await admin.get(`/attendance?classId=${classId}&date=${date}`)).body as { studentId: string; status: string }[]).map((r) => [r.studentId, r.status]))
@@ -91,7 +91,7 @@ describe.skipIf(!hasDatabase)('saves', () => {
 
     it('saves a register for everyone or not at all, and what fits once they have moved on', async () => {
       const [stays, moved] = [await pupil('Yaa Stays'), await pupil('Kofi Moved')]
-      await admin.patch(`/students/${moved}`, { classId: classB })
+      await admin.save('student.update', { id: moved, changes: { classId: classB } })
       const taken = op('attendance.save', { classId: classA, date: '2026-10-01', records: [
         { studentId: stays, status: 'late' }, { studentId: moved, status: 'present' },
       ] }, { atForm: true })
@@ -124,13 +124,13 @@ describe.skipIf(!hasDatabase)('saves', () => {
 
     it('stops at a score or a detail someone else changed, and saves the rest', async () => {
       const [first, second] = [await pupil('Adwoa First', { phone: '0200000001' }), await pupil('Afia Second')]
-      await admin.put('/results', { subjectId: math, entries: [{ studentId: first, ca: 40, exam: 80 }] })
+      await admin.save('result.save', { subjectId: math, entries: [{ studentId: first, ca: 40, exam: 80 }] })
       const scores = await one(teacher, op('result.save', { subjectId: math, entries: [
         { studentId: first, ca: 20, exam: 40, base: null }, { studentId: second, ca: 30, exam: 60, base: null },
       ] }, { atForm: true }))
       expect(scores).toMatchObject({ status: 'conflict', result: { saved: 1 }, conflicts: [{ studentId: first, server: { ca: 40, exam: 80 }, mine: { ca: 20, exam: 40 } }] })
 
-      await admin.patch(`/students/${first}`, { phone: '0200000002' })
+      await admin.save('student.update', { id: first, changes: { phone: '0200000002' } })
       const edit = await one(admin, op('student.update', {
         id: first, changes: { name: 'Adwoa F. First', phone: '0200000003' }, before: { name: 'Adwoa First', phone: '0200000001' },
       }, { atForm: true }))
@@ -145,14 +145,14 @@ describe.skipIf(!hasDatabase)('saves', () => {
   it('ignores the fields of an edit the person did not change, even when it overwrites', async () => {
     const id = await pupil('Efua Form', { phone: '0200000001', address: 'Old Road' })
     // While the form was open, the office moved the pupil and corrected the phone.
-    await admin.patch(`/students/${id}`, { classId: classB, phone: '0200000002' })
+    await admin.save('student.update', { id, changes: { classId: classB, phone: '0200000002' } })
     const before = { name: 'Efua Form', classId: classA, phone: '0200000001', address: 'Old Road' }
     const wholeForm = { ...before, address: 'New Road' }
     expect(await one(admin, op('student.update', { id, changes: wholeForm, before }))).toMatchObject({ status: 'applied' })
     expect((await admin.get(`/students/${id}`)).body).toMatchObject({ address: 'New Road', phone: '0200000002', classId: classB })
 
     // "Use mine" for the name must not bring the old class and phone back with it.
-    await admin.patch(`/students/${id}`, { name: 'Efua Theirs' })
+    await admin.save('student.update', { id, changes: { name: 'Efua Theirs' } })
     expect(await one(admin, op('student.update', { id, changes: { ...before, name: 'Efua Mine' }, before, force: true }))).toMatchObject({ status: 'applied' })
     expect((await admin.get(`/students/${id}`)).body).toMatchObject({ name: 'Efua Mine', phone: '0200000002', classId: classB, address: 'New Road' })
   })
@@ -252,6 +252,19 @@ describe.skipIf(!hasDatabase)('saves', () => {
       expect(await keptOutcome(taken.opId)).toBeUndefined()
       expect(await one(admin, taken)).toMatchObject({ status: 'applied' })
     })
+  })
+
+  it('has no second way in, where a rule could be missing', async () => {
+    const id = randomUUID()
+    const old = [
+      admin.post('/students'), admin.patch(`/students/${id}`), admin.post('/parents'), admin.patch(`/parents/${id}`),
+      admin.post('/ca-entries'), admin.put('/results'), admin.put('/attendance'), admin.post('/payments'),
+      admin.post('/invoices'),
+    ]
+    for (const { status, body } of await Promise.all(old)) {
+      expect(status).toBe(404)
+      expect(body.error.message).toMatch(/^No route/)
+    }
   })
 
   it('lets the desktop read the server’s clock, to correct its own', async () => {

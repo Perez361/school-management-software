@@ -102,7 +102,7 @@ All paths below start with `/v1`. Bodies and responses are JSON in camelCase.
 | POST / PATCH / DELETE | `/subjects`, `/subjects/:id` | subjects | `{ name, code }` |
 | GET | `/parents?q=` | parents | with `studentCount` |
 | GET | `/parents/:id` | parents | with `students` |
-| POST / PATCH / DELETE | `/parents`, `/parents/:id` | parents | `{ name, phone, email?, address?, photoUrl? }` |
+| DELETE | `/parents/:id` | parents | their children are kept and lose the link. To add or edit: [Saves](#saves) |
 | GET | `/staff` | staff | with class and login details |
 | POST / PATCH / DELETE | `/staff`, `/staff/:id` | staff | `{ name, jobTitle, phone?, email?, subject?, classId?, staffNo? }`. The staff number is automatic (`STF-0001`) unless given. Delete also disables their login. |
 | GET | `/users` | users | login accounts |
@@ -114,9 +114,11 @@ All paths below start with `/v1`. Bodies and responses are JSON in camelCase.
 | POST | `/devices/:id/revoke` | users | removes a computer: signs out everyone on it, and it can't sign in again |
 | GET | `/students?classId&parentId&status&q` | students | `status` is `active` by default; use `all` for every status |
 | GET | `/students/:id` | students | |
-| POST / PATCH / DELETE | `/students`, `/students/:id` | students:write | `{ name, gender, dateOfBirth, classId, parentId?, phone?, address?, photoUrl?, admittedOn?, studentNo? }`. The number is automatic (`<SCHOOLCODE>-<year>-0001`) unless given. PATCH also accepts `status`. |
+| DELETE | `/students/:id` | students:write | To add or edit: [Saves](#saves) |
 
 ## Assessment
+
+New CA and exam scores are sent as [Saves](#saves).
 
 Grading is the same as the desktop app:
 - **CA total** = sum of scores ÷ sum of maximums × 50
@@ -126,23 +128,24 @@ Grading is the same as the desktop app:
 | Method | Path | Access | Notes |
 |---|---|---|---|
 | GET | `/ca-entries?classId&subjectId&studentId&termId` | ca-scores | |
-| POST | `/ca-entries` | ca-scores | `{ subjectId, assessmentType, maxScore, termId?, entries: [{ studentId, score }] }` (a whole class at once) |
 | PATCH / DELETE | `/ca-entries/:id` | ca-scores | `{ score, maxScore? }` |
 | GET | `/ca-scores?classId&subjectId&studentId&termId` | ca-scores | `caTotal` out of 50 per student and subject |
 | GET | `/results?classId&subjectId&studentId&termId&allTerms` | results | each row includes `termName` and `academicYearName`. `allTerms=true` (with a `studentId`) returns the student's whole history. |
-| PUT | `/results` | results | `{ subjectId, termId?, entries: [{ studentId, ca (0–50), exam (0–100) }] }`. Creates or updates each result. |
 | DELETE | `/results/:id` | results | |
 
 ## Attendance
 
+Registers are sent as [Saves](#saves).
+
 | Method | Path | Access | Notes |
 |---|---|---|---|
 | GET | `/attendance?classId&date` | attendance | the class register for that day; `status` is null where not taken |
-| PUT | `/attendance` | attendance | `{ classId, date, termId?, records: [{ studentId, status }] }`. Status is `present`, `absent`, `late` or `excused`. Saving the same day again updates it. Returns `{ saved, keptLater, leftOut }`. |
 | GET | `/attendance/summary?studentId&termId` | attendance | `{ totalDays, present, absent, late, excused }` |
 | GET | `/attendance/class-summary?classId&termId` | attendance | the same counts per student |
 
 ## Fees
+
+A bill for one student and payments taken at the school are sent as [Saves](#saves).
 
 | Method | Path | Access | Notes |
 |---|---|---|---|
@@ -150,11 +153,9 @@ Grading is the same as the desktop app:
 | POST / PATCH / DELETE | `/fee-items`, `/fee-items/:id` | billing | `{ name, amountMinor, termId?, classId?, isActive? }`. Leave `classId` empty for a fee every class pays. |
 | GET | `/invoices?termId&classId&studentId&status&allTerms` | billing | `status` is `paid`, `part_paid`, `unpaid` or `all`. Each invoice includes `totalMinor`, `paidMinor` and `balanceMinor`. |
 | GET | `/invoices/:id` | billing | with `lines` and `payments` |
-| POST | `/invoices` | billing | `{ studentId, termId?, dueOn?, notes?, lines: [{ description, amountMinor, feeItemId? }] }` |
 | POST | `/invoices/generate` | billing | `{ termId?, classId?, dueOn? }` bills every active student from the fee items. Students already billed for the term are skipped. Returns `{ created }`. |
 | POST | `/invoices/:id/void` | billing | `{ reason }`. Refused while the invoice has payments. |
 | GET | `/payments?studentId&invoiceId&termId` | billing | |
-| POST | `/payments` | billing | `{ studentId, amountMinor, method, invoiceId?, paidAt?, notes? }`. Gives a receipt number (`RCT-000001`). A payment of more than the invoice's balance is refused (409). |
 | POST | `/payments/:id/reverse` | billing | `{ reason }`. Mistakes are reversed, never edited. Refused (409) for an online payment: refund it instead. |
 | GET | `/fees/summary?termId&classId` | billing | `{ totalMinor, collectedMinor, outstandingMinor, invoiceCount }` |
 
@@ -194,9 +195,8 @@ notifications (`credit`).
 ## Saves
 
 Every save that also works offline goes through one route, whether someone is waiting at the form or
-the change waited on the computer ([why](adr/0001-every-save-goes-to-this-computer-first.md)). The
-desktop uses only this route for them; the separate routes above (`POST /payments`,
-`PUT /attendance` …) are about to be removed.
+the change waited on the computer ([why](adr/0001-every-save-goes-to-this-computer-first.md)). A new
+bill for one student goes the same way, but only online. There is no other way to make these changes.
 
 | Method | Path | Access | Notes |
 |---|---|---|---|
@@ -209,16 +209,22 @@ desktop uses only this route for them; the separate routes above (`POST /payment
   clock in the `Date` header, so a desktop can correct its own.
 - `atForm`: someone is still at the form. See "Saving for some of the pupils" below.
 
-| Type | Payload | Notes |
-|---|---|---|
-| `attendance.save` | same as `PUT /attendance` | for each student the mark taken later (`madeAt`) is kept, whichever arrives first. Returns `{ saved, keptLater: [studentId] }` |
-| `ca.add` | same as `POST /ca-entries`, each entry with an `id` | |
-| `result.save` | same as `PUT /results`, each entry with `base` (the result last seen, or null) | conflict if the server's result changed since `base`; `force: true` overwrites |
-| `student.create` / `parent.create` | same as POST, plus `id` | the student number is given on arrival |
-| `student.update` / `parent.update` | `{ id, changes, before?, force? }` | field by field. A field equal to its `before` was not changed by the person and is ignored. A field someone else changed since `before` comes back as a conflict (`force: true` overwrites it); the rest are saved. Returns the record as it is now |
-| `invoice.create` | same as `POST /invoices`, plus `id` | the desktop only sends it online |
-| `payment.record` | same as `POST /payments`, plus `id` | provisional unless `atForm`; above-balance payments are rejected; the parent is notified |
-| `payment.handBack` | `{ studentId, amountMinor, refusedOpId?, reason?, note? }` | records (in the audit log) that money from a refused `payment.record` was handed back, so it is accounted for |
+| Type | Access | Payload | Notes |
+|---|---|---|---|
+| `attendance.save` | attendance | `{ classId, date, termId?, records: [{ studentId, status }] }` | `status` is `present`, `absent`, `late` or `excused`. Saving the same day again updates it: for each student the mark taken later (`madeAt`) is kept, whichever arrives first. Returns `{ saved, keptLater: [studentId] }` |
+| `ca.add` | ca-scores | `{ subjectId, assessmentType, maxScore, termId?, entries: [{ id?, studentId, score }] }` | a whole class at once. Returns the entries added |
+| `result.save` | results | `{ subjectId, termId?, entries: [{ studentId, ca (0–50), exam (0–100), base }], force? }` | creates or updates each result. `base` is the result last seen, `{ ca, exam }` or null: a conflict if the server's result changed since. Returns `{ saved }` |
+| `student.create` | students:write | `{ id, name, gender, dateOfBirth, classId, parentId?, phone?, address?, photoUrl?, admittedOn?, studentNo? }` | the student number is given on arrival (`<SCHOOLCODE>-<year>-0001`) unless there is one |
+| `parent.create` | parents | `{ id, name, phone, email?, address?, photoUrl? }` | |
+| `student.update` / `parent.update` | students:write / parents | `{ id, changes, before?, force? }` | `changes` takes the same fields, and `status` for a student. Field by field. A field equal to its `before` was not changed by the person and is ignored. A field someone else changed since `before` comes back as a conflict; the rest are saved. Returns the record as it is now |
+| `invoice.create` | billing | `{ id, studentId, termId?, dueOn?, notes?, lines: [{ description, amountMinor, feeItemId? }] }` | bills one student. The desktop only sends it online |
+| `payment.record` | billing | `{ id, studentId, amountMinor, method, invoiceId?, paidAt?, notes? }` | gives a receipt number (`RCT-000001`); provisional unless `atForm`. More than the invoice's balance is rejected. The parent is notified |
+| `payment.handBack` | billing | `{ studentId, amountMinor, refusedOpId?, reason?, note? }` | records (in the audit log) that money from a refused `payment.record` was handed back, so it is accounted for |
+
+When the person decides that their version of a conflict should stay, the desktop sends a new change
+with only the parts they chose, and the other person's version as `before` (or `base`). If it was
+changed yet again, that is a new conflict. `force: true` on an edit or mark sheet overwrites whatever
+is there; only desktops from before December 2026 use it.
 
 | Status | Meaning |
 |---|---|

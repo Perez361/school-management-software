@@ -4,11 +4,13 @@
 // refused or could not save).
 import { useEffect, useState } from 'react'
 import { RefreshCw, Wifi, WifiOff, AlertTriangle, Clock } from 'lucide-react'
+import { ConflictChoices } from '@/components/ConflictChoices'
 import { api, Student } from '@/lib/api'
 import { formatDate } from '@/lib/format'
 import { lastContactAt, probe } from '@/lib/offline/connection'
+import { leftOutText } from '@/lib/offline/describe'
 import {
-  dismissReview, isUnrecordedPayment, keepAsCredit, pushChanges, recordHandedBack, resendForced, tryAgain, type Review,
+  dismissReview, isUnrecordedPayment, keepAsCredit, pushChanges, recordHandedBack, tryAgain, type Review,
 } from '@/lib/offline/outbox'
 import { useSync } from '@/lib/offline/use-sync'
 import { errorMessage } from '@/lib/utils'
@@ -19,39 +21,7 @@ const row: React.CSSProperties = { padding: '12px 20px', borderBottom: '1px soli
 const btn: React.CSSProperties = { padding: '6px 12px', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--surface)', fontFamily: 'var(--font-body)', fontSize: 12, fontWeight: 600, cursor: 'pointer' }
 
 const time = (iso: string | null | undefined) => (iso ? `${formatDate(iso)} ${new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}` : 'never')
-const show = (v: unknown) => (v === null || v === undefined || v === '' ? '(empty)' : String(v))
-
-function ConflictDetails({ review, names }: { review: Review; names: Map<string, string> }) {
-  const items = (review.conflicts ?? []) as Record<string, unknown>[]
-  return (
-    <ul style={{ margin: '6px 0 0', paddingLeft: 18, color: 'var(--text-secondary)', fontSize: 12, lineHeight: 1.6 }}>
-      {items.map((c, i) => {
-        if (review.type === 'result.save') {
-          const server = c.server as { ca: number; exam: number } | null
-          const mine = c.mine as { ca: number; exam: number }
-          return (
-            <li key={i}>
-              {names.get(String(c.studentId)) ?? 'A student'}: now CA {server ? `${server.ca}, exam ${server.exam}` : '(none)'};
-              yours CA {mine.ca}, exam {mine.exam}
-            </li>
-          )
-        }
-        return <li key={i}>{String(c.field)}: now {show(c.server)}; yours {show(c.mine)}</li>
-      })}
-    </ul>
-  )
-}
-
-/** Who a change left out, by name where anyone knows it, and why. */
-function leftOutText(review: Review, names: Map<string, string>) {
-  return (review.leftOut ?? []).map((p) => {
-    const name = p.name ?? names.get(p.studentId)
-    if (p.reason === 'moved') return `${name ?? 'A pupil'} (now in ${p.className ?? 'another class'})`
-    return name ? `${name} (not on the school’s records)` : 'a pupil not on the school’s records'
-  }).join(', ')
-}
-
-type Action = 'mine' | 'theirs' | 'ok' | 'again' | 'credit' | 'handedBack'
+type Action = 'dismiss' | 'again' | 'credit' | 'handedBack'
 
 export default function SyncPage() {
   const sync = useSync()
@@ -80,8 +50,7 @@ export default function SyncPage() {
     setWorking(review.opId)
     setProblem('')
     try {
-      if (action === 'mine') await resendForced(review)
-      else if (action === 'again') await tryAgain(review)
+      if (action === 'again') await tryAgain(review)
       else if (action === 'credit') await keepAsCredit(review)
       else if (action === 'handedBack') await recordHandedBack(review)
       else await dismissReview(review.opId)
@@ -128,7 +97,8 @@ export default function SyncPage() {
           {sync.reviews.length === 0 && <div style={{ ...row, color: 'var(--text-muted)', borderBottom: 'none' }}>Nothing to review.</div>}
           {sync.reviews.map((r) => {
             const payment = isUnrecordedPayment(r)
-            const who = leftOutText(r, names)
+            const who = leftOutText(r.leftOut ?? [], names)
+            const later = (r.keptLater ?? []).map((id) => names.get(id) ?? 'a pupil').join(', ')
             return (
               <div key={r.opId} style={row}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
@@ -137,14 +107,9 @@ export default function SyncPage() {
                     <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>Made {time(r.madeAt)}</div>
                   </div>
                   <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                    {r.status === 'conflict' ? (
-                      <>
-                        <button onClick={() => act(r, 'mine')} disabled={working !== '' || sync.readOnly} style={btn} title="Overwrite the current version with yours">Use mine</button>
-                        <button onClick={() => act(r, 'theirs')} disabled={working !== ''} style={btn} title="Keep the current version and drop yours">Keep theirs</button>
-                      </>
-                    ) : r.status === 'partial' ? (
-                      <button onClick={() => act(r, 'ok')} disabled={working !== ''} style={btn}>OK</button>
-                    ) : (
+                    {r.status === 'partial' ? (
+                      <button onClick={() => act(r, 'dismiss')} disabled={working !== ''} style={btn}>OK</button>
+                    ) : r.status !== 'conflict' && (
                       <>
                         {r.status === 'failed' && <button onClick={() => act(r, 'again')} disabled={working !== '' || sync.readOnly} style={btn} title="Send it again">Try again</button>}
                         {payment && r.status === 'rejected' && (
@@ -152,19 +117,22 @@ export default function SyncPage() {
                         )}
                         {payment
                           ? <button onClick={() => act(r, 'handedBack')} disabled={working !== '' || sync.readOnly} style={btn} title="Record that the money was given back to the payer">It was handed back</button>
-                          : <button onClick={() => act(r, 'theirs')} disabled={working !== ''} style={btn}>Dismiss</button>}
+                          : <button onClick={() => act(r, 'dismiss')} disabled={working !== ''} style={btn}>Dismiss</button>}
                       </>
                     )}
                   </div>
                 </div>
                 {r.status === 'conflict' && (
                   <>
-                    <div style={{ marginTop: 6, fontSize: 12, color: '#b45309' }}>Someone else changed this meanwhile. The parts below were not saved:</div>
-                    <ConflictDetails review={r} names={names} />
+                    <div style={{ margin: '6px 0', fontSize: 12, color: '#b45309' }}>Someone else changed this too. Everything else is saved. Which version should stay?</div>
+                    <ConflictChoices review={r} />
                   </>
                 )}
-                {r.status === 'partial' && (
-                  <div style={{ marginTop: 6, fontSize: 12, color: '#b45309' }}>Saved for everyone else. Not saved for {who}.</div>
+                {(r.status === 'partial' || r.status === 'conflict') && who && (
+                  <div style={{ marginTop: 6, fontSize: 12, color: '#b45309' }}>Not saved for {who}. Saved for everyone else.</div>
+                )}
+                {later && (
+                  <div style={{ marginTop: 6, fontSize: 12, color: '#b45309' }}>Someone took the attendance again later for {later}: that later mark stays.</div>
                 )}
                 {(r.status === 'rejected' || r.status === 'failed') && (
                   <div style={{ marginTop: 6, fontSize: 12, color: '#b91c1c' }}>

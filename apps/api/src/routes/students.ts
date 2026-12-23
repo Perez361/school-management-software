@@ -38,8 +38,8 @@ export function selectStudents(tx: Tx) {
 export const findStudent = (tx: Tx, id: string) => selectStudents(tx).where('s.id', '=', id).executeTakeFirst()
 
 /** Adds a student. The desktop chooses the `id`, so sending it twice can't add them twice. */
-export async function createStudent(tx: Tx, actor: Actor, input: z.infer<typeof studentBody> & { id?: string }) {
-  const { studentNo, id, ...fields } = input
+export async function createStudent(tx: Tx, actor: Actor, input: z.infer<typeof studentBody> & { id: string }) {
+  const { studentNo, ...fields } = input
   await mustExist(tx, 'classes', fields.classId, 'Class')
   await assertRoom(tx, actor.schoolId, 'students')
   if (fields.parentId) await mustExist(tx, 'parents', fields.parentId, 'Parent')
@@ -49,7 +49,7 @@ export async function createStudent(tx: Tx, actor: Actor, input: z.infer<typeof 
     const year = (fields.admittedOn ?? new Date().toISOString()).slice(0, 4)
     number = `${school.code}-${year}-${pad(await nextNumber(tx, actor.schoolId, `student:${year}`), 4)}`
   }
-  const row = await tx.insertInto('students').values({ ...(id ? { id } : {}), schoolId: actor.schoolId, studentNo: number, ...fields })
+  const row = await tx.insertInto('students').values({ ...fields, schoolId: actor.schoolId, studentNo: number })
     .returning('id').executeTakeFirstOrThrow()
   await writeAudit(tx, actor, { action: 'student.create', entity: 'students', entityId: row.id })
   return selectStudents(tx).where('s.id', '=', row.id).executeTakeFirstOrThrow()
@@ -105,16 +105,7 @@ export const studentRoutes: FastifyPluginAsyncZod = async (app) => {
       return student
     }))
 
-  app.post('/students', { config: { access: 'students:write' }, schema: { body: studentBody } }, async (request, reply) => {
-    const created = await request.withSchool((tx) => createStudent(tx, request.staff(), request.body))
-    return reply.status(201).send(created)
-  })
-
-  app.patch('/students/:id', {
-    config: { access: 'students:write' },
-    schema: { params: idParams, body: studentChanges },
-  }, async (request) =>
-    request.withSchool((tx) => updateStudent(tx, request.staff(), request.params.id, request.body)))
+  // Students are added and edited through routes/sync.ts.
 
   app.delete('/students/:id', { config: { access: 'students:write' }, schema: { params: idParams } }, async (request, reply) => {
     await request.withSchool(async (tx) => {

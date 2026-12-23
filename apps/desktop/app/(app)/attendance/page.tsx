@@ -1,5 +1,5 @@
 'use client'
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import { CalendarCheck, Save, CheckCircle2, XCircle, Clock, MinusCircle, BarChart2 } from 'lucide-react'
 import { api, Class, AttendanceRow, ClassAttendanceRow } from '@/lib/api'
@@ -8,6 +8,7 @@ import { useLiveData } from '@/lib/live-data'
 import { TermSelect, useSelectedTerm } from '@/lib/terms'
 import { today } from '@/lib/format'
 import { errorMessage } from '@/lib/utils'
+import { refusedPupils, withoutPupils } from '@/lib/offline/describe'
 import { useLoad } from '@/lib/use-load'
 
 type Status = 'present' | 'absent' | 'late' | 'excused'
@@ -48,16 +49,24 @@ export default function AttendancePage() {
 
   // Load students + existing attendance when class/date changes.
   // Not refreshed in the background: that would undo marks being entered.
+  const lastRun = useRef(0)
   const register = useLoad(async () => {
+    const run = ++lastRun.current
     if (!classId || !date) return
     // The register lists the class's active students, with today's status where taken.
     try {
       const rows = await api.getAttendance(classId, date)
+      if (run !== lastRun.current) return
+      setError('')
       setStudents(rows)
       const map: Record<string, Status> = {}
       rows.forEach(r => { map[r.studentId] = r.status ?? 'present' })
       setStatuses(map)
-    } catch { /* the register stays as it was */ }
+    } catch (e) {
+      if (run !== lastRun.current) return
+      // The marks of another class or day must not be saved under this one.
+      setStudents([]); setStatuses({}); setError(errorMessage(e))
+    }
   }, [classId, date])
   const loading = register.loading && !!classId && !!date
 
@@ -75,7 +84,9 @@ export default function AttendancePage() {
       bump()
       setTimeout(() => setSaved(false), 3000)
     } catch (e: unknown) {
-      setError(errorMessage(e))
+      const { ids, message } = refusedPupils(e)
+      if (ids.size > 0) { setStudents(rows => rows.filter(r => !ids.has(r.studentId))); setStatuses(marks => withoutPupils(marks, ids)) }
+      setError(message)
     } finally {
       setSaving(false)
     }
@@ -104,7 +115,7 @@ export default function AttendancePage() {
           <p style={{ fontFamily: 'var(--font-body)', fontSize: 12, color: 'var(--text-secondary)', marginTop: 4 }}>{tab === 'daily' ? 'Record daily class attendance' : 'View term attendance summary by class'}</p>
         </div>
         {tab === 'daily' && students.length > 0 && (
-          <button onClick={handleSave} disabled={saving} style={{ display: 'inline-flex', alignItems: 'center', gap: 7, padding: '10px 20px', background: saved ? '#15803d' : 'var(--navy)', color: 'var(--gold-pale)', border: 'none', borderRadius: 10, fontFamily: 'var(--font-body)', fontSize: 13, fontWeight: 600, cursor: saving ? 'not-allowed' : 'pointer', whiteSpace: 'nowrap' }}>
+          <button onClick={handleSave} disabled={saving || loading} style={{ display: 'inline-flex', alignItems: 'center', gap: 7, padding: '10px 20px', background: saved ? '#15803d' : 'var(--navy)', color: 'var(--gold-pale)', border: 'none', borderRadius: 10, fontFamily: 'var(--font-body)', fontSize: 13, fontWeight: 600, cursor: saving ? 'not-allowed' : 'pointer', whiteSpace: 'nowrap' }}>
             {saved ? <CheckCircle2 size={15} /> : <Save size={15} />}
             {saving ? 'Saving…' : saved ? 'Saved!' : 'Save Attendance'}
           </button>
@@ -245,7 +256,7 @@ export default function AttendancePage() {
         )}
 
         {/* Student list */}
-        {classId && !loading && students.length === 0 && (
+        {classId && !loading && !error && students.length === 0 && (
           <div style={{ textAlign: 'center', padding: 40, fontFamily: 'var(--font-body)', fontSize: 13, color: 'var(--text-muted)' }}>No students in this class.</div>
         )}
 

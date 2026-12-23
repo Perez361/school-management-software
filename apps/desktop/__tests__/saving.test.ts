@@ -5,13 +5,19 @@
 import 'fake-indexeddb/auto'
 import { IDBFactory } from 'fake-indexeddb'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Parent, Student } from '../lib/api'
+import type { Review, Saved } from '../lib/offline/outbox'
 
 const SESSION = {
   accessToken: 'access-1', accessTokenExpiresIn: 900, refreshToken: 'refresh-1',
   user: { id: 'u1', name: 'Ama', email: 'ama@school.test', role: 'school_admin', appRole: 'admin', features: ['students', 'attendance', 'results', 'parents', 'billing'] },
   school: { id: 's1', code: 'ACS', name: 'Test School', status: 'trial' },
 }
-const KOFI = { id: 'st1', studentNo: 'ACS-2026-0001', name: 'Kofi', gender: 'male', classId: 'c1', className: 'Basic 7', status: 'active', parentId: null, phone: '020' }
+const KOFI: Student = {
+  id: 'st1', studentNo: 'ACS-2026-0001', name: 'Kofi', gender: 'male', dateOfBirth: '2013-01-01', classId: 'c1', className: 'Basic 7', status: 'active',
+  phone: '020', address: null, photoUrl: null, admittedOn: '2026-09-01', createdAt: '2026-09-01T08:00:00.000Z', parentId: null, parentName: null, parentPhone: null, parentEmail: null,
+}
+const YAA: Parent = { id: 'p1', name: 'Yaa', phone: '024', email: 'yaa@home.test', address: null, photoUrl: null, studentCount: 1 }
 const CASH = { studentId: 'st1', invoiceId: 'i1', amountMinor: 20_000, method: 'cash' as const }
 const REGISTER = { classId: 'c1', date: '2026-09-08', records: [{ studentId: 'st1', status: 'present' as const }] }
 
@@ -75,8 +81,8 @@ async function signedIn() {
   const outbox = await import('../lib/offline/outbox')
   const connection = await import('../lib/offline/connection')
   const { local } = await import('../lib/offline/store')
-  const notices: { kind: string; label: string }[] = []
-  outbox.onSaveNotice((n) => notices.push(n))
+  const notices: string[] = []
+  outbox.onWaiting((label) => notices.push(label))
   const backOnline = async () => { online = true; connection.markOnline(); await outbox.pushChanges() }
   return { http, api, outbox, connection, local, notices, backOnline }
 }
@@ -103,11 +109,11 @@ describe('saving while online', () => {
   it('sends all eight kinds of save the same way', async () => {
     const { api } = await signedIn()
     await api.createParent({ name: 'Yaa', phone: '024' })
-    await api.updateParent('p1', { phone: '025' })
+    await api.updateParent(YAA, { phone: '025' })
     await api.createStudent({ name: 'Esi', gender: 'female', dateOfBirth: '2014-01-01', classId: 'c1' })
-    await api.updateStudent('st1', { name: 'Kofi A.' })
+    await api.updateStudent(KOFI, { name: 'Kofi A.' })
     await api.addCAEntries({ subjectId: 'm', assessmentType: 'Quiz', maxScore: 10, entries: [{ studentId: 'st1', score: 8 }] })
-    await api.saveResults({ subjectId: 'm', termId: 't1', entries: [{ studentId: 'st1', ca: 40, exam: 80 }] })
+    await api.saveResults({ subjectId: 'm', termId: 't1', entries: [{ studentId: 'st1', ca: 40, exam: 80, base: null }] })
     await api.saveAttendance(REGISTER)
     await api.recordPayment(CASH)
     expect(sent().map((o) => o.type)).toEqual([
@@ -130,7 +136,7 @@ describe('saving while online', () => {
     intercept = lost
     const payment = await api.recordPayment(CASH)
     expect(payment).toMatchObject({ receiptNo: 'Pending sync', status: 'pending', isProvisional: true })
-    expect(notices).toEqual([{ kind: 'waiting', label: 'Payment · GH₵ 200.00' }])
+    expect(notices).toEqual(['Payment · GH₵ 200.00'])
 
     intercept = () => undefined
     await backOnline()
@@ -151,7 +157,7 @@ describe('saving while online', () => {
       return refused('Some students are not in this class')
     }
     await api.saveAttendance(REGISTER)
-    expect(notices).toEqual([{ kind: 'waiting', label: 'Attendance · 2026-09-08' }])
+    expect(notices).toEqual(['Attendance · 2026-09-08'])
     expect(outbox.syncState().pending).toHaveLength(1)
 
     release()
@@ -186,19 +192,40 @@ describe('saving while online', () => {
   it('sends changes in the order they were made, even if the clock was put back in between', async () => {
     const { api, backOnline } = await signedIn()
     online = false
-    const { id } = await api.createStudent({ name: 'Esi', gender: 'female', dateOfBirth: '2014-01-01', classId: 'c1' })
+    const esi = await api.createStudent({ name: 'Esi', gender: 'female', dateOfBirth: '2014-01-01', classId: 'c1' })
     vi.useFakeTimers({ toFake: ['Date'], now: Date.now() - 3 * 60 * 60_000 })
-    await api.updateStudent(id, { classId: 'c2' })
+    await api.updateStudent(esi, { classId: 'c2' })
     await backOnline()
     expect(sent().slice(-2).map((o) => o.type)).toEqual(['student.create', 'student.update'])
   })
 
-  it('says so when someone else changed part of it, and keeps that part for review', async () => {
-    const { api, outbox, notices } = await signedIn()
-    answer = () => ({ status: 'conflict', result: { ...KOFI, name: 'Kofi A.', phone: '022' }, conflicts: [{ field: 'phone', server: '022', mine: '023' }] })
-    expect(await api.updateStudent('st1', { name: 'Kofi A.', phone: '023' })).toMatchObject({ name: 'Kofi A.', phone: '022' })
-    expect(notices).toEqual([{ kind: 'conflict', label: 'Edit student · Kofi A.' }])
-    expect(outbox.syncState().reviews).toEqual([expect.objectContaining({ status: 'conflict', type: 'student.update' })])
+  it('sends only what the person changed, and what the form showed before', async () => {
+    const { api } = await signedIn()
+    const input = { name: 'Kofi', gender: 'male' as const, dateOfBirth: '2013-01-01', classId: 'c1', parentId: null, address: null, photoUrl: null }
+    await api.updateStudent(KOFI, { ...input, phone: '023' })
+    expect(sent().at(-1)!.payload).toEqual({ id: 'st1', changes: { phone: '023' }, before: { phone: '020' } })
+    await api.updateParent(YAA, { name: 'Yaa', phone: '024', email: null, address: null, photoUrl: null })
+    expect(sent().at(-1)!.payload).toEqual({ id: 'p1', changes: { email: null }, before: { email: 'yaa@home.test' } })
+
+    const before = sent().length
+    expect(await api.updateStudent(KOFI, { ...input, phone: '020' })).toBe(KOFI) // nothing changed
+    expect(sent()).toHaveLength(before)
+  })
+
+  it('does not send a large old photo along only to compare it: both would not fit', async () => {
+    const { api } = await signedIn()
+    const old = 'data:image/png;base64,' + 'A'.repeat(900_000)
+    await api.updateStudent({ ...KOFI, photoUrl: old }, { photoUrl: 'data:image/jpeg;base64,BB' })
+    expect(sent()[0].payload).toEqual({ id: 'st1', changes: { photoUrl: 'data:image/jpeg;base64,BB' }, before: {} })
+  })
+
+  it('names the pupils a register was refused for', async () => {
+    const { api } = await signedIn()
+    const leftOut = [{ studentId: 'st1', name: 'Kofi', reason: 'moved', className: 'Basic 8' }, { studentId: 'st9', name: null, reason: 'not_found', className: null }]
+    answer = () => refused('Some students are not in this class', { details: { leftOut } })
+    await expect(api.saveAttendance(REGISTER)).rejects.toMatchObject({
+      message: 'Some students are not in this class: Kofi (now in Basic 8), a pupil not on the school’s records', details: { leftOut },
+    })
   })
 
   it('explains straight away when the school’s changes are paused, and keeps what was already waiting', async () => {
@@ -315,22 +342,121 @@ describe('changes the server has trouble with', () => {
   })
 })
 
-describe('exam scores', () => {
-  const sheet = (exam: number, esi = 60) => ({ subjectId: 'm', termId: 't1', entries: [{ studentId: 'st1', ca: 40, exam }, { studentId: 'st2', ca: 30, exam: esi }] })
+describe('when someone else changed the same thing', () => {
+  const theirs = { ...KOFI, name: 'Kofi A.', phone: '022', address: 'Kumasi' }
+  const conflicts = [{ field: 'phone', before: '020', server: '022', mine: '023' }, { field: 'address', before: null, server: 'Kumasi', mine: 'Accra' }]
+  const input = { name: 'Kofi A.', phone: '023', address: 'Accra' }
+  /** The person at the form: `choose` gets each conflict they are shown. */
+  async function atForm(choose: (review: Review, decide: (r: Review, mine: ReadonlySet<string>) => Promise<Saved>) => Promise<Saved | null>) {
+    const app = await signedIn()
+    const asked: Review[] = []
+    app.outbox.onConflict((review) => { asked.push(review); return choose(review, app.outbox.decide) })
+    answer = (o) => (sent().indexOf(o) === 0 ? { status: 'conflict', result: theirs, conflicts } : { status: 'applied', result: { ...theirs, ...o.payload.changes } })
+    return { ...app, asked }
+  }
 
-  it('compares with what was on the screen, and sends only what changed', async () => {
+  it('asks the person at the form, and puts only what they chose in place of the other version', async () => {
+    const { api, outbox, asked } = await atForm((review, decide) => decide(review, new Set(['phone'])))
+    expect(await api.updateStudent(KOFI, input)).toMatchObject({ name: 'Kofi A.', phone: '023', address: 'Kumasi' })
+    expect(asked).toEqual([expect.objectContaining({ status: 'conflict', label: 'Edit student · Kofi A.', conflicts })])
+    // Compared with the version they were shown, and nothing else goes along.
+    expect(sent()[1].payload).toEqual({ id: 'st1', changes: { phone: '023' }, before: { phone: '022' } })
+    expect(sent()[1].opId).not.toBe(sent()[0].opId)
+    expect(outbox.syncState()).toMatchObject({ pending: [], reviews: [] })
+  })
+
+  it('sends nothing when they keep all of the other version', async () => {
+    const { api, outbox } = await atForm((review, decide) => decide(review, new Set()))
+    expect(await api.updateStudent(KOFI, input)).toMatchObject({ phone: '022', address: 'Kumasi' })
+    expect(sent()).toHaveLength(1)
+    expect(outbox.syncState().reviews).toEqual([])
+  })
+
+  it('keeps it for review from the start, so leaving it for later or closing the app loses nothing', async () => {
+    let whileAsking = 0
+    const { api, local, outbox } = await atForm(async () => { whileAsking = (await local.all('reviews')).length; return null })
+    expect(await api.updateStudent(KOFI, input)).toMatchObject({ phone: '022', address: 'Kumasi' })
+    expect(whileAsking).toBe(1)
+    expect(outbox.syncState().reviews).toEqual([expect.objectContaining({ status: 'conflict', conflicts })])
+
+    await outbox.decide(outbox.syncState().reviews[0], new Set(['address']))
+    expect(sent()[1].payload).toEqual({ id: 'st1', changes: { address: 'Accra' }, before: { address: 'Kumasi' } })
+    expect(outbox.syncState().reviews).toEqual([])
+  })
+
+  it('asks again when it was changed once more meanwhile', async () => {
+    const { api, outbox, asked } = await atForm((review, decide) => decide(review, new Set(['phone'])))
+    answer = (o) => {
+      const nth = sent().indexOf(o)
+      if (nth === 0) return { status: 'conflict', result: theirs, conflicts: [conflicts[0]] }
+      if (nth === 1) return { status: 'conflict', result: { ...theirs, phone: '029' }, conflicts: [{ field: 'phone', before: '022', server: '029', mine: '023' }] }
+      return { status: 'applied', result: { ...theirs, phone: '023' } }
+    }
+    expect(await api.updateStudent(KOFI, input)).toMatchObject({ phone: '023' })
+    expect(asked).toHaveLength(2)
+    expect(sent()[2].payload.before).toEqual({ phone: '029' })
+    expect(outbox.syncState().reviews).toEqual([])
+  })
+
+  it('still has the conflict when the server refuses their choice', async () => {
+    const { api, outbox } = await atForm(async () => null)
+    await api.updateStudent(KOFI, input)
+    answer = () => refused('Phone is not valid')
+    const [review] = outbox.syncState().reviews
+    await expect(outbox.decide(review, new Set(['phone']))).rejects.toThrow('Phone is not valid')
+    expect(outbox.syncState().reviews).toEqual([review])
+  })
+
+  it('does not fold a choice made offline into another waiting change, nor the next one into it', async () => {
+    const { api, outbox } = await atForm(async () => null)
+    await api.updateStudent(KOFI, input)
+    online = false
+    await api.updateStudent(theirs, { name: 'Kofi B.' }) // the connection turns out to be gone
+    await api.updateStudent(theirs, { name: 'Kofi C.' })
+    await outbox.decide(outbox.syncState().reviews[0], new Set(['phone']))
+    await api.updateStudent(theirs, { name: 'Kofi D.' })
+    expect(outbox.syncState().pending.map((c) => [c.payload.changes, c.payload.before])).toEqual([
+      [{ name: 'Kofi B.' }, { name: 'Kofi A.' }], [{ name: 'Kofi C.' }, { name: 'Kofi A.' }],
+      [{ phone: '023' }, { phone: '022' }], [{ name: 'Kofi D.' }, { name: 'Kofi A.' }],
+    ])
+  })
+
+  it('says for which pupils a later register was kept', async () => {
+    const { api, outbox, backOnline } = await signedIn()
+    online = false
+    await api.saveAttendance(REGISTER)
+    answer = () => ({ status: 'applied', result: { saved: 0, keptLater: ['st1'] } })
+    await backOnline()
+    expect(outbox.syncState().reviews).toEqual([expect.objectContaining({ status: 'partial', keptLater: ['st1'] })])
+  })
+})
+
+describe('exam scores', () => {
+  const sheet = (exam: number, was: number | null, esi = 60) => ({ subjectId: 'm', termId: 't1', entries: [
+    { studentId: 'st1', ca: 40, exam, base: was === null ? null : { ca: 40, exam: was } }, { studentId: 'st2', ca: 30, exam: esi, base: { ca: 30, exam: 60 } },
+  ] })
+
+  it('sends only what changed, with what the sheet showed', async () => {
     const { api } = await signedIn()
-    reads = (path) => (path.startsWith('/results') ? [
-      { id: 'r1', studentId: 'st1', subjectId: 'm', termId: 't1', ca: 40, exam: 70 }, { id: 'r2', studentId: 'st2', subjectId: 'm', termId: 't1', ca: 30, exam: 60 },
-    ] : [])
-    await api.getResults({ classId: 'c1', subjectId: 'm', termId: 't1' })
-    await api.saveResults(sheet(80))
-    await api.saveResults(sheet(85)) // corrected on the same screen: not a conflict with their own save
-    await api.saveResults(sheet(85)) // nothing changed
+    await api.saveResults(sheet(80, 70))
+    await api.saveResults(sheet(0, null))
+    await api.saveResults(sheet(85, 85)) // nothing changed
     expect(sent().map((o) => o.payload.entries)).toEqual([
       [{ studentId: 'st1', ca: 40, exam: 80, base: { ca: 40, exam: 70 } }],
-      [{ studentId: 'st1', ca: 40, exam: 85, base: { ca: 40, exam: 80 } }],
+      [{ studentId: 'st1', ca: 40, exam: 0, base: null }],
     ])
+  })
+
+  it('lets the person choose pupil by pupil, and says where the other score stays', async () => {
+    const { api, outbox } = await signedIn()
+    outbox.onConflict((review) => outbox.decide(review, new Set(['st1'])))
+    const conflicts = [
+      { studentId: 'st1', base: { ca: 40, exam: 70 }, server: { ca: 40, exam: 75 }, mine: { ca: 40, exam: 80 } },
+      { studentId: 'st2', base: { ca: 30, exam: 60 }, server: null, mine: { ca: 30, exam: 66 } },
+    ]
+    answer = (o) => (sent().indexOf(o) === 0 ? { status: 'conflict', result: { saved: 0 }, conflicts } : { status: 'applied', result: { saved: 1 } })
+    expect(await api.saveResults(sheet(80, 70, 66))).toEqual([conflicts[1]])
+    expect(sent()[1].payload).toEqual({ subjectId: 'm', termId: 't1', entries: [{ studentId: 'st1', ca: 40, exam: 80, base: { ca: 40, exam: 75 } }] })
   })
 
   it('compares a correction with the scores still waiting to be sent', async () => {
@@ -338,9 +464,9 @@ describe('exam scores', () => {
     reads = (path) => (path.startsWith('/results') ? [{ id: 'r1', studentId: 'st1', subjectId: 'm', termId: 't1', ca: 40, exam: 70 }] : [])
     await api.getResults({ classId: 'c1', subjectId: 'm', termId: 't1' })
     intercept = lost
-    await api.saveResults({ ...sheet(80), entries: [{ studentId: 'st1', ca: 40, exam: 80 }] })
-    await api.getResults({ classId: 'c1', subjectId: 'm', termId: 't1' }) // opened again: shows the 80
-    await api.saveResults({ ...sheet(85), entries: [{ studentId: 'st1', ca: 40, exam: 85 }] })
+    await api.saveResults(sheet(80, 70))
+    const [{ exam }] = await api.getResults({ classId: 'c1', subjectId: 'm', termId: 't1' }) // opened again: shows the 80
+    await api.saveResults(sheet(85, exam))
     const { pendingChanges } = await import('../lib/offline/outbox')
     expect(pendingChanges('result.save').map((c) => (c.payload.entries as object[])[0])).toEqual([
       expect.objectContaining({ exam: 80, base: { ca: 40, exam: 70 } }), expect.objectContaining({ exam: 85, base: { ca: 40, exam: 80 } }),

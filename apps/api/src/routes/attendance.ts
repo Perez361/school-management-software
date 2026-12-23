@@ -26,7 +26,7 @@ export const attendanceInput = z.object({
  */
 export async function saveAttendance(
   tx: Tx, actor: Actor, input: z.infer<typeof attendanceInput>,
-  { saveWhatFits = false, takenAt = new Date() }: { saveWhatFits?: boolean; takenAt?: Date } = {},
+  { saveWhatFits, takenAt }: { saveWhatFits: boolean; takenAt: Date },
 ) {
   const { classId, date } = input
   await mustExist(tx, 'classes', classId, 'Class')
@@ -66,6 +66,7 @@ const countByStatus = {
 
 export const attendanceRoutes: FastifyPluginAsyncZod = async (app) => {
   // The class register for one day: every active student, with their status if taken.
+  // It is taken through routes/sync.ts.
   app.get('/attendance', {
     config: { access: 'attendance' },
     schema: { querystring: z.object({ classId: z.uuid(), date: isoDate }) },
@@ -80,13 +81,6 @@ export const attendanceRoutes: FastifyPluginAsyncZod = async (app) => {
         .where('s.classId', '=', classId).where('s.deletedAt', 'is', null).where('s.status', '=', 'active')
         .orderBy('s.name').execute()
     }))
-
-  // Take (or correct) the register for a class on one day.
-  app.put('/attendance', {
-    config: { access: 'attendance' },
-    schema: { body: attendanceInput },
-  }, async (request) =>
-    request.withSchool((tx) => saveAttendance(tx, request.staff(), request.body)))
 
   app.get('/attendance/summary', {
     config: { access: 'attendance' },

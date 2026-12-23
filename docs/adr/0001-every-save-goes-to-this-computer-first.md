@@ -13,4 +13,5 @@ New bills have the same protection, but still need a connection.
 
 - The screen waits up to 10 seconds for the server's answer. After that the change is a waiting change, and any problem appears in "Needs review".
 - While someone is still at the form, a register or mark sheet is saved for everyone or not at all. Once they have moved on, it is saved for everyone it can be, and the rest are listed as left out.
+- When two people changed the same detail or score, whoever is at the form chooses which version stays, part by part. If they leave it, or have moved on, it waits in "Needs review", and the other person's version stays until they choose.
 - A change the server keeps failing on is set aside after three tries. Otherwise it would block every later save on that computer.

@@ -5,6 +5,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import React from 'react'
 
+// Whole screens are loaded inside the tests, which takes long on a busy computer.
+vi.setConfig({ testTimeout: 20_000 })
+
 const api = {
   getClasses: vi.fn(), getStudents: vi.fn(), getInvoices: vi.fn(), getInvoice: vi.fn(), createInvoice: vi.fn(), recordPayment: vi.fn(),
 }
@@ -12,16 +15,17 @@ vi.mock('../../lib/api', () => ({ api, refreshOfflineCopy: vi.fn() }))
 
 const push = vi.fn()
 let search = 'studentId=st1'
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push }), useSearchParams: () => new URLSearchParams(search) }))
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push }), usePathname: () => path, useSearchParams: () => new URLSearchParams(search) }))
 vi.mock('next/link', () => ({ default: ({ children, ...props }: React.AnchorHTMLAttributes<HTMLAnchorElement>) => React.createElement('a', props, children) }))
 vi.mock('../../lib/auth-context', () => ({ useAuth: () => ({ can: () => true, user: { role: 'admin' }, school: { name: 'Test School' } }) }))
 vi.mock('../../lib/terms', () => ({ useSelectedTerm: () => ['t1', vi.fn()], TermSelect: () => null }))
 
-let notify: (n: { kind: 'waiting' | 'conflict'; label: string }) => void = () => {}
+let notify: (label: string) => void = () => {}
 const tryAgain = vi.fn().mockResolvedValue(undefined)
+let path = '/dashboard/'
 vi.mock('../../lib/offline/outbox', async (original) => ({
   ...await original<object>(),
-  onSaveNotice: (fn: typeof notify) => { notify = fn; return () => {} },
+  onWaiting: (fn: typeof notify) => { notify = fn; return () => {} },
   tryAgain,
 }))
 const sync = { pending: [] as object[], reviews: [] as object[], pushing: false, lastSyncAt: null, connection: 'online', readOnly: false }
@@ -29,7 +33,7 @@ vi.mock('../../lib/offline/use-sync', () => ({ useSync: () => ({ ...sync }) }))
 
 beforeEach(() => {
   vi.clearAllMocks()
-  sync.pending = []; sync.reviews = []; search = 'studentId=st1'
+  sync.pending = []; sync.reviews = []; search = 'studentId=st1'; path = '/dashboard/'
   api.getClasses.mockResolvedValue([])
   api.getStudents.mockResolvedValue([{ id: 'st1', name: 'Kofi', studentNo: 'ACS-1' }])
   api.getInvoices.mockResolvedValue([])
@@ -45,7 +49,7 @@ describe('the message about a save', () => {
     sync.pending = [{}]
     const { rerender } = await show()
     expect(screen.queryByRole('status')).toBeNull()
-    act(() => notify({ kind: 'waiting', label: 'Attendance · 2026-09-08' }))
+    act(() => notify('Attendance · 2026-09-08'))
     expect(screen.getByRole('status')).toHaveTextContent('Saved on this computer, waiting for the server (Attendance · 2026-09-08)')
     sync.pending = []
     const { default: OfflineSupport } = await import('../../components/layout/OfflineSupport')
@@ -53,13 +57,23 @@ describe('the message about a save', () => {
     expect(screen.queryByRole('status')).toBeNull()
   })
 
-  it('says part of a save was not kept, and stays until it is dealt with', async () => {
-    await show()
-    act(() => notify({ kind: 'conflict', label: 'Edit student · Kofi' }))
-    expect(screen.getByRole('status')).toHaveTextContent('Saved, except what someone else changed meanwhile (Edit student · Kofi)')
-    expect(screen.getByRole('link', { name: 'Choose which to keep' })).toHaveAttribute('href', '/sync')
+  it('says on every screen but its own that a change needs review, until it is closed or another one comes', async () => {
+    const { default: OfflineSupport } = await import('../../components/layout/OfflineSupport')
+    const again = () => rerender(React.createElement(OfflineSupport))
+    sync.reviews = [{ opId: 'o1', status: 'rejected', label: 'Payment · GH₵ 200.00' }]
+    const { rerender } = await show()
+    expect(screen.getByRole('status')).toHaveTextContent('Needs review: Payment · GH₵ 200.00 (the server did not accept it)')
+    expect(screen.getByRole('link', { name: 'Review' })).toHaveAttribute('href', '/sync')
+    path = '/sync/'; again()
+    expect(screen.queryByRole('status')).toBeNull()
+    path = '/students/'; again()
     fireEvent.click(screen.getByRole('button', { name: 'Close this message' }))
     expect(screen.queryByRole('status')).toBeNull()
+
+    sync.reviews = [...sync.reviews, { opId: 'o2', status: 'failed', label: 'Attendance · 2026-09-08' }]; again()
+    expect(screen.getByRole('status')).toHaveTextContent('Needs review: Attendance · 2026-09-08 (the server could not save it)')
+    sync.reviews = [...sync.reviews, { opId: 'o3', status: 'conflict', label: 'Edit student · Kofi' }]; again()
+    expect(screen.getByRole('status')).toHaveTextContent('2 changes need your review')
   })
 })
 

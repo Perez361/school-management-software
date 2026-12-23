@@ -34,7 +34,7 @@ const assessmentFilter = z.object({
  * refused or who were deleted meanwhile: those are listed in `leftOut`, and
  * only refused if every one is missing.
  */
-async function studentsById(tx: Tx, ids: string[], saveWhatFits = false) {
+async function studentsById(tx: Tx, ids: string[], saveWhatFits: boolean) {
   const unique = [...new Set(ids)]
   const rows = await tx.selectFrom('students').select(['id', 'classId'])
     .where('id', 'in', unique).where('deletedAt', 'is', null).execute()
@@ -55,12 +55,12 @@ const entryFields = {
 
 export const caEntriesInput = z.object({
   ...entryFields,
-  /** id: set by a desktop that recorded the score offline (resending it is harmless). */
+  /** id: chosen by the desktop, so sending a score twice can't add it twice. */
   entries: z.array(z.object({ id: z.uuid().optional(), studentId: z.uuid(), score: z.number().min(0) })).min(1).max(500),
 })
 
 /** Records one score type (e.g. "Class Test 1") for one or many students. */
-export async function addCAEntries(tx: Tx, actor: Actor, input: z.infer<typeof caEntriesInput>, { saveWhatFits = false } = {}) {
+export async function addCAEntries(tx: Tx, actor: Actor, input: z.infer<typeof caEntriesInput>, { saveWhatFits }: { saveWhatFits: boolean }) {
   const { subjectId, assessmentType, maxScore } = input
   const termId = await resolveTermId(tx, input.termId)
   await mustExist(tx, 'subjects', subjectId, 'Subject')
@@ -108,7 +108,7 @@ export interface ResultConflict {
  * Saves results for one subject (creates or updates). Entries that conflict are
  * skipped and reported; with `saveWhatFits`, so are pupils not on the records.
  */
-export async function saveResults(tx: Tx, actor: Actor, input: z.infer<typeof resultsInput>, { saveWhatFits = false } = {}) {
+export async function saveResults(tx: Tx, actor: Actor, input: z.infer<typeof resultsInput>, { saveWhatFits }: { saveWhatFits: boolean }) {
   const { subjectId } = input
   const termId = await resolveTermId(tx, input.termId)
   await mustExist(tx, 'subjects', subjectId, 'Subject')
@@ -137,26 +137,24 @@ export async function saveResults(tx: Tx, actor: Actor, input: z.infer<typeof re
     toSave.push(e)
   }
 
-  const saved = []
   for (const e of toSave) {
     const values = computeResult(e.ca, e.exam)
-    const row = await tx.insertInto('results')
+    await tx.insertInto('results')
       .values({ schoolId: actor.schoolId, studentId: e.studentId, subjectId, termId, classId: classOf.get(e.studentId)!, ...values })
       .onConflict((oc) => oc.columns(['studentId', 'subjectId', 'termId']).where('deletedAt', 'is', null)
         .doUpdateSet({ ...values, classId: classOf.get(e.studentId)! }))
-      .returning(['id', 'studentId', 'subjectId', 'termId', 'classId', 'ca', 'exam', 'total', 'grade', 'remark'])
-      .executeTakeFirstOrThrow()
-    saved.push(row)
+      .execute()
   }
-  if (saved.length > 0) {
+  if (toSave.length > 0) {
     await writeAudit(tx, actor, {
       action: 'result.save', entity: 'results',
       data: { subjectId, termId, entries: toSave.map((e) => ({ studentId: e.studentId, ca: e.ca, exam: e.exam })) },
     })
   }
-  return { saved, conflicts, leftOut }
+  return { saved: toSave.length, conflicts, leftOut }
 }
 
+// New scores are saved through routes/sync.ts.
 export const assessmentRoutes: FastifyPluginAsyncZod = async (app) => {
   // ── CA score entries ─────────────────────────────────────────────────────
 
@@ -176,15 +174,6 @@ export const assessmentRoutes: FastifyPluginAsyncZod = async (app) => {
       if (studentId) query = query.where('e.studentId', '=', studentId)
       return query.orderBy('s.name').orderBy('e.assessmentType').orderBy('e.createdAt').execute()
     }))
-
-  // Record one score type (e.g. "Class Test 1") for a whole class at once.
-  app.post('/ca-entries', {
-    config: { access: 'ca-scores' },
-    schema: { body: caEntriesInput },
-  }, async (request, reply) => {
-    const { rows: created } = await request.withSchool((tx) => addCAEntries(tx, request.staff(), request.body))
-    return reply.status(201).send(created)
-  })
 
   app.patch('/ca-entries/:id', {
     config: { access: 'ca-scores' },
@@ -257,13 +246,6 @@ export const assessmentRoutes: FastifyPluginAsyncZod = async (app) => {
       if (studentId) query = query.where('r.studentId', '=', studentId)
       return query.orderBy('y.name', 'desc').orderBy('t.sequence', 'desc').orderBy('s.name').orderBy('sub.name').execute()
     }))
-
-  // Save results for one subject, for one or many students (creates or updates).
-  app.put('/results', {
-    config: { access: 'results' },
-    schema: { body: resultsInput },
-  }, async (request) =>
-    request.withSchool(async (tx) => (await saveResults(tx, request.staff(), request.body)).saved))
 
   app.delete('/results/:id', { config: { access: 'results' }, schema: { params: idParams } }, async (request, reply) => {
     await request.withSchool(async (tx) => {

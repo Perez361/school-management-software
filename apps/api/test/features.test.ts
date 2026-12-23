@@ -2,7 +2,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { computeResult } from '../src/routes/assessment.js'
 import { academicPeriodFor } from '../src/lib/school-setup.js'
-import { as, hasDatabase, setUp, signUpSchool, type TestContext, type TestSchool } from './helpers.js'
+import { as, hasDatabase, refused, setUp, signUpSchool, type TestContext, type TestSchool } from './helpers.js'
 
 describe('grading formula (unchanged from the desktop app)', () => {
   it('adds CA (out of 50) to half the exam (out of 100)', () => {
@@ -39,10 +39,10 @@ describe.skipIf(!hasDatabase)('school workflow', () => {
     const subjects = (await api.get('/subjects')).body as { id: string; code: string }[]
     math = subjects.find((s) => s.code === 'MATH')!.id
     english = subjects.find((s) => s.code === 'ENG')!.id
-    const parent = (await api.post('/parents', { name: 'Kwame Mensah', phone: '+233241112222' })).body.id
+    const parent = (await api.save('parent.create', { name: 'Kwame Mensah', phone: '+233241112222' })).id
     for (const name of ['Abena', 'Kofi', 'Esi', 'Yaw']) {
-      const res = await api.post('/students', { name, gender: name === 'Kofi' || name === 'Yaw' ? 'male' : 'female', dateOfBirth: '2013-03-14', classId: basic7, parentId: name === 'Yaw' ? null : parent, admittedOn: '2026-09-01' })
-      students[name] = res.body.id
+      const student = await api.save('student.create', { name, gender: name === 'Kofi' || name === 'Yaw' ? 'male' : 'female', dateOfBirth: '2013-03-14', classId: basic7, parentId: name === 'Yaw' ? null : parent, admittedOn: '2026-09-01' })
+      students[name] = student.id
     }
   })
   afterAll(async () => ctx?.close())
@@ -60,28 +60,29 @@ describe.skipIf(!hasDatabase)('school workflow', () => {
   })
 
   it('totals CA scores out of 50', async () => {
-    await api.post('/ca-entries', { subjectId: math, assessmentType: 'Class Test', maxScore: 20, entries: [{ studentId: students.Abena, score: 16 }] })
-    await api.post('/ca-entries', { subjectId: math, assessmentType: 'Homework', maxScore: 10, entries: [{ studentId: students.Abena, score: 8 }] })
+    await api.save('ca.add', { subjectId: math, assessmentType: 'Class Test', maxScore: 20, entries: [{ studentId: students.Abena, score: 16 }] })
+    await api.save('ca.add', { subjectId: math, assessmentType: 'Homework', maxScore: 10, entries: [{ studentId: students.Abena, score: 8 }] })
     const scores = (await api.get(`/ca-scores?classId=${basic7}&subjectId=${math}`)).body
     // (16 + 8) / (20 + 10) × 50 = 40
     expect(scores).toEqual([expect.objectContaining({ studentId: students.Abena, caTotal: 40, entryCount: 2 })])
-    const tooHigh = await api.post('/ca-entries', { subjectId: math, assessmentType: 'Quiz', maxScore: 10, entries: [{ studentId: students.Abena, score: 11 }] })
-    expect(tooHigh.status).toBe(400)
+    const tooHigh = await api.trySave('ca.add', { subjectId: math, assessmentType: 'Quiz', maxScore: 10, entries: [{ studentId: students.Abena, score: 11 }] })
+    expect(tooHigh).toMatchObject(refused('bad_request'))
   })
 
   it('saves results, then updates them on a second save', async () => {
-    const first = await api.put('/results', { subjectId: math, entries: [
+    const saved = async () => (await api.get(`/results?classId=${basic7}&subjectId=${math}`)).body as { studentId: string }[]
+    const of = (name: string, rows: { studentId: string }[]) => rows.find((r) => r.studentId === students[name])
+    await api.save('result.save', { subjectId: math, entries: [
       { studentId: students.Abena, ca: 40, exam: 90 },   // 85
       { studentId: students.Kofi, ca: 35, exam: 70 },    // 70
       { studentId: students.Esi, ca: 35, exam: 70 },     // 70 (tie with Kofi)
       { studentId: students.Yaw, ca: 20, exam: 40 },     // 40
     ] })
-    expect(first.status).toBe(200)
-    expect(first.body[0]).toMatchObject({ total: 85, grade: 'A', remark: 'Excellent' })
+    expect(of('Abena', await saved())).toMatchObject({ total: 85, grade: 'A', remark: 'Excellent' })
 
-    const again = await api.put('/results', { subjectId: math, entries: [{ studentId: students.Yaw, ca: 22, exam: 40 }] })
-    expect(again.body[0]).toMatchObject({ total: 42, grade: 'E' })
-    const all = (await api.get(`/results?classId=${basic7}&subjectId=${math}`)).body
+    await api.save('result.save', { subjectId: math, entries: [{ studentId: students.Yaw, ca: 22, exam: 40 }] })
+    const all = await saved()
+    expect(of('Yaw', all)).toMatchObject({ total: 42, grade: 'E' })
     expect(all).toHaveLength(4)
   })
 
@@ -102,10 +103,10 @@ describe.skipIf(!hasDatabase)('school workflow', () => {
       { studentId: students.Esi, status: 'late' },
       { studentId: students.Yaw, status: 'present' },
     ]
-    expect((await api.put('/attendance', { classId: basic7, date: '2026-09-08', records })).status).toBe(200)
+    await api.save('attendance.save', { classId: basic7, date: '2026-09-08', records })
     // Correcting the same day updates rather than duplicates.
-    await api.put('/attendance', { classId: basic7, date: '2026-09-08', records: [{ studentId: students.Kofi, status: 'excused' }] })
-    await api.put('/attendance', { classId: basic7, date: '2026-09-09', records: [{ studentId: students.Kofi, status: 'absent' }] })
+    await api.save('attendance.save', { classId: basic7, date: '2026-09-08', records: [{ studentId: students.Kofi, status: 'excused' }] })
+    await api.save('attendance.save', { classId: basic7, date: '2026-09-09', records: [{ studentId: students.Kofi, status: 'absent' }] })
 
     const register = (await api.get(`/attendance?classId=${basic7}&date=2026-09-08`)).body
     expect(register.find((r: { studentId: string }) => r.studentId === students.Kofi).status).toBe('excused')
@@ -129,16 +130,15 @@ describe.skipIf(!hasDatabase)('school workflow', () => {
     expect(invoice).toMatchObject({ totalMinor: 170000, paidMinor: 0, balanceMinor: 170000 })
     expect(invoice.invoiceNo).toMatch(/^INV-\d{4}-\d{5}$/)
 
-    const pay = await api.post('/payments', { studentId: students.Abena, invoiceId: invoice.id, amountMinor: 100000, method: 'cash' })
-    expect(pay.status).toBe(201)
-    expect(pay.body.receiptNo).toMatch(/^RCT-\d{6}$/)
+    const pay = await api.save('payment.record', { studentId: students.Abena, invoiceId: invoice.id, amountMinor: 100000, method: 'cash' })
+    expect(pay.receiptNo).toMatch(/^RCT-\d{6}$/)
 
-    const over = await api.post('/payments', { studentId: students.Abena, invoiceId: invoice.id, amountMinor: 80000, method: 'cash' })
-    expect(over.status).toBe(409)
-    expect(over.body.error.details).toEqual({ balanceMinor: 70000 })
+    const over = await api.trySave('payment.record', { studentId: students.Abena, invoiceId: invoice.id, amountMinor: 80000, method: 'cash' })
+    expect(over).toMatchObject(refused('conflict'))
+    expect(over.error.details).toEqual({ balanceMinor: 70000 })
 
-    const wrongStudent = await api.post('/payments', { studentId: students.Kofi, invoiceId: invoice.id, amountMinor: 100, method: 'cash' })
-    expect(wrongStudent.status).toBe(400)
+    const wrongStudent = await api.trySave('payment.record', { studentId: students.Kofi, invoiceId: invoice.id, amountMinor: 100, method: 'cash' })
+    expect(wrongStudent).toMatchObject(refused('bad_request'))
 
     const detail = (await api.get(`/invoices/${invoice.id}`)).body
     expect(detail).toMatchObject({ paidMinor: 100000, balanceMinor: 70000 })
@@ -150,10 +150,10 @@ describe.skipIf(!hasDatabase)('school workflow', () => {
     const summary = (await api.get(`/fees/summary?classId=${basic7}`)).body
     expect(summary).toMatchObject({ totalMinor: 680000, collectedMinor: 100000, outstandingMinor: 580000, invoiceCount: 4 })
 
-    const reversed = await api.post(`/payments/${pay.body.id}/reverse`, { reason: 'Entered twice' })
+    const reversed = await api.post(`/payments/${pay.id}/reverse`, { reason: 'Entered twice' })
     expect(reversed.body.status).toBe('reversed')
     expect((await api.get(`/invoices/${invoice.id}`)).body.balanceMinor).toBe(170000)
-    expect((await api.post(`/payments/${pay.body.id}/reverse`, { reason: 'Again' })).status).toBe(404)
+    expect((await api.post(`/payments/${pay.id}/reverse`, { reason: 'Again' })).status).toBe(404)
   })
 
   it('refuses to delete a class that still has students', async () => {
@@ -198,11 +198,10 @@ describe.skipIf(!hasDatabase)('school workflow', () => {
   })
 
   it('accepts embedded photos and blank emails, and refuses script links', async () => {
-    const ok = await api.post('/parents', { name: 'Photo Parent', phone: '+233200000009', email: '', photoUrl: 'data:image/png;base64,iVBORw0KGgo=' })
-    expect(ok.status).toBe(201)
-    expect(ok.body.email).toBeNull()
-    const bad = await api.post('/parents', { name: 'Bad Parent', phone: '+233200000010', photoUrl: 'javascript:alert(1)' })
-    expect(bad.status).toBe(400)
+    const ok = await api.save('parent.create', { name: 'Photo Parent', phone: '+233200000009', email: '', photoUrl: 'data:image/png;base64,iVBORw0KGgo=' })
+    expect(ok).toMatchObject({ email: null, photoUrl: 'data:image/png;base64,iVBORw0KGgo=' })
+    const bad = await api.trySave('parent.create', { name: 'Bad Parent', phone: '+233200000010', photoUrl: 'javascript:alert(1)' })
+    expect(bad).toMatchObject(refused('validation'))
   })
 
   it('records changes in the audit log', async () => {

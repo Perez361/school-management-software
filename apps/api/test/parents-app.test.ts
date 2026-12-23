@@ -57,16 +57,16 @@ describe.skipIf(!hasDatabase)('parents’ app', () => {
 
     classA = (await adminA.post('/classes', { name: 'Primary 3', level: 'Primary' })).body.id
     const otherClass = (await adminA.post('/classes', { name: 'Primary 5', level: 'Primary' })).body.id
-    const parentA = (await adminA.post('/parents', { name: 'Akosua Mensah', phone: local.replace(/(\d{3})(\d{3})(\d{4})/, '$1 $2 $3') })).body.id
-    kofi = (await adminA.post('/students', { name: 'Kofi Mensah', gender: 'male', dateOfBirth: '2018-02-01', classId: classA, parentId: parentA })).body.id
+    const parentA = (await adminA.save('parent.create', { name: 'Akosua Mensah', phone: local.replace(/(\d{3})(\d{3})(\d{4})/, '$1 $2 $3') })).id
+    kofi = (await adminA.save('student.create', { name: 'Kofi Mensah', gender: 'male', dateOfBirth: '2018-02-01', classId: classA, parentId: parentA })).id
     // Someone else's child in the same school.
-    const stranger = (await adminA.post('/parents', { name: 'Yaw Boateng', phone: '0209999999' })).body.id
-    otherChild = (await adminA.post('/students', { name: 'Esi Boateng', gender: 'female', dateOfBirth: '2016-02-01', classId: otherClass, parentId: stranger })).body.id
+    const stranger = (await adminA.save('parent.create', { name: 'Yaw Boateng', phone: '0209999999' })).id
+    otherChild = (await adminA.save('student.create', { name: 'Esi Boateng', gender: 'female', dateOfBirth: '2016-02-01', classId: otherClass, parentId: stranger })).id
 
     // The same parent at another school, number written differently.
     const classB = (await adminB.post('/classes', { name: 'JHS 1', level: 'JHS' })).body.id
-    const parentB = (await adminB.post('/parents', { name: 'Akosua Mensah', phone: `+233 ${local.slice(1)}` })).body.id
-    ama = (await adminB.post('/students', { name: 'Ama Mensah', gender: 'female', dateOfBirth: '2013-05-01', classId: classB, parentId: parentB })).body.id
+    const parentB = (await adminB.save('parent.create', { name: 'Akosua Mensah', phone: `+233 ${local.slice(1)}` })).id
+    ama = (await adminB.save('student.create', { name: 'Ama Mensah', gender: 'female', dateOfBirth: '2013-05-01', classId: classB, parentId: parentB })).id
 
     termA = (await adminA.get('/academic-years')).body[0].terms.find((t: { isCurrent: boolean }) => t.isCurrent).id
   })
@@ -157,7 +157,7 @@ describe.skipIf(!hasDatabase)('parents’ app', () => {
   it('lets the parent pay fees online, and tells them when it is received', async () => {
     await adminA.put('/payouts', { kind: 'mobile_money', bankCode: 'MTN', accountNumber: '0241112222', accountName: 'Parent School A' })
     await ctx.db.withBypass((tx) => tx.updateTable('schools').set({ email: 'office@a.example' }).where('id', '=', a.id).execute())
-    const invoice = (await adminA.post('/invoices', { studentId: kofi, lines: [{ description: 'Tuition', amountMinor: 50_000 }] })).body.id
+    const invoice = (await adminA.save('invoice.create', { studentId: kofi, lines: [{ description: 'Tuition', amountMinor: 50_000 }] })).id
 
     const fees = (await parent.get(`/parent/children/${kofi}/fees`)).body
     expect(fees.onlinePayments).toBe(true)
@@ -179,7 +179,7 @@ describe.skipIf(!hasDatabase)('parents’ app', () => {
     expect((await parent.get(`/parent/children/${kofi}/fees`)).body.invoices[0].balanceMinor).toBe(0)
 
     // Not someone else's invoice.
-    const theirs = (await adminA.post('/invoices', { studentId: otherChild, lines: [{ description: 'Tuition', amountMinor: 50_000 }] })).body.id
+    const theirs = (await adminA.save('invoice.create', { studentId: otherChild, lines: [{ description: 'Tuition', amountMinor: 50_000 }] })).id
     expect((await parent.post(`/parent/invoices/${theirs}/checkout`, {})).status).toBe(404)
   })
 

@@ -1,5 +1,7 @@
 // Every save made on a desktop that also works offline arrives here, whether
 // someone is waiting at the form or it waited on the computer (docs/adr/0001).
+// So does a new bill for one student, which works online only. There is no
+// other route for these: a rule added here holds for all of them.
 //
 // Each change carries an id made on the desktop. Its outcome is stored with it
 // in one transaction, so a change sent again (after a lost answer) gets its
@@ -11,8 +13,10 @@
 //             pupils who moved class or are not on the records: it saves for
 //             everyone else and lists those pupils in `leftOut`.
 //   conflict  someone changed the same thing meanwhile; the conflicting part
-//             was NOT saved (the rest was). Send it as a new change with
-//             force: true to overwrite after the user reviewed it.
+//             was NOT saved (the rest was). To put it in place of the other
+//             version, send a new change compared with that version
+//             (`before` / `base`). force: true overwrites whatever is there;
+//             only desktops from before December 2026 use it.
 //   rejected  not allowed or not valid (e.g. a payment above the balance)
 //   failed    the server went wrong on this change. Nothing was saved or
 //             stored: the same change can be sent again.
@@ -132,7 +136,7 @@ const KINDS = {
     async apply(tx, actor, { force: overwrite, ...input }, { atForm }) {
       const entries = overwrite ? input.entries.map(({ base: _base, ...e }) => e) : input.entries
       const { saved, conflicts, leftOut } = await saveResults(tx, actor, { ...input, entries }, { saveWhatFits: !atForm })
-      return settled({ saved: saved.length }, conflicts, leftOut)
+      return settled({ saved }, conflicts, leftOut)
     },
   }),
   'student.create': kind({

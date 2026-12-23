@@ -1,7 +1,7 @@
 // Changes made offline and sent in later through POST /v1/sync/push.
 import { randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { addStaffLogin, as, hasDatabase, setUp, signUpSchool, type TestContext } from './helpers.js'
+import { addStaffLogin, as, hasDatabase, refused, setUp, signUpSchool, type TestContext } from './helpers.js'
 
 type Api = ReturnType<typeof as>
 const op = (type: string, payload: unknown) => ({ opId: randomUUID(), type, payload, madeAt: new Date().toISOString() })
@@ -28,7 +28,7 @@ describe.skipIf(!hasDatabase)('offline changes (sync push)', () => {
     const otherSchool = await signUpSchool(ctx, 'Other School')
     other = as(ctx, otherSchool.token)
     const otherClass = (await other.post('/classes', { name: 'X', level: 'X' })).body.id
-    otherStudentId = (await other.post('/students', { name: 'Not Yours', gender: 'male', dateOfBirth: '2013-01-01', classId: otherClass })).body.id
+    otherStudentId = (await other.save('student.create', { name: 'Not Yours', gender: 'male', dateOfBirth: '2013-01-01', classId: otherClass })).id
   })
   afterAll(async () => ctx?.close())
 
@@ -56,9 +56,9 @@ describe.skipIf(!hasDatabase)('offline changes (sync push)', () => {
   })
 
   it('flags a score someone else changed meanwhile, and overwrites only when forced', async () => {
-    const studentId = (await admin.post('/students', { name: 'Ama', gender: 'female', dateOfBirth: '2013-01-01', classId })).body.id
+    const studentId = (await admin.save('student.create', { name: 'Ama', gender: 'female', dateOfBirth: '2013-01-01', classId })).id
     // Online, someone saves Ama's result while this desktop is offline.
-    await admin.put('/results', { subjectId: math, entries: [{ studentId, ca: 40, exam: 80 }] })
+    await admin.save('result.save', { subjectId: math, entries: [{ studentId, ca: 40, exam: 80 }] })
 
     // The offline desktop never saw that result (base: null) and saved its own.
     const offline = op('result.save', { subjectId: math, entries: [{ studentId, ca: 20, exam: 40, base: null }] })
@@ -76,9 +76,9 @@ describe.skipIf(!hasDatabase)('offline changes (sync push)', () => {
   })
 
   it('merges offline edits field by field', async () => {
-    const student = (await admin.post('/students', { name: 'Yaw Boateng', gender: 'male', dateOfBirth: '2013-01-01', classId, phone: '0200000001' })).body
+    const student = await admin.save('student.create', { name: 'Yaw Boateng', gender: 'male', dateOfBirth: '2013-01-01', classId, phone: '0200000001' })
     // Online: someone changes the phone number.
-    await admin.patch(`/students/${student.id}`, { phone: '0200000002' })
+    await admin.save('student.update', { id: student.id, changes: { phone: '0200000002' } })
     // Offline (from the old copy): the name and the phone were edited.
     const res = await push(admin, [op('student.update', {
       id: student.id,
@@ -94,8 +94,8 @@ describe.skipIf(!hasDatabase)('offline changes (sync push)', () => {
   })
 
   it('records offline cash as provisional and refuses overpayments', async () => {
-    const studentId = (await admin.post('/students', { name: 'Esi', gender: 'female', dateOfBirth: '2013-01-01', classId })).body.id
-    const invoiceId = (await admin.post('/invoices', { studentId, lines: [{ description: 'Tuition', amountMinor: 100000 }] })).body.id
+    const studentId = (await admin.save('student.create', { name: 'Esi', gender: 'female', dateOfBirth: '2013-01-01', classId })).id
+    const invoiceId = (await admin.save('invoice.create', { studentId, lines: [{ description: 'Tuition', amountMinor: 100000 }] })).id
     const paymentId = randomUUID()
     const res = await push(admin, [
       op('payment.record', { id: paymentId, studentId, invoiceId, amountMinor: 60000, method: 'cash' }),
@@ -106,7 +106,7 @@ describe.skipIf(!hasDatabase)('offline changes (sync push)', () => {
   })
 
   it('checks each change against the role of the person who made it', async () => {
-    const studentId = (await admin.post('/students', { name: 'Kwesi', gender: 'male', dateOfBirth: '2013-01-01', classId })).body.id
+    const studentId = (await admin.save('student.create', { name: 'Kwesi', gender: 'male', dateOfBirth: '2013-01-01', classId })).id
     const res = await push(teacher, [
       op('attendance.save', { classId, date: '2026-09-11', records: [{ studentId, status: 'late' }] }),
       op('payment.record', { id: randomUUID(), studentId, amountMinor: 1000, method: 'cash' }),
@@ -118,11 +118,11 @@ describe.skipIf(!hasDatabase)('offline changes (sync push)', () => {
 
   it('saves an offline register for everyone still in the class and names who moved', async () => {
     const basic8 = (await admin.post('/classes', { name: 'Basic 8', level: 'JHS 2' })).body.id
-    const ama = (await admin.post('/students', { name: 'Ama Mensah', gender: 'female', dateOfBirth: '2013-03-14', classId })).body.id
-    const kofi = (await admin.post('/students', { name: 'Kofi Boateng', gender: 'male', dateOfBirth: '2012-11-02', classId })).body.id
+    const ama = (await admin.save('student.create', { name: 'Ama Mensah', gender: 'female', dateOfBirth: '2013-03-14', classId })).id
+    const kofi = (await admin.save('student.create', { name: 'Kofi Boateng', gender: 'male', dateOfBirth: '2012-11-02', classId })).id
     const neverAdmitted = randomUUID()
     // While the teacher was offline, the head moved Kofi to Basic 8.
-    await admin.patch(`/students/${kofi}`, { classId: basic8 })
+    await admin.save('student.update', { id: kofi, changes: { classId: basic8 } })
 
     const res = await push(teacher, [op('attendance.save', { classId, date: '2026-09-14', records: [
       { studentId: ama, status: 'present' }, { studentId: kofi, status: 'late' }, { studentId: neverAdmitted, status: 'present' },
@@ -143,12 +143,12 @@ describe.skipIf(!hasDatabase)('offline changes (sync push)', () => {
     const none = await push(teacher, [op('attendance.save', { classId, date: '2026-09-15', records: [{ studentId: kofi, status: 'present' }] })])
     expect(none.body.results[0]).toMatchObject({ status: 'rejected', error: { details: { leftOut: [{ studentId: kofi, reason: 'moved' }] } } })
 
-    // Online, the register is still all or nothing: the screen shows the error at once.
-    expect((await teacher.put('/attendance', { classId, date: '2026-09-16', records: [{ studentId: ama, status: 'present' }, { studentId: kofi, status: 'present' }] })).status).toBe(400)
+    // With someone at the form it is all or nothing: the screen shows the error at once.
+    expect(await teacher.trySave('attendance.save', { classId, date: '2026-09-16', records: [{ studentId: ama, status: 'present' }, { studentId: kofi, status: 'present' }] })).toMatchObject(refused('bad_request'))
   })
 
   it('saves offline exam and CA scores for pupils on the records and names the rest', async () => {
-    const esi = (await admin.post('/students', { name: 'Esi Owusu', gender: 'female', dateOfBirth: '2013-07-21', classId })).body.id
+    const esi = (await admin.save('student.create', { name: 'Esi Owusu', gender: 'female', dateOfBirth: '2013-07-21', classId })).id
     const ghost = randomUUID()
     const res = await push(teacher, [
       op('result.save', { subjectId: math, entries: [{ studentId: esi, ca: 40, exam: 80, base: null }, { studentId: ghost, ca: 30, exam: 60, base: null }] }),
@@ -164,7 +164,7 @@ describe.skipIf(!hasDatabase)('offline changes (sync push)', () => {
   })
 
   it('records cash handed back after an offline payment was refused', async () => {
-    const studentId = (await admin.post('/students', { name: 'Yaa Asantewaa', gender: 'female', dateOfBirth: '2013-05-05', classId })).body.id
+    const studentId = (await admin.save('student.create', { name: 'Yaa Asantewaa', gender: 'female', dateOfBirth: '2013-05-05', classId })).id
     const refused = randomUUID()
     const res = await push(admin, [op('payment.handBack', {
       studentId, amountMinor: 50_000, refusedOpId: refused, reason: 'The payment is more than the balance owed',
@@ -179,7 +179,7 @@ describe.skipIf(!hasDatabase)('offline changes (sync push)', () => {
   })
 
   it('rejects unknown, invalid and other-school changes without stopping the rest', async () => {
-    const studentId = (await admin.post('/students', { name: 'Abena', gender: 'female', dateOfBirth: '2013-01-01', classId })).body.id
+    const studentId = (await admin.save('student.create', { name: 'Abena', gender: 'female', dateOfBirth: '2013-01-01', classId })).id
     const res = await push(admin, [
       op('student.delete_everything', {}),
       op('attendance.save', { classId, date: 'not-a-date', records: [] }),

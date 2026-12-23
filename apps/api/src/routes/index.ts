@@ -49,7 +49,7 @@ export const routes: FastifyPluginAsyncZod<RouteOptions> = async (app, { db, tok
   await app.register(studentRoutes)
   await app.register(assessmentRoutes)
   await app.register(attendanceRoutes)
-  await app.register(feeRoutes, { db, push })
+  await app.register(feeRoutes)
   await app.register(feePaymentRoutes, { db, paystack, push, publicUrl: config.API_PUBLIC_URL ?? null })
   await app.register(noticeRoutes, { db, push, sms })
   await app.register(parentAuthRoutes, { db, tokens, config, sms, authRateLimit })

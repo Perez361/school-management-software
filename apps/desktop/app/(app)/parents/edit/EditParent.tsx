@@ -5,7 +5,8 @@ import { useState, useEffect, useRef } from 'react'
 import Link from 'next/link'
 import Image from 'next/image'
 import { ArrowLeft, Save, Camera, X } from 'lucide-react'
-import { api } from '@/lib/api'
+import { api, Parent } from '@/lib/api'
+import { readPhoto } from '@/lib/photo'
 import { toTitleCase, errorMessage } from '@/lib/utils'
 
 interface ParentForm {
@@ -38,12 +39,15 @@ export default function EditParent() {
   const [fetchLoading, setFetchLoading] = useState(true)
   const [error, setError]         = useState('')
   const [photo, setPhoto]         = useState<string | null>(null)
+  /** The parent as this form showed them when it opened. */
+  const [opened, setOpened]       = useState<Parent | null>(null)
   const fileRef                   = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     api.getParents().then(parents => {
       const found = parents.find(p => p.id === parentId)
       if (found) {
+        setOpened(found)
         setPhoto(found.photoUrl ?? null)
         reset({
           name: found.name,
@@ -52,25 +56,25 @@ export default function EditParent() {
           address: found.address ?? '',
         })
       }
-    }).finally(() => setFetchLoading(false))
+    }).catch((e: unknown) => setError(errorMessage(e))).finally(() => setFetchLoading(false))
   }, [parentId, reset])
 
   function handlePhotoChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]
     if (!file) return
-    const reader = new FileReader()
-    reader.onload = () => setPhoto(reader.result as string)
-    reader.readAsDataURL(file)
+    setError('')
+    readPhoto(file).then(setPhoto, (err: unknown) => setError(errorMessage(err)))
   }
 
   async function onSubmit(data: ParentForm) {
+    if (!opened) { setError('This parent could not be loaded. Go back and open them again.'); return }
     setLoading(true); setError('')
     try {
-      await api.updateParent(parentId, {
-        name: toTitleCase(data.name),
+      await api.updateParent(opened, {
+        name: data.name === opened.name ? opened.name : toTitleCase(data.name),
         phone: data.phone,
-        email: data.email || undefined,
-        address: data.address || undefined,
+        email: data.email || null,
+        address: data.address || null,
         photoUrl: photo,
       })
       router.push('/parents')

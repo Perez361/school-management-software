@@ -32,7 +32,7 @@ export default function InvoicePage() {
 
   const { loading, reload: load } = useLoad(async () => {
     if (!invoiceId) return
-    await api.getInvoice(invoiceId).then(setInvoice, () => setInvoice(null))
+    setInvoice(await api.getInvoice(invoiceId).catch(() => api.getInvoiceTotals(invoiceId)).catch(() => null))
   }, [invoiceId], { live: true })
 
   async function reverse(paymentId: string, receiptNo: string | null) {
@@ -106,14 +106,15 @@ export default function InvoicePage() {
       margin: { left: 14, right: 14 },
     })
 
-    const paidRows = invoice.payments.filter(p => p.status === 'success')
+    // A payment still waiting for the server counts towards the total paid, so it is listed too.
+    const paidRows = invoice.payments.filter(p => p.status === 'success' || (p.status === 'pending' && p.isProvisional))
     if (paidRows.length > 0) {
       // @ts-expect-error lastAutoTable is added by jspdf-autotable
       const afterLines = doc.lastAutoTable.finalY as number
       autoTable(doc, {
         startY: afterLines + 8,
         head: [['Receipt', 'Date', 'Method', 'Paid (GHS)']],
-        body: paidRows.map(p => [p.receiptNo ?? '', formatDate(p.paidAt), METHOD_LABELS[p.method] ?? p.method, formatAmount(p.amountMinor)]),
+        body: paidRows.map(p => [p.status === 'pending' ? 'Provisional' : p.receiptNo ?? '', formatDate(p.paidAt), METHOD_LABELS[p.method] ?? p.method, formatAmount(p.amountMinor)]),
         theme: 'grid',
         headStyles: { fillColor: [22, 163, 74], textColor: 255, fontSize: 9 },
         bodyStyles: { fontSize: 9 },
@@ -171,7 +172,7 @@ export default function InvoicePage() {
               <Globe size={15} /> Take online payment
             </button>
           )}
-          <button onClick={handleDownload} style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '10px 20px', background: 'var(--navy)', color: 'var(--gold-pale)', border: 'none', borderRadius: 10, fontFamily: 'var(--font-body)', fontSize: 13, fontWeight: 600, cursor: 'pointer', boxShadow: '0 2px 10px rgba(139,26,26,0.2)', whiteSpace: 'nowrap' }}>
+          <button onClick={handleDownload} disabled={invoice.totalsOnly} title={invoice.totalsOnly ? 'Needs a connection' : undefined} style={{ opacity: invoice.totalsOnly ? 0.5 : 1, display: 'inline-flex', alignItems: 'center', gap: 8, padding: '10px 20px', background: 'var(--navy)', color: 'var(--gold-pale)', border: 'none', borderRadius: 10, fontFamily: 'var(--font-body)', fontSize: 13, fontWeight: 600, cursor: 'pointer', boxShadow: '0 2px 10px rgba(139,26,26,0.2)', whiteSpace: 'nowrap' }}>
             <Download size={15} /> Download PDF
           </button>
         </div>
@@ -179,6 +180,12 @@ export default function InvoicePage() {
 
       <div style={{ padding: 'clamp(12px,3vw,28px) clamp(16px,4vw,32px)', maxWidth: 720, display: 'flex', flexDirection: 'column', gap: 16 }}>
         {error && <div style={{ padding: '12px 16px', borderRadius: 10, background: '#fef2f2', border: '1px solid #fecaca', fontFamily: 'var(--font-body)', fontSize: 13, color: '#b91c1c' }}>{error}</div>}
+
+        {invoice.totalsOnly && (
+          <div role="status" style={{ padding: '12px 16px', borderRadius: 10, background: '#eff6ff', border: '1px solid #bfdbfe', fontFamily: 'var(--font-body)', fontSize: 13, color: '#1e40af' }}>
+            You are offline, and this bill was never opened on this computer. Only its totals are known here; what was billed and earlier payments show when the connection returns.
+          </div>
+        )}
 
         {payingOnline && (
           <OnlinePaymentPanel invoiceId={invoice.id} balanceMinor={invoice.balanceMinor} onPaid={() => void load()} onClose={() => setPayingOnline(false)} />
@@ -241,7 +248,7 @@ export default function InvoicePage() {
         <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 14, overflow: 'hidden' }}>
           <div style={{ padding: '14px 22px', borderBottom: '1px solid var(--border-soft)', background: 'var(--gold-pale)', fontFamily: 'var(--font-heading)', fontSize: 14, fontWeight: 700, color: 'var(--navy)' }}>Payments</div>
           {invoice.payments.length === 0
-            ? <div style={{ padding: '24px 22px', fontFamily: 'var(--font-body)', fontSize: 13, color: 'var(--text-muted)' }}>No payments yet.</div>
+            ? <div style={{ padding: '24px 22px', fontFamily: 'var(--font-body)', fontSize: 13, color: 'var(--text-muted)' }}>{invoice.totalsOnly && invoice.paidMinor > 0 ? 'Earlier payments show when the connection returns.' : 'No payments yet.'}</div>
             : invoice.payments.map((p, i) => (
               <div key={p.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, padding: '12px 22px', borderBottom: i < invoice.payments.length - 1 ? '1px solid var(--border-soft)' : 'none', fontFamily: 'var(--font-body)', fontSize: 13 }}>
                 <div>

@@ -1,9 +1,11 @@
 'use client'
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect } from 'react'
 import { Save, CheckCircle, BookOpen, Users, ClipboardList } from 'lucide-react'
 import { api, Student, Subject, Class } from '@/lib/api'
+import type { Score } from '@/lib/offline/conflicts'
+import { refusedPupils, withoutPupils } from '@/lib/offline/describe'
 import { TermSelect, useSelectedTerm } from '@/lib/terms'
-import { toTitleCase, errorMessage } from '@/lib/utils'
+import { toTitleCase } from '@/lib/utils'
 import { useLiveData } from '@/lib/live-data'
 import { useAuth } from '@/lib/auth-context'
 import { useRouter } from 'next/navigation'
@@ -32,6 +34,10 @@ export default function ExamRecordsPage() {
   const [subjectId, setSubjectId] = useState('')
   const [caScores,  setCAScores]  = useState<Record<string, number | null>>({})
   const [scores,    setScores]    = useState<Record<string, string>>({})
+  /** The scores as the sheet showed them when it opened, or was last saved: what a change is compared with. */
+  const [shown,     setShown]     = useState<Record<string, Score>>({})
+  /** The scores already there have been looked up. Until then nothing can be typed: it would be overwritten by them. */
+  const [ready,     setReady]     = useState(false)
   const [saving,    setSaving]    = useState(false)
   const [saved,     setSaved]     = useState(false)
   const [error,     setError]     = useState('')
@@ -44,69 +50,67 @@ export default function ExamRecordsPage() {
 
   useEffect(() => {
     if (!classId) return
-    api.getStudents({ classId }).then(data => {
-      setStudents(data)
-      const init: Record<string, string> = {}
-      data.forEach(s => { init[s.id] = '' })
-      setScores(init)
-    })
+    let left = false
+    api.getStudents({ classId }).then(data => { if (!left) setStudents(data) }).catch(() => {})
+    return () => { left = true }
   }, [classId])
 
-  const loadData = useCallback(() => {
+  useEffect(() => {
     if (!classId || !subjectId || !termId) return
+    let left = false
     Promise.all([
       api.getCAScores({ classId, subjectId, termId }),
       api.getResults({ classId, subjectId, termId }),
     ]).then(([caRows, resultRows]) => {
+      if (left) return
       const caMap: Record<string, number | null> = {}
       caRows.forEach(ca => { caMap[ca.studentId] = ca.caTotal ?? null })
       setCAScores(caMap)
 
-      // Pre-fill existing exam scores (stored at 100-point scale); always start fresh per subject
-      const updated: Record<string, string> = {}
-      students.forEach(s => { updated[s.id] = '' })
-      resultRows.forEach(r => { updated[r.studentId] = String(r.exam) })
-      setScores(updated)
-    }).catch(() => {})
-  }, [classId, subjectId, termId, students])
+      // Pre-fill existing exam scores (stored at 100-point scale)
+      setScores(Object.fromEntries(resultRows.map(r => [r.studentId, String(r.exam)])))
+      setShown(Object.fromEntries(resultRows.map(r => [r.studentId, { ca: r.ca, exam: r.exam }])))
+    }).catch(() => {}).finally(() => { if (!left) setReady(true) })
+    // Another class, subject or term was chosen: these scores must not be saved under that one.
+    return () => { left = true; setReady(false); setScores({}); setShown({}); setCAScores({}) }
+  }, [classId, subjectId, termId])
 
-  useEffect(() => { loadData() }, [loadData])
+  // Pupils who have an exam score OR a CA score (absent pupils get exam 0).
+  const filled = students.filter(s => (scores[s.id] ?? '').trim() !== '' || (caScores[s.id] ?? null) !== null)
+  const filledCount = filled.length
 
   async function saveAll() {
     if (!termId) { setError('Choose a term.'); return }
     setSaving(true); setSaved(false); setError('')
     try {
-      // Save students who have an exam score OR have a CA record (absent students get exam=0)
-      const entries = Object.entries(scores).filter(([sid, v]) => {
-        const hasExam = v.trim() !== ''
-        const hasCA = caScores[sid] !== null && caScores[sid] !== undefined
-        return hasExam || hasCA
-      })
-      if (entries.length === 0) { setSaving(false); return }
-      await api.saveResults({
-        subjectId,
-        termId,
-        entries: entries.map(([studentId, examStr]) => ({
-          studentId,
-          ca: caScores[studentId] ?? 0,
-          exam: examStr.trim() !== '' ? parseFloat(examStr) : 0,
-        })),
-      })
+      if (filled.length === 0) return
+      const entries = filled.map(({ id }) => ({
+        studentId: id,
+        ca: caScores[id] ?? 0,
+        exam: (scores[id] ?? '').trim() !== '' ? parseFloat(scores[id]) : 0,
+        base: shown[id] ?? null,
+      }))
+      const theirs = await api.saveResults({ subjectId, termId, entries })
+      // The next correction starts from what is saved now, and the sheet shows it.
+      const savedNow = { ...shown, ...Object.fromEntries(entries.map(({ studentId, ca, exam }) => [studentId, { ca, exam }])) }
+      for (const { studentId, server } of theirs) {
+        if (server) savedNow[studentId] = server
+        else delete savedNow[studentId]
+      }
+      setShown(savedNow)
+      setScores(prev => ({ ...prev, ...Object.fromEntries(theirs.map(c => [c.studentId, c.server ? String(c.server.exam) : ''])) }))
       setSaved(true)
       bump()
       setTimeout(() => setSaved(false), 3000)
     } catch (e: unknown) {
-      setError(errorMessage(e))
+      const { ids, message } = refusedPupils(e)
+      if (ids.size > 0) { setStudents(rows => rows.filter(s => !ids.has(s.id))); setScores(marks => withoutPupils(marks, ids)) }
+      setError(message)
     } finally {
       setSaving(false)
     }
   }
 
-  const filledCount = Object.entries(scores).filter(([sid, v]) => {
-    const hasExam = v.trim() !== ''
-    const hasCA = caScores[sid] !== null && caScores[sid] !== undefined
-    return hasExam || hasCA
-  }).length
   const caLoadedCount = Object.values(caScores).filter(v => v !== null).length
 
   return (
@@ -162,7 +166,7 @@ export default function ExamRecordsPage() {
                 </div>
                 <div>
                   <div style={{ fontFamily: 'var(--font-body)', fontSize: 13, fontWeight: 600, color: 'var(--navy)' }}>{students.length} students</div>
-                  <div style={{ fontFamily: 'var(--font-body)', fontSize: 11, color: 'var(--text-muted)' }}>{filledCount} scores entered</div>
+                  <div style={{ fontFamily: 'var(--font-body)', fontSize: 11, color: 'var(--text-muted)' }}>{ready ? `${filledCount} scores entered` : 'Loading scores…'}</div>
                 </div>
                 <div style={{ width: 100, height: 4, background: 'var(--border-soft)', borderRadius: 2, overflow: 'hidden', marginLeft: 6 }}>
                   <div style={{ width: `${students.length ? (filledCount / students.length) * 100 : 0}%`, height: '100%', background: 'var(--navy)', borderRadius: 2 }} />
@@ -173,7 +177,7 @@ export default function ExamRecordsPage() {
                 {error && <span style={{ fontFamily: 'var(--font-body)', fontSize: 12, color: '#b91c1c' }}>{error}</span>}
                 <button
                   onClick={saveAll}
-                  disabled={saving || filledCount === 0}
+                  disabled={saving || !ready || filledCount === 0}
                   style={{ display: 'inline-flex', alignItems: 'center', gap: 7, padding: '9px 18px', background: filledCount === 0 ? 'var(--surface-2)' : 'var(--navy)', color: filledCount === 0 ? 'var(--text-muted)' : 'var(--gold-pale)', border: filledCount === 0 ? '1px solid var(--border)' : 'none', borderRadius: 9, fontFamily: 'var(--font-body)', fontSize: 13, fontWeight: 600, cursor: filledCount === 0 ? 'not-allowed' : 'pointer' }}
                 >
                   <Save size={14} />{saving ? 'Saving…' : `Save ${filledCount > 0 ? filledCount : ''} Record${filledCount !== 1 ? 's' : ''}`}
@@ -224,6 +228,7 @@ export default function ExamRecordsPage() {
                       <input
                         type="number" min="0" max="100" step="0.5"
                         value={examStr}
+                        disabled={!ready}
                         onChange={e => setScores(prev => ({ ...prev, [s.id]: e.target.value }))}
                         placeholder="0 – 100"
                         style={{ width: '100%', padding: '7px 10px', textAlign: 'center', background: 'var(--surface-2)', border: `1.5px solid ${examStr !== '' ? 'var(--navy)' : 'var(--border)'}`, borderRadius: 8, fontFamily: 'var(--font-body)', fontSize: 13, color: 'var(--text-primary)', outline: 'none' }}

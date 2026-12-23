@@ -2,7 +2,8 @@
 import { useState, useEffect } from 'react'
 import { CheckCircle, ClipboardList, Users, Plus, Trash2, ChevronDown, ChevronUp } from 'lucide-react'
 import { api, Student, Subject, Class, CAEntry as CAScoreEntry } from '@/lib/api'
-import { toTitleCase, errorMessage } from '@/lib/utils'
+import { refusedPupils, withoutPupils } from '@/lib/offline/describe'
+import { toTitleCase } from '@/lib/utils'
 import { useLoad } from '@/lib/use-load'
 import { useLiveData } from '@/lib/live-data'
 import { TermSelect, useSelectedTerm } from '@/lib/terms'
@@ -130,7 +131,9 @@ export default function CAScoresPage() {
       bump()
       setTimeout(() => setSaved(false), 3000)
     } catch (e: unknown) {
-      setBatchError(errorMessage(e))
+      const { ids, message } = refusedPupils(e)
+      if (ids.size > 0) { setStudents(rows => rows.filter(s => !ids.has(s.id))); setBatchScores(marks => withoutPupils(marks, ids)) }
+      setBatchError(message)
     } finally {
       setSaving(false)
     }

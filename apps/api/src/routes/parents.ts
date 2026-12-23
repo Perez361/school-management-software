@@ -20,9 +20,8 @@ export const findParent = (tx: Tx, id: string) => tx.selectFrom('parents').selec
   .where('id', '=', id).where('deletedAt', 'is', null).executeTakeFirst()
 
 /** Adds a parent. The desktop chooses the `id`, so sending it twice can't add them twice. */
-export async function createParent(tx: Tx, actor: Actor, input: z.infer<typeof parentBody> & { id?: string }) {
-  const { id, ...fields } = input
-  const row = await tx.insertInto('parents').values({ ...(id ? { id } : {}), schoolId: actor.schoolId, ...fields })
+export async function createParent(tx: Tx, actor: Actor, input: z.infer<typeof parentBody> & { id: string }) {
+  const row = await tx.insertInto('parents').values({ ...input, schoolId: actor.schoolId })
     .returning([...PARENT_COLUMNS]).executeTakeFirstOrThrow()
   await writeAudit(tx, actor, { action: 'parent.create', entity: 'parents', entityId: row.id })
   return row
@@ -73,16 +72,7 @@ export const parentRoutes: FastifyPluginAsyncZod = async (app) => {
       return { ...parent, students }
     }))
 
-  app.post('/parents', { config: { access: 'parents' }, schema: { body: parentBody } }, async (request, reply) => {
-    const created = await request.withSchool((tx) => createParent(tx, request.staff(), request.body))
-    return reply.status(201).send(created)
-  })
-
-  app.patch('/parents/:id', {
-    config: { access: 'parents' },
-    schema: { params: idParams, body: parentBody.partial() },
-  }, async (request) =>
-    request.withSchool((tx) => updateParent(tx, request.staff(), request.params.id, request.body)))
+  // Parents are added and edited through routes/sync.ts.
 
   // Children are kept and simply lose the link to this parent.
   app.delete('/parents/:id', { config: { access: 'parents' }, schema: { params: idParams } }, async (request, reply) => {
