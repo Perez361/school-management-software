@@ -6,6 +6,7 @@ import { can } from '@sms/shared/permissions'
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod'
 import { z } from 'zod'
 import { badRequest, forbidden, notFound } from '../lib/errors.js'
+import { marksChangedSince } from '../lib/published-results.js'
 import { idParams, mustExist, resolveTermId } from '../lib/queries.js'
 import { enqueueReportJob, KEEP_FILES_DAYS } from '../lib/report-jobs.js'
 import type { FileStorage } from '../lib/storage.js'
@@ -84,7 +85,8 @@ export const reportJobRoutes: FastifyPluginAsyncZod<ReportJobRouteOptions> = asy
       const job = await tx.selectFrom('reportJobs').select(['id', 'status', 'progress', 'total', 'error', 'createdAt', 'finishedAt'])
         .where('termId', '=', term.id).where('kind', '=', 'publish_report_cards').where('deletedAt', 'is', null)
         .orderBy('createdAt', 'desc').limit(1).executeTakeFirst()
-      return { termId: term.id, publishedAt: term.resultsPublishedAt, reportCards: Number(cards.n), job: job ?? null }
+      const changedMarks = term.resultsPublishedAt ? await marksChangedSince(tx, term.id) : 0
+      return { termId: term.id, publishedAt: term.resultsPublishedAt, reportCards: Number(cards.n), changedMarks, job: job ?? null }
     }))
 
   app.post('/terms/:id/publish-results', { config: admins, schema: { params: idParams } }, async (request, reply) => {

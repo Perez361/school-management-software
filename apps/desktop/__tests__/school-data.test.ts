@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { GHANA_CLASSES, GHANA_SUBJECTS, LEVEL_GROUPS } from '../lib/school-data'
+import { GHANA_CLASSES, LEVEL_GROUPS } from '../lib/school-data'
 
 describe('GHANA_CLASSES', () => {
   it('contains exactly 11 classes', () => {
@@ -38,44 +38,6 @@ describe('GHANA_CLASSES', () => {
   it('all class names are unique', () => {
     const names = GHANA_CLASSES.map(c => c.name)
     expect(new Set(names).size).toBe(names.length)
-  })
-})
-
-describe('GHANA_SUBJECTS', () => {
-  it('contains exactly 11 subjects', () => {
-    expect(GHANA_SUBJECTS).toHaveLength(11)
-  })
-
-  it('includes core GES subjects', () => {
-    const names = GHANA_SUBJECTS.map(s => s.name)
-    expect(names).toContain('English Language')
-    expect(names).toContain('Mathematics')
-    expect(names).toContain('Integrated Science')
-    expect(names).toContain('Social Studies')
-  })
-
-  it('every subject has a non-empty name and uppercase code', () => {
-    GHANA_SUBJECTS.forEach(s => {
-      expect(s.name.trim()).not.toBe('')
-      expect(s.code.trim()).not.toBe('')
-      expect(s.code).toBe(s.code.toUpperCase())
-    })
-  })
-
-  it('all codes are unique', () => {
-    const codes = GHANA_SUBJECTS.map(s => s.code)
-    expect(new Set(codes).size).toBe(codes.length)
-  })
-
-  it('all names are unique', () => {
-    const names = GHANA_SUBJECTS.map(s => s.name)
-    expect(new Set(names).size).toBe(names.length)
-  })
-
-  it('codes do not exceed 6 characters (DB constraint)', () => {
-    GHANA_SUBJECTS.forEach(s => {
-      expect(s.code.length).toBeLessThanOrEqual(6)
-    })
   })
 })
 

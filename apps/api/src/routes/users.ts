@@ -6,13 +6,13 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod'
 import { sql } from 'kysely'
 import { z } from 'zod'
 import { badRequest, conflict, notFound } from '../lib/errors.js'
-import { hashPassword, MIN_PASSWORD_LENGTH } from '../lib/passwords.js'
+import { hashPassword, newPasswordInput } from '../lib/passwords.js'
 import { assertRoom } from '../lib/billing.js'
+import { removeComputer } from '../lib/computers.js'
 import { idParams, optionalEmail } from '../lib/queries.js'
-import { revokeAllSessions } from './auth.js'
+import { signOutEverywhere } from '../lib/refresh-tokens.js'
 
 const role = z.enum(['school_admin', 'teacher', 'accountant'])
-const password = z.string().min(MIN_PASSWORD_LENGTH, `Use at least ${MIN_PASSWORD_LENGTH} characters`).max(200)
 
 async function activeAdminCount(tx: Tx): Promise<number> {
   const row = await tx.selectFrom('users').select(sql<number>`count(*)::int`.as('n'))
@@ -43,7 +43,7 @@ export const userRoutes: FastifyPluginAsyncZod<{ db: Database }> = async (app, {
         name: z.string().trim().min(2).max(200),
         email: optionalEmail,
         role,
-        password,
+        password: newPasswordInput,
         /** Link to a staff record so they can sign in with school code + staff ID. */
         staffId: z.uuid().nullish(),
       }).refine((b) => b.email || b.staffId, { message: 'Give an email, a staff record, or both' }),
@@ -101,7 +101,7 @@ export const userRoutes: FastifyPluginAsyncZod<{ db: Database }> = async (app, {
       const signOut = changes.status === 'disabled' || (changes.role !== undefined && changes.role !== before.role)
       return { row, signOut }
     })
-    if (result.signOut) await revokeAllSessions(db, id)
+    if (result.signOut) await db.withBypass((tx) => signOutEverywhere(tx, id))
     return { ...result.row, appRole: toAppRole(result.row.role) }
   })
 
@@ -118,7 +118,7 @@ export const userRoutes: FastifyPluginAsyncZod<{ db: Database }> = async (app, {
       await tx.updateTable('staff').set({ userId: null }).where('userId', '=', id).execute()
       await request.audit(tx, { action: 'user.delete', entity: 'users', entityId: id })
     })
-    await revokeAllSessions(db, id)
+    await db.withBypass((tx) => signOutEverywhere(tx, id))
     return reply.status(204).send()
   })
 
@@ -135,32 +135,27 @@ export const userRoutes: FastifyPluginAsyncZod<{ db: Database }> = async (app, {
 
   // Removing a computer signs out everyone on it and stops it signing in again.
   app.post('/devices/:id/revoke', { config: { access: 'users', lapsed: 'allow' }, schema: { params: idParams } }, async (request, reply) => {
-    await request.withSchool(async (tx) => {
-      const device = await tx.updateTable('devices').set({ revokedAt: new Date() })
-        .where('id', '=', request.params.id).where('revokedAt', 'is', null).where('deletedAt', 'is', null)
-        .returning('id').executeTakeFirst()
-      if (!device) throw notFound('Computer')
-      await request.audit(tx, { action: 'device.revoke', entity: 'devices', entityId: device.id })
-    })
-    await db.withBypass((tx) =>
-      tx.updateTable('refreshTokens').set({ revokedAt: new Date() })
-        .where('deviceId', '=', request.params.id).where('revokedAt', 'is', null).execute())
+    const removed = await db.withBypass((tx) => removeComputer(tx, request.staff(), request.params.id))
+    if (!removed) throw notFound('Computer')
     return reply.status(204).send()
   })
 
-  // Admin sets a new password for someone (signs them out everywhere).
+  // Admin sets a new password for someone and signs them out everywhere: both
+  // or neither, or whoever knew the old password could stay signed in. That
+  // takes withBypass, so the school is checked here.
   app.put('/users/:id/password', {
     config: { access: 'users', lapsed: 'allow' },
-    schema: { params: idParams, body: z.object({ newPassword: password }) },
+    schema: { params: idParams, body: z.object({ newPassword: newPasswordInput }) },
   }, async (request, reply) => {
     const passwordHash = await hashPassword(request.body.newPassword)
-    await request.withSchool(async (tx) => {
+    await db.withBypass(async (tx) => {
       const user = await tx.updateTable('users').set({ passwordHash })
-        .where('id', '=', request.params.id).where('deletedAt', 'is', null).returning('id').executeTakeFirst()
+        .where('id', '=', request.params.id).where('schoolId', '=', request.staff().schoolId).where('deletedAt', 'is', null)
+        .returning('id').executeTakeFirst()
       if (!user) throw notFound('User')
+      await signOutEverywhere(tx, user.id)
       await request.audit(tx, { action: 'user.password_reset', entity: 'users', entityId: user.id })
     })
-    await revokeAllSessions(db, request.params.id)
     return reply.status(204).send()
   })
 }

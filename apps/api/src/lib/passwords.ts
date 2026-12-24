@@ -1,11 +1,15 @@
 import { hash, verify } from '@node-rs/argon2'
+import { LIMITS } from '@sms/shared/people'
+import { z } from 'zod'
 
 // Argon2id with OWASP's recommended minimum: 19 MiB memory, 2 iterations,
 // 1 lane. Stored hashes carry their own parameters, so these can be raised
 // later without breaking existing passwords.
 const OPTIONS = { memoryCost: 19_456, timeCost: 2, parallelism: 1 } as const
 
-export const MIN_PASSWORD_LENGTH = 8
+/** A password someone chooses. */
+export const newPasswordInput = z.string()
+  .min(LIMITS.password.min, `Use at least ${LIMITS.password.min} characters`).max(LIMITS.password.max)
 
 export function hashPassword(password: string): Promise<string> {
   return hash(password, OPTIONS)

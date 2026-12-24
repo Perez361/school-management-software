@@ -1,7 +1,8 @@
 'use client'
 import { useState, useEffect } from 'react'
 import { GraduationCap, ArrowRight, ArrowUp, RotateCcw, CheckCircle, AlertCircle, AlertTriangle, Users } from 'lucide-react'
-import { api, Student, Class, Result } from '@/lib/api'
+import { rankClass } from '@sms/shared/gradebook'
+import { api, Student, Class } from '@/lib/api'
 import { GHANA_CLASSES } from '@/lib/school-data'
 import RoleGuard from '@/components/RoleGuard'
 import { errorMessage } from '@/lib/utils'
@@ -58,16 +59,7 @@ export default function PromotionPage() {
       const init: Record<string, Decision> = {}
       data.forEach(s => { init[s.id] = 'promote' })
       setDecisions(init)
-      const byStudent: Record<string, Result[]> = {}
-      for (const r of results) {
-        if (!byStudent[r.studentId]) byStudent[r.studentId] = []
-        byStudent[r.studentId].push(r)
-      }
-      const avgs: Record<string, number> = {}
-      for (const [sid, rows] of Object.entries(byStudent)) {
-        avgs[sid] = rows.reduce((s, r) => s + r.total, 0) / rows.length
-      }
-      setAvgScores(avgs)
+      setAvgScores(Object.fromEntries(rankClass(results).map(s => [s.studentId, s.average])))
     }).catch(() => {})
   }, [classId])
   const loading = loaded.loading && !!classId
@@ -141,7 +133,7 @@ export default function PromotionPage() {
           <ul style={{ margin: 0, padding: '0 0 0 16px', fontFamily: 'var(--font-body)', fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.7 }}>
             <li><strong>Promoted students</strong> — moved to the next class. Their CA scores, results, attendance, and payments under the current year/term remain fully accessible.</li>
             <li><strong>Repeated students</strong> — stay in the same class. Old records remain under the old year; new year starts fresh.</li>
-            <li><strong>Graduated students (JHS 3)</strong> — marked as graduated and removed from the active roster. All records are preserved for alumni lookup.</li>
+            <li><strong>Graduated students (JHS 3)</strong> — marked as graduated and taken off the class. All records stay: find them on the Students page under “Left”, where one can also be brought back.</li>
           </ul>
         </div>
 

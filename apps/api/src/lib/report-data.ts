@@ -4,7 +4,10 @@
 import type { Tx } from '@sms/db'
 import type { FeeStatementData } from '@sms/reports/fee-statements'
 import type { ReportCardData } from '@sms/reports/report-cards'
+import { averageOf } from '@sms/shared/gradebook'
 import { sql } from 'kysely'
+import { creditOnBills, feesForTerm } from './fee-accounts.js'
+import { standings } from './gradebook.js'
 
 export interface StudentScope {
   /** These students (any status). */
@@ -17,7 +20,7 @@ export interface ReportCard extends ReportCardData {
   student: ReportCardData['student'] & { gender: string; dateOfBirth: string; photoUrl: string | null; status: string; classId: string }
   term: ReportCardData['term'] & { id: string; startsOn: string | null; endsOn: string | null; sequence: number }
   school: ReportCardData['school'] & { motto: string | null; address: string | null; phone: string | null; email: string | null; logoUrl: string | null }
-  average: number | null
+  results: (ReportCardData['results'][number] & { subjectId: string; subjectCode: string })[]
 }
 
 /** Report cards for a term, ordered by class then name. Runs inside the school's transaction. */
@@ -47,23 +50,9 @@ export async function loadReportCards(tx: Tx, termId: string, scope: StudentScop
     .where('r.studentId', 'in', ids).where('r.termId', '=', termId).where('r.deletedAt', 'is', null)
     .orderBy('sub.name').execute()
 
-  // Rank within the class the results were recorded in (correct even after promotion).
-  const ranking = await tx.selectFrom('results as r')
-    .select(['r.studentId', 'r.classId'])
-    .select(sql<number>`round(avg(r.total), 2)::float8`.as('average'))
-    .select(sql<number>`rank() over (partition by r.class_id order by avg(r.total) desc)::int`.as('position'))
-    .select(sql<number>`count(*) over (partition by r.class_id)::int`.as('classSize'))
-    .where('r.termId', '=', termId).where('r.deletedAt', 'is', null)
-    .where('r.classId', 'in', tx.selectFrom('results').select('classId').where('studentId', 'in', ids).where('termId', '=', termId))
-    .groupBy(['r.studentId', 'r.classId']).execute()
+  const inOrder = await standings(tx, termId, [...new Set(results.map((r) => r.classId))])
 
-  const billing = await tx.selectFrom('invoiceBalances')
-    .select(['studentId',
-      sql<number>`coalesce(sum(total_minor), 0)::int8`.as('totalMinor'),
-      sql<number>`coalesce(sum(paid_minor), 0)::int8`.as('paidMinor'),
-      sql<number>`coalesce(sum(balance_minor), 0)::int8`.as('balanceMinor'),
-    ])
-    .where('studentId', 'in', ids).where('termId', '=', termId).groupBy('studentId').execute()
+  const fees = await feesForTerm(tx, ids, termId)
 
   const attendance = await tx.selectFrom('attendance')
     .select(['studentId',
@@ -83,25 +72,26 @@ export async function loadReportCards(tx: Tx, termId: string, scope: StudentScop
   }
 
   const resultsBy = groupBy(results, (r) => r.studentId)
-  const rankBy = new Map(ranking.map((r) => [r.studentId, r]))
-  const billBy = new Map(billing.map((b) => [b.studentId, b]))
   const attBy = new Map(attendance.map((a) => [a.studentId, a]))
 
   return students.map((student) => {
     const mine = resultsBy.get(student.id) ?? []
-    const classId = mine[0]?.classId ?? student.classId
-    const rank = rankBy.get(student.id)
-    const b = billBy.get(student.id)
+    const classId = mostCommon(mine.map((r) => r.classId)) ?? student.classId
+    const ranked = inOrder.get(classId)
+    const f = fees.get(student.id)
     const a = attBy.get(student.id)
     return {
       school: { ...school, reportNextTermFeeMinor: Number(school.reportNextTermFeeMinor ?? 0) },
       term,
       student: { ...student, classId, className: classNames.get(classId) ?? student.className },
       results: mine.map(({ studentId: _s, classId: _c, ...r }) => ({ ...r, ca: Number(r.ca), exam: Number(r.exam), total: Number(r.total) })),
-      average: rank?.average ?? null,
-      position: rank?.position ?? null,
-      classSize: rank?.classSize ?? 0,
-      billing: { totalMinor: Number(b?.totalMinor ?? 0), paidMinor: Number(b?.paidMinor ?? 0), balanceMinor: Number(b?.balanceMinor ?? 0) },
+      average: averageOf(mine.map((r) => Number(r.total))),
+      position: ranked?.get(student.id)?.position ?? null,
+      classSize: ranked?.size ?? 0,
+      billing: {
+        totalMinor: f?.totalMinor ?? 0, paidMinor: f?.collectedMinor ?? 0, owedMinor: f?.outstandingMinor ?? 0,
+        overpaidMinor: f?.overpaidMinor ?? 0, earlierOwedMinor: f?.earlierOwedMinor ?? 0,
+      },
       attendance: { totalDays: a?.totalDays ?? 0, present: a?.present ?? 0, absent: a?.absent ?? 0, late: a?.late ?? 0, excused: a?.excused ?? 0 },
     }
   })
@@ -118,7 +108,6 @@ export async function loadFeeStatements(tx: Tx, termId: string, classId?: string
     .select(['i.id', 'i.invoiceNo', 's.name as studentName', 's.studentNo', 'c.name as className', 't.name as termName', 'y.name as academicYear',
       sql<number>`coalesce(b.total_minor, 0)::int8`.as('totalMinor'),
       sql<number>`coalesce(b.paid_minor, 0)::int8`.as('paidMinor'),
-      sql<number>`coalesce(b.balance_minor, 0)::int8`.as('balanceMinor'),
     ])
     .where('i.termId', '=', termId).where('i.status', '<>', 'void').where('i.deletedAt', 'is', null)
   if (classId) query = query.where('s.classId', '=', classId)
@@ -127,11 +116,19 @@ export async function loadFeeStatements(tx: Tx, termId: string, classId?: string
   const lines = await tx.selectFrom('invoiceLines').select(['invoiceId', 'description', 'amountMinor'])
     .where('invoiceId', 'in', invoices.map((i) => i.id)).where('deletedAt', 'is', null).orderBy('createdAt').execute()
   const linesBy = groupBy(lines, (l) => l.invoiceId)
+  const creditBy = groupBy(await creditOnBills(tx, invoices.map((i) => i.id)), (c) => c.invoiceId)
   return invoices.map(({ id, ...inv }) => ({
     ...inv,
-    totalMinor: Number(inv.totalMinor), paidMinor: Number(inv.paidMinor), balanceMinor: Number(inv.balanceMinor),
+    totalMinor: Number(inv.totalMinor), paidMinor: Number(inv.paidMinor),
+    creditUsedMinor: (creditBy.get(id) ?? []).reduce((n, c) => n + c.amountMinor, 0),
     lines: (linesBy.get(id) ?? []).map((l) => ({ description: l.description, amountMinor: Number(l.amountMinor) })),
   }))
+}
+
+/** The class most of a pupil's marks were recorded in, if they moved during the term. */
+function mostCommon(ids: string[]): string | undefined {
+  const count = (id: string) => ids.filter((x) => x === id).length
+  return ids.reduce<string | undefined>((best, id) => (best === undefined || count(id) > count(best) ? id : best), undefined)
 }
 
 function groupBy<T, K>(rows: T[], key: (row: T) => K): Map<K, T[]> {

@@ -1,16 +1,17 @@
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod'
 import { sql } from 'kysely'
+import { LIMITS } from '@sms/shared/people'
 import { z } from 'zod'
 import type { Tx } from '@sms/db'
 import { writeAudit, type Actor } from '../lib/actor.js'
 import { notFound } from '../lib/errors.js'
-import { idParams, imageUrl, optionalText, softDelete, optionalEmail } from '../lib/queries.js'
+import { idParams, imageUrl, optionalEmail, optionalText, personName, softDelete } from '../lib/queries.js'
 
 export const parentBody = z.object({
-  name: z.string().trim().min(2).max(200),
-  phone: z.string().trim().min(5).max(40),
+  name: personName,
+  phone: z.string().trim().min(LIMITS.parentPhone.min).max(LIMITS.parentPhone.max),
   email: optionalEmail,
-  address: optionalText(),
+  address: optionalText(LIMITS.address.max),
   photoUrl: imageUrl.nullish(),
 })
 

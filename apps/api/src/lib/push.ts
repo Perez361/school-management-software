@@ -2,7 +2,9 @@
 // delivers to both Android (FCM) and iPhone (APNs).
 // https://docs.expo.dev/push-notifications/sending-notifications/
 import type { Database } from '@sms/db'
-import { sql } from 'kysely'
+import type { CreditMove } from './credit.js'
+import { cedis, creditIn } from './fee-accounts.js'
+import type { GiveBackMove } from './give-back.js'
 
 export interface PushMessage {
   title: string
@@ -76,22 +78,60 @@ export async function pushToParentsOf(db: Database, push: Push, studentIds: stri
 /** "Payment received" to the parent of the student a payment was for. Never throws. */
 export async function notifyPaymentReceived(db: Database, push: Push, paymentId: string): Promise<void> {
   try {
-    const p = await db.withBypass((tx) => tx.selectFrom('payments as p').innerJoin('students as s', 's.id', 'p.studentId')
-      .innerJoin('schools as sc', 'sc.id', 'p.schoolId')
-      .leftJoin('invoiceBalances as b', 'b.invoiceId', 'p.invoiceId')
-      .select(['p.studentId', 'p.amountMinor', 'p.receiptNo', 'p.invoiceId', 'p.paystackReference', 's.name', 'sc.name as schoolName', 'b.balanceMinor'])
-      .where('p.id', '=', paymentId).where(sql<boolean>`p.status = 'success'`).executeTakeFirst())
+    const p = await db.withBypass(async (tx) => {
+      const payment = await tx.selectFrom('payments as p').innerJoin('students as s', 's.id', 'p.studentId')
+        .innerJoin('schools as sc', 'sc.id', 'p.schoolId')
+        .select(['p.id', 'p.studentId', 'p.amountMinor', 'p.receiptNo', 'p.invoiceId', 'p.paystackReference', 's.name', 'sc.name as schoolName'])
+        .where('p.id', '=', paymentId).where('p.status', '=', 'success').executeTakeFirst()
+      // Paid online on a bill that was already paid, or beyond what was left (lib/fee-payments.ts).
+      return payment && { ...payment, credit: payment.paystackReference ? await creditIn(tx, payment) : 0 }
+    })
     if (!p) return
-    const cedis = (minor: number) => `GH₵ ${(minor / 100).toFixed(2)}`
-    const amount = Number(p.amountMinor)
-    // Paid online on a bill that was already paid, or beyond what was left: kept as credit (lib/fee-payments.ts).
-    const credit = !p.paystackReference ? 0
-      : p.invoiceId === null ? amount : Math.min(amount, Math.max(0, -Number(p.balanceMinor ?? 0)))
     await pushToParentsOf(db, push, [p.studentId], {
       title: 'Payment received',
-      body: `${p.schoolName} received ${cedis(amount)} for ${p.name}${p.receiptNo ? ` (receipt ${p.receiptNo})` : ''}.`
-        + (credit > 0 ? ` The bill had already been paid, so ${cedis(credit)} is kept as credit and the school will be in touch.` : ''),
+      body: `${p.schoolName} received ${cedis(p.amountMinor)} for ${p.name}${p.receiptNo ? ` (receipt ${p.receiptNo})` : ''}.`
+        + (p.credit > 0 ? ` The bill had already been paid, so ${cedis(p.credit)} is kept as credit and the school will be in touch.` : ''),
       data: { screen: 'fees', studentId: p.studentId },
     })
   } catch { /* a missed notification is not worth failing a payment for */ }
+}
+
+const GIVEN_BY: Record<GiveBackMove['method'], string> = {
+  cash: ' in cash', mobile_money: ' by mobile money', bank_transfer: ' by bank transfer', cheque: ' by cheque', other: '',
+}
+
+/** Tells the parent the school recorded giving money back, so they can say if they never got it. Never throws. */
+export async function notifyGivenBack(db: Database, push: Push, move: GiveBackMove): Promise<void> {
+  try {
+    const pupil = await db.withBypass((tx) => tx.selectFrom('students as s').innerJoin('schools as sc', 'sc.id', 's.schoolId')
+      .select(['s.name', 'sc.name as schoolName']).where('s.id', '=', move.studentId).executeTakeFirst())
+    if (!pupil) return
+    const from = `paid for ${pupil.name}${move.receiptNo ? ` (receipt ${move.receiptNo})` : ''}`
+    await pushToParentsOf(db, push, [move.studentId], {
+      title: move.undone ? 'Correction: money not given back' : 'Money given back',
+      body: (move.undone
+        ? `${pupil.schoolName} corrected its records: ${cedis(move.amountMinor)} ${from} was not given back after all.`
+        : `${pupil.schoolName} recorded giving you back ${cedis(move.amountMinor)}${GIVEN_BY[move.method]}, ${from}. If you did not receive it, contact the school.`)
+        + (move.bill && move.bill.owedMinor > 0 ? ` ${cedis(move.bill.owedMinor)} is owed on bill ${move.bill.invoiceNo}.` : '')
+        + (move.creditMinor > 0 ? ` Credit with the school: ${cedis(move.creditMinor)}.` : ''),
+      data: { screen: 'fees', studentId: move.studentId },
+    })
+  } catch { /* the parent still sees it in the app */ }
+}
+
+/** Tells the parent their credit was used on a bill, or taken off it again. Never throws. */
+export async function notifyCreditMoved(db: Database, push: Push, move: CreditMove): Promise<void> {
+  try {
+    const pupil = await db.withBypass((tx) => tx.selectFrom('students as s').innerJoin('schools as sc', 'sc.id', 's.schoolId')
+      .select(['s.name', 'sc.name as schoolName']).where('s.id', '=', move.studentId).executeTakeFirst())
+    if (!pupil) return
+    const what = `${cedis(move.amountMinor)} of ${pupil.name}’s credit`
+    await pushToParentsOf(db, push, [move.studentId], {
+      title: move.used ? 'Credit used on a bill' : 'Credit taken off a bill',
+      body: (move.used ? `${pupil.schoolName} used ${what} on bill ${move.invoiceNo}.` : `${pupil.schoolName} took ${what} off bill ${move.invoiceNo}.`)
+        + (move.owedMinor > 0 ? ` ${cedis(move.owedMinor)} is ${move.used ? 'still' : 'now'} owed on it.` : ' It is fully paid.')
+        + (move.creditMinor > 0 ? ` Credit with the school: ${cedis(move.creditMinor)}.` : ''),
+      data: { screen: 'fees', studentId: move.studentId },
+    })
+  } catch { /* the parent still sees it in the app */ }
 }

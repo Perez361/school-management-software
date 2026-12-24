@@ -1,7 +1,7 @@
 // School fees paid online (Phase 6): the school's payout account, the price
-// the parent pays, Paystack confirming payments (faked here), refunds and
+// the parent pays, Paystack confirming payments (faked here), and
 // reconciliation.
-import { createHmac } from 'node:crypto'
+import { createHmac, randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { priceOnlineFeePayment } from '../src/fee-pricing.js'
 import { addParentWithApp, addStaffLogin, as, fakePaystack, fakePush, hasDatabase, setUp, signUpSchool, TEST_PAYSTACK_KEY, type TestContext, type TestSchool } from './helpers.js'
@@ -187,31 +187,27 @@ describe.skipIf(!hasDatabase)('school fees paid online', () => {
     expect(await balance(short)).toBe(30_000)
   })
 
-  it('refunds an online payment through Paystack (administrators only) instead of reversing it', async () => {
+  it('never refunds through Paystack, and doesn’t reverse an online payment: the school has the money', async () => {
     const id = await invoice(40_000)
     const { reference } = (await accountant.post('/fees/checkout', { invoiceId: id })).body
     paystack.pay(reference)
     await webhook(chargeSuccess(reference))
     const payment = (await admin.get(`/invoices/${id}`)).body.payments[0]
+    expect((await admin.post(`/payments/${payment.id}/refund`, { reason: 'Paid twice' })).status).toBe(404)
+    const reverse = await admin.post(`/payments/${payment.id}/reverse`, { reason: 'mistake' })
+    expect(reverse).toMatchObject({ status: 409, body: { error: { message: expect.stringContaining('Give back') } } })
+    expect(await balance(id)).toBe(0)
 
-    expect((await admin.post(`/payments/${payment.id}/reverse`, { reason: 'mistake' })).status).toBe(409)
-    expect((await accountant.post(`/payments/${payment.id}/refund`, { reason: 'Paid twice' })).status).toBe(403)
-
-    const refund = await admin.post(`/payments/${payment.id}/refund`, { reason: 'Paid twice' })
-    expect(refund.status).toBe(200)
-    expect(refund.body.refundStatus).toBe('pending')
-    expect(paystack.refunds.at(-1)).toEqual({ reference, note: 'Paid twice', refundReference: `RF-${payment.id}` })
-    expect(await balance(id)).toBe(40_000) // owed again
-    expect((await admin.post(`/payments/${payment.id}/refund`, { reason: 'again' })).status).toBe(409)
-
-    // Paystack says it went through.
-    await webhook({ event: 'refund.processed', data: { reference: `RF-${payment.id}`, status: 'processed' } })
+    // A refund started before that was so still settles when Paystack answers.
+    await ctx.db.withBypass(async (tx) => {
+      const { schoolId } = await tx.updateTable('payments').set({ status: 'reversed' }).where('id', '=', payment.id).returning('schoolId').executeTakeFirstOrThrow()
+      await tx.insertInto('paymentRefunds').values({ schoolId, paymentId: payment.id, amountMinor: 40_000, reason: 'Paid twice', status: 'pending' }).execute()
+    })
+    expect(await balance(id)).toBe(40_000)
+    await webhook({ event: 'refund.failed', data: { reference: `RF-${payment.id}`, status: 'failed' } })
     const row = await ctx.db.withBypass((tx) => tx.selectFrom('paymentRefunds').select('status').where('paymentId', '=', payment.id).executeTakeFirstOrThrow())
-    expect(row.status).toBe('processed')
-
-    // Cash can't be refunded through Paystack.
-    const cash = await accountant.save('payment.record', { studentId, invoiceId: await invoice(5_000), amountMinor: 5_000, method: 'cash' })
-    expect((await admin.post(`/payments/${cash.id}/refund`, { reason: 'no' })).status).toBe(400)
+    expect(row.status).toBe('failed')
+    expect(await balance(id)).toBe(0) // the school still has the money
   })
 
   it('reconciliation records a payment Paystack confirmed that we never heard about', async () => {
@@ -239,5 +235,23 @@ describe.skipIf(!hasDatabase)('school fees paid online', () => {
 
     const history = (await accountant.get('/fees/reconciliation')).body
     expect(history[0]).toMatchObject({ day: today, fixed: 1 })
+  })
+
+  it('reconciliation asks about a payment refunded on Paystack’s own website, until it is recorded here', async () => {
+    const id = await invoice(9_000)
+    const { reference } = (await accountant.post('/fees/checkout', { invoiceId: id })).body
+    const paid = paystack.pay(reference)
+    const { receiptNo } = (await accountant.post(`/fees/checkouts/${reference}/check`)).body
+    const today = new Date().toISOString().slice(0, 10)
+    const about = async () => ((await accountant.post('/fees/reconciliation', { day: today })).body.problems as { kind: string; reference: string; detail: string }[]).filter((p) => p.reference === reference)
+    expect(await about()).toEqual([])
+
+    // Paystack calls the whole payment this after even a small refund (seen in test mode, 2026-12-23).
+    paystack.transactions.set(reference, { ...paid, status: 'reversal-pending' })
+    expect(await about()).toEqual([{ kind: 'refunded_on_paystack', reference, detail: expect.stringContaining(receiptNo) }])
+    const payment = (await admin.get(`/invoices/${id}`)).body.payments[0]
+    expect((await admin.post(`/payments/${payment.id}/give-back`, { id: randomUUID(), amountMinor: 1_000, method: 'other', reason: 'Refunded on Paystack' })).status).toBe(204)
+    paystack.transactions.set(reference, { ...paid, status: 'reversed' })
+    expect(await about()).toEqual([])
   })
 })

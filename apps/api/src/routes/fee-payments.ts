@@ -1,28 +1,28 @@
 // School fees paid online through Paystack (Phase 6): where the school's money
-// goes, starting and confirming payments, refunds, and reconciliation.
+// goes, starting and confirming payments, and reconciliation. Money goes back
+// to a parent from the school itself: see lib/give-back.ts.
 //
-// Parents will pay from the parents' app (Phase 8); until then the school's
-// accountant can start a payment for a parent at the desk. Both use
-// startFeeCheckout() and settleFeeCheckout() in lib/fee-payments.ts.
+// Parents pay from the parents' app (routes/parent.ts); the school's accountant
+// can also start a payment for a parent at the desk. Both use
+// onlineFeePayments() in lib/fee-payments.ts.
 import type { Database } from '@sms/db'
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod'
 import { z } from 'zod'
 import { FEE_PRICING, priceOnlineFeePayment } from '../fee-pricing.js'
-import { activePayoutAccount, checkAnswer, feeCheckoutInput, reconcileFees, refundReference, settleFeeCheckout, startFeeCheckout, yesterday } from '../lib/fee-payments.js'
+import { activePayoutAccount, yesterday, type OnlineFeePayments } from '../lib/fee-payments.js'
 import { AppError, badRequest, conflict, notFound } from '../lib/errors.js'
 import { idParams } from '../lib/queries.js'
 import type { Paystack, PaystackBank } from '../lib/paystack.js'
-import { notifyPaymentReceived, type Push } from '../lib/push.js'
 
 export interface FeePaymentRouteOptions {
   db: Database
   /** null when PAYSTACK_SECRET_KEY is not set: online payment is unavailable. */
   paystack: Paystack | null
-  push: Push
+  feePayments: OnlineFeePayments
   publicUrl: string | null
 }
 
-const admins = { access: 'settings' as const }   // payout account and refunds: administrators only
+const admins = { access: 'settings' as const }   // payout account: administrators only
 const billing = { access: 'billing' as const }   // administrators and accountants
 const reference = z.string().trim().min(5).max(100)
 const BANKS_CACHE_MS = 6 * 60 * 60_000
@@ -30,11 +30,7 @@ const BANKS_CACHE_MS = 6 * 60 * 60_000
 /** Shows only the last 4 digits of an account number. */
 const masked = (n: string) => (n.length <= 4 ? n : `${'•'.repeat(Math.min(6, n.length - 4))}${n.slice(-4)}`)
 
-export const feePaymentRoutes: FastifyPluginAsyncZod<FeePaymentRouteOptions> = async (app, { db, paystack, push, publicUrl }) => {
-  /** Tells the parent, once, when this call is the one that recorded the payment. */
-  const told = (outcome: { fresh: boolean; paymentId: string | null } | null) => {
-    if (outcome?.fresh && outcome.paymentId) void notifyPaymentReceived(db, push, outcome.paymentId)
-  }
+export const feePaymentRoutes: FastifyPluginAsyncZod<FeePaymentRouteOptions> = async (app, { db, paystack, feePayments, publicUrl }) => {
   const unavailable = () => new AppError('unavailable', 'Online payment is not set up on this server yet. Contact support.')
   const needPaystack = () => { if (!paystack) throw unavailable(); return paystack }
   const baseUrl = (request: { protocol: string; host: string }) => (publicUrl ?? `${request.protocol}://${request.host}`).replace(/\/+$/, '')
@@ -134,47 +130,14 @@ export const feePaymentRoutes: FastifyPluginAsyncZod<FeePaymentRouteOptions> = a
       }),
     },
   }, async (request) => {
-    const client = needPaystack()
-    const auth = request.staff()
-    const checkout = await request.withSchool(async (tx) => {
-      const started = await startFeeCheckout(tx, { schoolId: auth.schoolId, invoiceId: request.body.invoiceId, amountMinor: request.body.amountMinor, email: request.body.email, startedBy: auth.userId })
-      await request.audit(tx, { action: 'payment.online_start', entity: 'fee_checkouts', data: { reference: started.reference, amountMinor: started.amountMinor } })
-      return started
-    })
-    try {
-      const { authorizationUrl } = await client.initialize(feeCheckoutInput(checkout, auth.schoolId, `${baseUrl(request)}/v1/fees/return`))
-      return {
-        reference: checkout.reference, authorizationUrl,
-        amountMinor: checkout.amountMinor, feeMinor: checkout.feeMinor, chargedMinor: checkout.chargedMinor,
-      }
-    } catch (err) {
-      request.log.error({ err }, 'Paystack fee checkout could not be started')
-      await db.withSchool(auth.schoolId, (tx) =>
-        tx.updateTable('feeCheckouts').set({ status: 'failed' }).where('reference', '=', checkout.reference).execute())
-      throw new AppError('unavailable', 'Paystack could not start the payment. Please try again in a few minutes.')
-    }
+    const { schoolId, userId } = request.staff()
+    return feePayments.start({ ...request.body, schoolId, startedBy: userId, returnTo: `${baseUrl(request)}/v1/fees/return` })
   })
 
   app.post('/fees/checkouts/:reference/check', {
     config: billing,
     schema: { params: z.object({ reference }) },
-  }, async (request) => {
-    const ref = request.params.reference
-    const known = await request.withSchool((tx) => tx.selectFrom('feeCheckouts').select('status')
-      .where('reference', '=', ref).where('deletedAt', 'is', null).executeTakeFirst())
-    if (!known) throw notFound('Payment')
-    if (known.status !== 'success' && paystack) {
-      const txn = await paystack.verify(ref).catch((err) => {
-        request.log.warn({ err }, 'Paystack verify failed')
-        throw new AppError('unavailable', 'Could not reach Paystack to check the payment. Try again shortly.')
-      })
-      const outcome = await request.withSchool((tx) => settleFeeCheckout(tx, ref, txn))
-      told(outcome)
-      return checkAnswer(outcome, known.status, txn)
-    }
-    const outcome = await request.withSchool((tx) => settleFeeCheckout(tx, ref, null))
-    return checkAnswer(outcome, known.status, null)
-  })
+  }, async (request) => feePayments.check(request.staff().schoolId, request.params.reference))
 
   // Paystack sends the payer's browser here after paying.
   app.get('/fees/return', {
@@ -186,14 +149,8 @@ export const feePaymentRoutes: FastifyPluginAsyncZod<FeePaymentRouteOptions> = a
     let receiptNo: string | null = null
     if (ref && paystack) {
       try {
-        const known = await db.withBypass((tx) => tx.selectFrom('feeCheckouts').select('status').where('reference', '=', ref).executeTakeFirst())
-        if (known) {
-          const txn = known.status === 'success' ? null : await paystack.verify(ref)
-          const outcome = await db.withBypass((tx) => settleFeeCheckout(tx, ref, txn))
-          told(outcome)
-          status = outcome?.status ?? known.status
-          receiptNo = outcome?.receiptNo ?? null
-        }
+        const known = await db.withBypass((tx) => tx.selectFrom('feeCheckouts').select('schoolId').where('reference', '=', ref).executeTakeFirst())
+        if (known) ({ status, receiptNo } = await feePayments.check(known.schoolId, ref))
       } catch (err) {
         request.log.warn({ err }, 'fee payment return: could not confirm the payment')
       }
@@ -201,39 +158,6 @@ export const feePaymentRoutes: FastifyPluginAsyncZod<FeePaymentRouteOptions> = a
     // Paid from the parents' app: hand back to the app, which closes its browser and checks.
     const backToApp = request.query.to === 'app' && ref && /^[A-Za-z0-9-]+$/.test(ref) ? `${PARENT_APP_SCHEME}://payment?reference=${ref}` : null
     return reply.type('text/html; charset=utf-8').send(returnPage(status, receiptNo, backToApp))
-  })
-
-  // ── Refunds (administrators; online payments only) ───────────────────────
-
-  app.post('/payments/:id/refund', {
-    config: admins,
-    schema: { params: idParams, body: z.object({ reason: z.string().trim().min(3).max(500) }) },
-  }, async (request) => {
-    const client = needPaystack()
-    const auth = request.staff()
-    const payment = await request.withSchool((tx) => tx.selectFrom('payments')
-      .select(['id', 'amountMinor', 'status', 'paystackReference', 'receiptNo'])
-      .where('id', '=', request.params.id).where('deletedAt', 'is', null).executeTakeFirst())
-    if (!payment) throw notFound('Payment')
-    if (!payment.paystackReference) throw badRequest('Only online payments can be refunded through Paystack. Reverse a cash payment instead.')
-    if (payment.status !== 'success') throw conflict('This payment has already been reversed or refunded')
-    const ref = payment.paystackReference
-
-    const refund = await client.refund(ref, request.body.reason, refundReference(payment.id)).catch((err) => {
-      request.log.warn({ err }, 'Paystack refund failed')
-      throw badRequest(`Paystack did not accept the refund: ${(err as Error).message}`)
-    })
-    const status = refund.status === 'processed' ? 'processed' : refund.status === 'failed' ? 'failed' : 'pending'
-    return request.withSchool(async (tx) => {
-      await tx.insertInto('paymentRefunds').values({
-        schoolId: auth.schoolId, paymentId: payment.id, amountMinor: payment.amountMinor, reason: request.body.reason,
-        paystackRefundId: refund.id, status, requestedBy: auth.userId,
-      }).execute()
-      // The money is going back, so the invoice is owed again.
-      if (status !== 'failed') await tx.updateTable('payments').set({ status: 'reversed' }).where('id', '=', payment.id).execute()
-      await request.audit(tx, { action: 'payment.refund', entity: 'payments', entityId: payment.id, data: { reason: request.body.reason, amountMinor: payment.amountMinor, reference: ref, refundStatus: status } })
-      return { paymentId: payment.id, receiptNo: payment.receiptNo, refundStatus: status }
-    })
   })
 
   // ── Reconciliation with Paystack ─────────────────────────────────────────
@@ -249,11 +173,13 @@ export const feePaymentRoutes: FastifyPluginAsyncZod<FeePaymentRouteOptions> = a
   }, async (request) => {
     const day = request.body.day ?? yesterday()
     if (day > new Date().toISOString().slice(0, 10)) throw badRequest('That day has not happened yet')
-    const [result] = await reconcileFees(db, needPaystack(), push, day, request.staff().schoolId).catch((err) => {
+    needPaystack()
+    const [result] = await feePayments.reconcile(day, request.staff().schoolId).catch((err) => {
       request.log.warn({ err }, 'fee reconciliation failed')
       throw new AppError('unavailable', 'Could not reach Paystack to compare payments. Try again shortly.')
     })
-    return result ?? { schoolId: request.staff().schoolId, day, checked: 0, matched: 0, fixed: 0, problems: [] }
+    const { checked, matched, fixed, problems } = result ?? { checked: 0, matched: 0, fixed: 0, problems: [] }
+    return { day, checked, matched, fixed, problems }
   })
 }
 

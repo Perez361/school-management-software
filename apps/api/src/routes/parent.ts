@@ -12,19 +12,17 @@ import { sql } from 'kysely'
 import { z } from 'zod'
 import { FEE_PRICING } from '../fee-pricing.js'
 import { AppError, notFound } from '../lib/errors.js'
-import { activePayoutAccount, checkAnswer, feeCheckoutInput, settleFeeCheckout, startFeeCheckout } from '../lib/fee-payments.js'
-import type { Paystack } from '../lib/paystack.js'
-import { notifyPaymentReceived, type Push } from '../lib/push.js'
+import { activePayoutAccount, type OnlineFeePayments } from '../lib/fee-payments.js'
+import { creditOnBills, pupilFees, whereItWent } from '../lib/fee-accounts.js'
+import { publishedResults } from '../lib/published-results.js'
 import { idParams } from '../lib/queries.js'
-import { loadReportCards } from '../lib/report-data.js'
 import type { FileStorage } from '../lib/storage.js'
 import { linkParentRecords } from './parent-auth.js'
 
 export interface ParentAppRouteOptions {
   db: Database
-  paystack: Paystack | null
+  feePayments: OnlineFeePayments
   storage: FileStorage
-  push: Push
   publicUrl: string | null
   /** Signs the short-lived report card links. */
   linkSecret: string
@@ -34,15 +32,15 @@ const parentOnly = { access: 'parent' as const }
 const LINK_SECONDS = 5 * 60
 const childParams = z.object({ id: z.uuid() })
 
-interface Child { id: string; schoolId: string; classId: string; name: string }
+interface Child { id: string; schoolId: string; classId: string; name: string; status: string; leftOn: string | null }
 
-export const parentAppRoutes: FastifyPluginAsyncZod<ParentAppRouteOptions> = async (app, { db, paystack, storage, push, publicUrl, linkSecret }) => {
+export const parentAppRoutes: FastifyPluginAsyncZod<ParentAppRouteOptions> = async (app, { db, feePayments, storage, publicUrl, linkSecret }) => {
   const sign = (payload: string) => createHmac('sha256', linkSecret).update(`report-card:${payload}`).digest('hex')
 
   /** The student, if it is this parent's child in a school that is open; else 404. */
   async function myChild(userId: string, studentId: string): Promise<Child> {
     const child = await db.withBypass((tx) => childrenQuery(tx, userId).where('s.id', '=', studentId)
-      .select(['s.id', 's.schoolId', 's.classId', 's.name']).executeTakeFirst())
+      .select(['s.id', 's.schoolId', 's.classId', 's.name', 's.status', 's.leftOn']).executeTakeFirst())
     if (!child) throw notFound('Child')
     return child
   }
@@ -57,9 +55,9 @@ export const parentAppRoutes: FastifyPluginAsyncZod<ParentAppRouteOptions> = asy
       if (user.phone) await linkParentRecords(tx, userId, user.phone)
       const children = await childrenQuery(tx, userId)
         .innerJoin('classes as c', 'c.id', 's.classId')
-        .select(['s.id', 's.name', 's.studentNo', 's.gender', 's.photoUrl', 'c.name as className',
+        .select(['s.id', 's.name', 's.studentNo', 's.gender', 's.photoUrl', 's.status', 's.leftOn', 'c.name as className',
           'sc.id as schoolId', 'sc.name as schoolName', 'sc.code as schoolCode', 'sc.logoUrl as schoolLogoUrl'])
-        .orderBy('s.name').execute()
+        .orderBy(sql`s.status <> 'active'`).orderBy('s.name').execute()
       return { parent: user, children }
     })
   })
@@ -71,19 +69,16 @@ export const parentAppRoutes: FastifyPluginAsyncZod<ParentAppRouteOptions> = asy
       const term = await tx.selectFrom('terms as t').innerJoin('academicYears as y', 'y.id', 't.academicYearId')
         .select(['t.id', 't.name', 'y.name as academicYear']).where('t.isCurrent', '=', true).where('t.deletedAt', 'is', null).executeTakeFirst()
       const attendance = term ? await attendanceCounts(tx, child.id, term.id) : null
-      const owed = await tx.selectFrom('invoiceBalances').select(sql<number>`coalesce(sum(greatest(balance_minor, 0)), 0)::int8`.as('owedMinor'))
-        .where('studentId', '=', child.id).executeTakeFirstOrThrow()
-      const published = await publishedTerms(tx)
-      const latest = published[0]
-        ? (await loadReportCards(tx, published[0].id, { studentIds: [child.id] }))[0]
-        : undefined
+      const fees = await pupilFees(tx, child.id)
+      const latest = (await publishedResults(tx, child.id)).at(0)
       return {
-        id: child.id, name: child.name,
+        id: child.id, name: child.name, status: child.status, leftOn: child.leftOn,
         currentTerm: term ?? null,
         attendance,
-        owedMinor: Number(owed.owedMinor),
-        latestResults: latest && latest.results.length
-          ? { termId: published[0].id, termName: published[0].name, academicYear: published[0].academicYear, average: latest.average, position: latest.position, classSize: latest.classSize }
+        owedMinor: fees.owedMinor,
+        creditMinor: fees.creditMinor,
+        latestResults: latest
+          ? { termId: latest.termId, termName: latest.termName, academicYear: latest.academicYear, average: latest.average, position: latest.position, classSize: latest.classSize }
           : null,
       }
     })
@@ -106,26 +101,12 @@ export const parentAppRoutes: FastifyPluginAsyncZod<ParentAppRouteOptions> = asy
     })
   })
 
-  /** Results of the terms the school has published (never unpublished ones). */
+  /** Results of the terms the school has published, as they were published (never unpublished ones). */
   app.get('/parent/children/:id/results', { config: parentOnly, schema: { params: childParams } }, async (request) => {
     const child = await myChild(request.parentUserId(), request.params.id)
     return db.withSchool(child.schoolId, async (tx) => {
-      const terms = await publishedTerms(tx)
-      const cards = await tx.selectFrom('studentReportCards').select('termId')
-        .where('studentId', '=', child.id).where('deletedAt', 'is', null).execute()
-      const withCard = new Set(cards.map((c) => c.termId))
-      const out = []
-      for (const term of terms) {
-        const [card] = await loadReportCards(tx, term.id, { studentIds: [child.id] })
-        if (!card || card.results.length === 0) continue
-        out.push({
-          termId: term.id, termName: term.name, academicYear: term.academicYear, publishedAt: term.resultsPublishedAt,
-          average: card.average, position: card.position, classSize: card.classSize, className: card.student.className,
-          results: card.results.map((r) => ({ subject: r.subject, ca: r.ca, exam: r.exam, total: r.total, grade: r.grade, remark: r.remark })),
-          hasReportCard: withCard.has(term.id),
-        })
-      }
-      return out
+      const terms = await publishedResults(tx, child.id)
+      return terms.map((term) => ({ ...term, results: term.results.map(({ subjectId: _id, ...mark }) => mark), hasReportCard: true }))
     })
   })
 
@@ -205,16 +186,36 @@ export const parentAppRoutes: FastifyPluginAsyncZod<ParentAppRouteOptions> = asy
       const ids = invoices.map((i) => i.id)
       const lines = ids.length ? await tx.selectFrom('invoiceLines').select(['invoiceId', 'description', 'amountMinor'])
         .where('invoiceId', 'in', ids).where('deletedAt', 'is', null).orderBy('createdAt').execute() : []
-      const payments = ids.length ? await tx.selectFrom('payments').select(['invoiceId', 'receiptNo', 'amountMinor', 'method', 'paidAt', 'paystackReference'])
+      const payments = ids.length ? await tx.selectFrom('payments').select(['id', 'invoiceId', 'receiptNo', 'amountMinor', 'method', 'paidAt', 'paystackReference'])
         .where('invoiceId', 'in', ids).where('status', '=', 'success').where('deletedAt', 'is', null).orderBy('paidAt', 'desc').execute() : []
+      const paidWith = await whereItWent(tx, payments)
+      const creditUsed = await creditOnBills(tx, ids)
       const payout = await activePayoutAccount(tx, child.schoolId)
+      const { creditMinor, credits } = await pupilFees(tx, child.id)
+      const givenBack = await tx.selectFrom('giveBacks as g').innerJoin('payments as p', 'p.id', 'g.paymentId')
+        .select(['g.amountMinor', 'g.method', 'g.givenOn', 'p.receiptNo'])
+        .where('p.studentId', '=', child.id).where('g.deletedAt', 'is', null).orderBy('g.givenOn', 'desc').execute()
       return {
-        onlinePayments: paystack !== null && !!payout?.subaccountCode && payout.isActive,
+        onlinePayments: feePayments.available && !!payout?.subaccountCode && payout.isActive,
         pricing: FEE_PRICING,
+        creditMinor,
+        /** The payments the credit came from, and the bill each paid over (none when it is on no bill). */
+        credits: credits.map(({ amountMinor, bill, payment }) => ({
+          amountMinor, invoiceNo: bill?.invoiceNo ?? null, receiptNo: payment?.receiptNo ?? null, paidAt: payment?.paidAt ?? null,
+        })),
+        /** Money the school recorded giving back, on any bill or none. */
+        givenBack,
         invoices: invoices.map((i) => ({
           ...i, totalMinor: Number(i.totalMinor), paidMinor: Number(i.paidMinor), balanceMinor: Number(i.balanceMinor),
           lines: lines.filter((l) => l.invoiceId === i.id).map(({ invoiceId: _i, ...l }) => ({ ...l, amountMinor: Number(l.amountMinor) })),
-          payments: payments.filter((p) => p.invoiceId === i.id).map(({ invoiceId: _i, paystackReference, ...p }) => ({ ...p, amountMinor: Number(p.amountMinor), online: !!paystackReference })),
+          payments: paidWith.filter((p) => p.invoiceId === i.id).map(({ id: _id, invoiceId: _i, paystackReference, usedOn, givenBack, ...p }) => ({
+            ...p, amountMinor: Number(p.amountMinor), online: !!paystackReference,
+            /** Credit from this payment that is paying other bills. */
+            usedOn: usedOn.map(({ invoiceNo, amountMinor }) => ({ invoiceNo, amountMinor })),
+            givenBack: givenBack.map(({ amountMinor, givenOn }) => ({ amountMinor, givenOn })),
+          })),
+          /** Credit the school used on this bill, with the receipt of the payment it came from. */
+          credits: creditUsed.filter((c) => c.invoiceId === i.id).map(({ amountMinor, receiptNo, usedAt }) => ({ amountMinor, receiptNo, usedAt })),
         })),
       }
     })
@@ -227,24 +228,16 @@ export const parentAppRoutes: FastifyPluginAsyncZod<ParentAppRouteOptions> = asy
       body: z.object({ amountMinor: z.number().int().min(100).max(100_000_000_00).optional(), email: z.email().optional() }),
     },
   }, async (request) => {
-    if (!paystack) throw new AppError('unavailable', 'Online payment is not available yet. You can pay at the school.')
+    if (!feePayments.available) throw new AppError('unavailable', 'Online payment is not available yet. You can pay at the school.')
     const userId = request.parentUserId()
     const invoice = await db.withBypass((tx) => tx.selectFrom('studentInvoices').select(['studentId', 'schoolId'])
       .where('id', '=', request.params.id).where('deletedAt', 'is', null).executeTakeFirst())
     if (!invoice) throw notFound('Invoice')
     const child = await myChild(userId, invoice.studentId)
-    const checkout = await db.withSchool(child.schoolId, (tx) => startFeeCheckout(tx, {
-      schoolId: child.schoolId, invoiceId: request.params.id, amountMinor: request.body.amountMinor, email: request.body.email, startedBy: userId,
-    }))
-    try {
-      const base = (publicUrl ?? `${request.protocol}://${request.host}`).replace(/\/+$/, '')
-      const { authorizationUrl } = await paystack.initialize(feeCheckoutInput(checkout, child.schoolId, `${base}/v1/fees/return?to=app`))
-      return { reference: checkout.reference, authorizationUrl, amountMinor: checkout.amountMinor, feeMinor: checkout.feeMinor, chargedMinor: checkout.chargedMinor }
-    } catch (err) {
-      request.log.error({ err }, 'Paystack fee checkout (parent) could not be started')
-      await db.withSchool(child.schoolId, (tx) => tx.updateTable('feeCheckouts').set({ status: 'failed' }).where('reference', '=', checkout.reference).execute())
-      throw new AppError('unavailable', 'Paystack could not start the payment. Please try again in a few minutes.')
-    }
+    const base = (publicUrl ?? `${request.protocol}://${request.host}`).replace(/\/+$/, '')
+    return feePayments.start({
+      ...request.body, schoolId: child.schoolId, invoiceId: request.params.id, startedBy: userId, returnTo: `${base}/v1/fees/return?to=app`,
+    })
   })
 
   app.post('/parent/checkouts/:reference/check', {
@@ -253,15 +246,10 @@ export const parentAppRoutes: FastifyPluginAsyncZod<ParentAppRouteOptions> = asy
   }, async (request) => {
     const userId = request.parentUserId()
     const ref = request.params.reference
-    const known = await db.withBypass((tx) => tx.selectFrom('feeCheckouts').select(['studentId', 'status']).where('reference', '=', ref).executeTakeFirst())
+    const known = await db.withBypass((tx) => tx.selectFrom('feeCheckouts').select('studentId').where('reference', '=', ref).executeTakeFirst())
     if (!known) throw notFound('Payment')
     const child = await myChild(userId, known.studentId)
-    const txn = known.status === 'success' || !paystack ? null : await paystack.verify(ref).catch(() => {
-      throw new AppError('unavailable', 'Could not reach Paystack to check the payment. Try again shortly.')
-    })
-    const outcome = await db.withSchool(child.schoolId, (tx) => settleFeeCheckout(tx, ref, txn))
-    if (outcome?.fresh && outcome.paymentId) void notifyPaymentReceived(db, push, outcome.paymentId)
-    return checkAnswer(outcome, known.status, txn)
+    return feePayments.check(child.schoolId, ref)
   })
 
   // ── Notices from the schools ─────────────────────────────────────────────
@@ -272,11 +260,12 @@ export const parentAppRoutes: FastifyPluginAsyncZod<ParentAppRouteOptions> = asy
       .leftJoin('classes as c', 'c.id', 'n.classId')
       .select(['n.id', 'n.kind', 'n.title', 'n.body', 'n.createdAt', 'sc.name as schoolName', 'c.name as className'])
       .where('n.deletedAt', 'is', null)
-      // Notices to a whole school the parent has a child in, or to a child's class.
-      .where((eb) => eb.or([
-        eb.and([eb('n.classId', 'is', null), eb('n.schoolId', 'in', childrenQuery(tx, request.parentUserId()).select('s.schoolId'))]),
-        eb('n.classId', 'in', childrenQuery(tx, request.parentUserId()).select('s.classId')),
-      ]))
+      // Notices to a whole school the parent has a child in, or to a child's
+      // class. For a child who left: those sent until their last day.
+      .where((eb) => eb.exists(childrenQuery(tx, request.parentUserId()).select('s.id')
+        .where(sql<boolean>`s.school_id = n.school_id`)
+        .where(sql<boolean>`(n.class_id is null or n.class_id = s.class_id)`)
+        .where(sql<boolean>`(s.status = 'active' or n.created_at::date <= s.left_on)`)))
       .orderBy('n.createdAt', 'desc').limit(50).execute()))
 
   // ── Push notifications ───────────────────────────────────────────────────
@@ -302,21 +291,18 @@ export const parentAppRoutes: FastifyPluginAsyncZod<ParentAppRouteOptions> = asy
   })
 }
 
-/** This parent's children (active students) in schools that are open. Select columns on the result. */
+/**
+ * This parent's children in schools that are open, those who left included:
+ * their results and fees are still the parent's to see and pay. Select columns
+ * on the result.
+ */
 function childrenQuery(tx: Tx, userId: string) {
   return tx.selectFrom('students as s')
     .innerJoin('parents as p', 'p.id', 's.parentId')
     .innerJoin('schools as sc', 'sc.id', 's.schoolId')
     .where('p.userId', '=', userId).where('p.deletedAt', 'is', null)
-    .where('s.deletedAt', 'is', null).where('s.status', '=', 'active')
+    .where('s.deletedAt', 'is', null)
     .where('sc.deletedAt', 'is', null).where('sc.status', 'not in', ['suspended', 'closed'])
-}
-
-function publishedTerms(tx: Tx) {
-  return tx.selectFrom('terms as t').innerJoin('academicYears as y', 'y.id', 't.academicYearId')
-    .select(['t.id', 't.name', 't.sequence', 'y.name as academicYear', 't.resultsPublishedAt'])
-    .where('t.resultsPublishedAt', 'is not', null).where('t.deletedAt', 'is', null)
-    .orderBy('y.name', 'desc').orderBy('t.sequence', 'desc').execute()
 }
 
 async function attendanceCounts(tx: Tx, studentId: string, termId: string) {

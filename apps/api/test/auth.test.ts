@@ -1,3 +1,4 @@
+import type { Database, Tx } from '@sms/db'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { addStaffLogin, as, hasDatabase, setUp, signUpSchool, type TestContext, type TestSchool } from './helpers.js'
 
@@ -12,7 +13,8 @@ describe.skipIf(!hasDatabase)('sign-up and sign-in', () => {
   afterAll(async () => ctx?.close())
 
   const login = (payload: object) => ctx.app.inject({ method: 'POST', url: '/v1/auth/login', payload })
-  const refresh = (refreshToken: string) => ctx.app.inject({ method: 'POST', url: '/v1/auth/refresh', payload: { refreshToken } })
+  const refresh = (refreshToken: string, attempt?: string) => ctx.app.inject({ method: 'POST', url: '/v1/auth/refresh', payload: { refreshToken, attempt } })
+  const signIn = async () => (await login({ email: school.adminEmail, password: school.adminPassword })).json()
 
   it('sets up a new school with a current term and the GES subjects', async () => {
     const api = as(ctx, school.token)
@@ -73,6 +75,38 @@ describe.skipIf(!hasDatabase)('sign-up and sign-in', () => {
     expect((await refresh(secondBody.refreshToken)).statusCode).toBe(401)
   })
 
+  it('gives the same answer again when a renewal is repeated because its answer was lost', async () => {
+    const first = await signIn()
+    const lost = (await refresh(first.refreshToken, 'attempt-0123456789')).json()
+    const again = await refresh(first.refreshToken, 'attempt-0123456789')
+    expect(again.statusCode).toBe(200)
+    expect(again.json()).toMatchObject({ refreshToken: lost.refreshToken, user: { email: school.adminEmail } })
+    expect((await as(ctx, again.json().accessToken).get('/me')).status).toBe(200)
+
+    // Once the new token has been used, a repeat that turns up late gets nothing, and harms nobody.
+    const next = await refresh(lost.refreshToken, 'attempt-9876543210')
+    expect(next.statusCode).toBe(200)
+    expect((await refresh(first.refreshToken, 'attempt-0123456789')).statusCode).toBe(401)
+    expect((await refresh(next.json().refreshToken)).statusCode).toBe(200)
+  })
+
+  it('takes an old token from anyone but the one who renewed it for a stolen one', async () => {
+    const first = await signIn()
+    const renewed = (await refresh(first.refreshToken, 'attempt-0123456789')).json()
+    expect((await refresh(first.refreshToken, 'attempt-of-the-thief')).statusCode).toBe(401)
+    expect((await refresh(renewed.refreshToken)).statusCode).toBe(401)
+  })
+
+  it('leaves a new sign-in alone when a computer that was signed out comes back', async () => {
+    const teacher = await addStaffLogin(ctx, school, 'teacher')
+    const signInTeacher = async (password: string) => (await login({ schoolCode: school.code, staffNo: teacher.staffNo, password })).json()
+    const oldComputer = await signInTeacher(teacher.password)
+    await as(ctx, teacher.token).put('/me/password', { currentPassword: teacher.password, newPassword: 'a-new-password' })
+    const newComputer = await signInTeacher('a-new-password')
+    expect((await refresh(oldComputer.refreshToken)).statusCode).toBe(401)
+    expect((await refresh(newComputer.refreshToken)).statusCode).toBe(200)
+  })
+
   it('signs out one device', async () => {
     const session = (await login({ email: school.adminEmail, password: school.adminPassword })).json()
     const out = await ctx.app.inject({ method: 'POST', url: '/v1/auth/logout', payload: { refreshToken: session.refreshToken } })
@@ -89,13 +123,62 @@ describe.skipIf(!hasDatabase)('sign-up and sign-in', () => {
     expect((await refresh(session.refreshToken)).statusCode).toBe(401)
   })
 
-  it('changes a password with the current one, and signs out other devices', async () => {
-    const teacher = await addStaffLogin(ctx, school, 'teacher')
-    const api = as(ctx, teacher.token)
-    expect((await api.put('/me/password', { currentPassword: 'wrong', newPassword: 'a-new-password' })).status).toBe(400)
-    expect((await api.put('/me/password', { currentPassword: teacher.password, newPassword: 'a-new-password' })).status).toBe(204)
-    expect((await login({ schoolCode: school.code, staffNo: teacher.staffNo, password: teacher.password })).statusCode).toBe(401)
-    expect((await login({ schoolCode: school.code, staffNo: teacher.staffNo, password: 'a-new-password' })).statusCode).toBe(200)
+  describe('changing your own password', () => {
+    /** A teacher signed in on two computers. */
+    async function teacherOnTwoComputers() {
+      const teacher = await addStaffLogin(ctx, school, 'teacher')
+      const signInTeacher = (password: string, device?: object) => login({ schoolCode: school.code, staffNo: teacher.staffNo, password, device })
+      const device = { id: crypto.randomUUID(), name: 'Staff room PC' }
+      const here = (await signInTeacher(teacher.password, device)).json()
+      const elsewhere = (await signInTeacher(teacher.password)).json()
+      const change = (currentPassword: string, newPassword: string) => as(ctx, here.accessToken).put('/me/password', { currentPassword, newPassword, device })
+      return { teacher, device, here, elsewhere, change, signInTeacher }
+    }
+
+    it('stays signed in here, and signs out everywhere else', async () => {
+      const { teacher, device, here, elsewhere, change, signInTeacher } = await teacherOnTwoComputers()
+      const changed = await change(teacher.password, 'a-new-password')
+      expect(changed.status).toBe(200)
+      expect(changed.body).toMatchObject({ user: here.user, school: here.school })
+
+      expect((await as(ctx, changed.body.accessToken).get('/me')).status).toBe(200)
+      const renewed = await refresh(changed.body.refreshToken)
+      expect(renewed.statusCode).toBe(200)
+      for (const old of [here, elsewhere]) expect((await refresh(old.refreshToken)).statusCode).toBe(401)
+      expect([(await signInTeacher(teacher.password)).statusCode, (await signInTeacher('a-new-password')).statusCode]).toEqual([401, 200])
+
+      // It is still the same computer to the school, which can remove it.
+      expect((await as(ctx, school.token).post(`/devices/${device.id}/revoke`)).status).toBe(204)
+      expect((await refresh(renewed.json().refreshToken)).statusCode).toBe(401)
+    })
+
+    it('changes nothing without the current password, or without a new one', async () => {
+      const { teacher, here, elsewhere, change, signInTeacher } = await teacherOnTwoComputers()
+      const wrong = await change('not-the-password', 'a-new-password')
+      expect([wrong.status, wrong.body.error.message]).toEqual([400, 'Your current password is not correct'])
+      const same = await change(teacher.password, teacher.password)
+      expect([same.status, same.body.error.details]).toEqual([400, [{ field: 'newPassword', message: 'This is the password you have now' }]])
+      expect((await change(teacher.password, 'short')).status).toBe(400)
+
+      expect((await signInTeacher(teacher.password)).statusCode).toBe(200)
+      for (const session of [here, elsewhere]) expect((await refresh(session.refreshToken)).statusCode).toBe(200)
+    })
+
+    it('answers again when the first answer got lost', async () => {
+      const { teacher, change, signInTeacher } = await teacherOnTwoComputers()
+      const lost = await change(teacher.password, 'a-new-password')
+      const again = await change(teacher.password, 'a-new-password')
+      expect(again.status).toBe(200)
+      expect((await refresh(again.body.refreshToken)).statusCode).toBe(200)
+      expect((await refresh(lost.body.refreshToken)).statusCode).toBe(401)
+      expect((await signInTeacher('a-new-password')).statusCode).toBe(200)
+    })
+
+    it('is refused for an account that was disabled meanwhile', async () => {
+      const { teacher, change } = await teacherOnTwoComputers()
+      expect((await as(ctx, school.token).patch(`/users/${teacher.userId}`, { status: 'disabled' })).status).toBe(200)
+      expect((await change(teacher.password, 'a-new-password')).status).toBe(403)
+    })
   })
 
   it('keeps at least one admin', async () => {
@@ -130,6 +213,13 @@ describe.skipIf(!hasDatabase)('sign-in rate limit', () => {
     }
     expect(statuses).toEqual([401, 401, 401, 429])
   })
+
+  it('slows down guessing the current password at a computer left open', async () => {
+    const school = await signUpSchool(ctx, 'Guessing School')
+    const statuses: number[] = []
+    for (let i = 0; i < 4; i++) statuses.push((await as(ctx, school.token).put('/me/password', { currentPassword: `guess-${i}`, newPassword: 'a-new-password' })).status)
+    expect(statuses).toEqual([400, 400, 400, 429])
+  })
 })
 
 describe.skipIf(!hasDatabase)('computers (devices)', () => {
@@ -163,5 +253,92 @@ describe.skipIf(!hasDatabase)('computers (devices)', () => {
     expect(res.statusCode).toBe(200)
     expect((await as(ctx, other.token).get('/devices')).body).toEqual([])
     expect((await as(ctx, school.token).get('/devices')).body.map((d: { id: string }) => d.id)).toContain(device.id)
+
+    // Nor remove it.
+    expect((await as(ctx, other.token).post(`/devices/${device.id}/revoke`)).status).toBe(404)
+    expect((await as(ctx, school.token).get('/devices')).body.find((d: { id: string }) => d.id === device.id).revokedAt).toBeNull()
+  })
+})
+
+describe.skipIf(!hasDatabase)('signing someone else out', () => {
+  let ctx: TestContext
+  let school: TestSchool
+  /** While true, the connection drops as soon as the server wants to sign someone out. */
+  let dropped = false
+  /** One for all the tests: a trial has room for ten staff logins. */
+  let colleague: Awaited<ReturnType<typeof addStaffLogin>>
+  beforeAll(async () => {
+    const dropping = (tx: Tx) => new Proxy(tx, {
+      get(target, key) {
+        if (dropped && key === 'updateTable') {
+          return (table: 'refreshTokens') => { if (table === 'refreshTokens') throw new Error('Connection terminated unexpectedly'); return target.updateTable(table) }
+        }
+        const value = Reflect.get(target, key, target)
+        return typeof value === 'function' ? value.bind(target) : value
+      },
+    })
+    ctx = await setUp({ wrapDb: (db): Database => ({ ...db, withBypass: (fn) => db.withBypass((tx) => fn(dropping(tx))) }) })
+    school = await signUpSchool(ctx, 'Signing Out School')
+    colleague = await addStaffLogin(ctx, school, 'teacher')
+  })
+  afterAll(async () => { dropped = false; await ctx?.close() })
+
+  const signIn = (staffNo: string, password: string, device?: object) =>
+    ctx.app.inject({ method: 'POST', url: '/v1/auth/login', payload: { schoolCode: school.code, staffNo, password, device } })
+  /** On how many computers someone is still signed in. */
+  const signedIn = async (userId: string) => (await ctx.db.withBypass((tx) => tx.selectFrom('refreshTokens').select('id')
+    .where('userId', '=', userId).where('revokedAt', 'is', null).execute())).length
+
+  it.each([
+    ['their staff record is deleted', async (userId: string) => {
+      const staff = (await as(ctx, school.token).get('/staff')).body as { id: string; userId: string | null }[]
+      return as(ctx, school.token).delete(`/staff/${staff.find((s) => s.userId === userId)!.id}`)
+    }],
+    ['their login is deleted', (userId: string) => as(ctx, school.token).delete(`/users/${userId}`)],
+    ['their login is disabled', (userId: string) => as(ctx, school.token).patch(`/users/${userId}`, { status: 'disabled' })],
+    ['they get another role', (userId: string) => as(ctx, school.token).patch(`/users/${userId}`, { role: 'accountant' })],
+    ['an administrator sets their password', (userId: string) => as(ctx, school.token).put(`/users/${userId}/password`, { newPassword: 'a-new-password' })],
+  ])('happens everywhere when %s, and to nobody else', async (_, change) => {
+    const teacher = await addStaffLogin(ctx, school, 'teacher')
+    await signIn(teacher.staffNo, teacher.password)
+    expect([await signedIn(teacher.userId), await signedIn(colleague.userId)]).toEqual([2, 1])
+    expect((await change(teacher.userId)).status).toBeLessThan(300)
+    expect([await signedIn(teacher.userId), await signedIn(colleague.userId)]).toEqual([0, 1])
+  })
+
+  it('leaves them signed in when only their name changes', async () => {
+    const teacher = await addStaffLogin(ctx, school, 'teacher')
+    expect((await as(ctx, school.token).patch(`/users/${teacher.userId}`, { name: 'Yaw Boateng', role: 'teacher' })).status).toBe(200)
+    expect(await signedIn(teacher.userId)).toBe(1)
+  })
+
+  it('happens to everyone on a computer that is removed, there only', async () => {
+    const teacher = await addStaffLogin(ctx, school, 'teacher')
+    const device = { id: crypto.randomUUID(), name: 'Staff room PC' }
+    for (const person of [teacher, colleague]) expect((await signIn(person.staffNo, person.password, device)).statusCode).toBe(200)
+    expect([await signedIn(teacher.userId), await signedIn(colleague.userId)]).toEqual([2, 2])
+    expect((await as(ctx, school.token).post(`/devices/${device.id}/revoke`)).status).toBe(204)
+    expect([await signedIn(teacher.userId), await signedIn(colleague.userId)]).toEqual([1, 1])
+  })
+
+  it('goes together with its reason, or neither happens', async () => {
+    const teacher = await addStaffLogin(ctx, school, 'teacher')
+    const device = { id: crypto.randomUUID(), name: 'Library PC' }
+    await signIn(teacher.staffNo, teacher.password, device)
+    const admin = as(ctx, school.token)
+
+    dropped = true
+    try {
+      expect((await admin.put(`/users/${teacher.userId}/password`, { newPassword: 'a-new-password' })).status).toBe(500)
+      expect((await admin.post(`/devices/${device.id}/revoke`)).status).toBe(500)
+    } finally { dropped = false }
+    expect(await signedIn(teacher.userId)).toBe(2)
+    expect((await signIn(teacher.staffNo, teacher.password, device)).statusCode).toBe(200)
+
+    // Pressing the button again does both.
+    expect((await admin.put(`/users/${teacher.userId}/password`, { newPassword: 'a-new-password' })).status).toBe(204)
+    expect((await admin.post(`/devices/${device.id}/revoke`)).status).toBe(204)
+    expect(await signedIn(teacher.userId)).toBe(0)
+    expect((await signIn(teacher.staffNo, teacher.password)).statusCode).toBe(401)
   })
 })

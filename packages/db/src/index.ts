@@ -68,6 +68,19 @@ export function createDb({ connectionString, max = 10 }: CreateDbOptions): Datab
     max,
     types: { getTypeParser } as pg.CustomTypesConfig,
   })
+  // A connection can drop at any moment (a network fault, Neon restarting). pg
+  // announces it as an 'error' event, and Node stops the whole program when
+  // nobody listens. The query it was running fails by itself, and the pool
+  // throws the connection away, so there is nothing to do but say so. Only the
+  // message: the error can carry the connection, password included.
+  pool.on('connect', (client) => {
+    let lost = false // one drop can be announced twice
+    client.on('error', (err) => {
+      if (!lost) console.warn(`A database connection was lost: ${err.message}`)
+      lost = true
+    })
+  })
+  pool.on('error', () => {}) // the same drop again, when the connection was idle
   const kysely = new Kysely<DB>({
     dialect: new PostgresDialect({ pool }),
     // Code uses camelCase (schoolId); the database keeps snake_case (school_id).

@@ -1,6 +1,6 @@
 // The small part of Paystack's API the platform uses: checkouts (optionally
 // split to a school's subaccount), looking payments up, listing them for
-// reconciliation, subaccounts, refunds, and checking webhook signatures.
+// reconciliation, subaccounts, and checking webhook signatures.
 // https://paystack.com/docs/api/
 import { createHmac, timingSafeEqual } from 'node:crypto'
 
@@ -61,13 +61,6 @@ export interface PaystackSubaccount {
   active: boolean
 }
 
-export interface PaystackRefund {
-  id: string
-  /** 'pending', 'processing', 'processed', 'failed', … */
-  status: string
-  amount: number
-}
-
 export interface Paystack {
   /** Starts a checkout and returns the Paystack page to open for the payer. */
   initialize(input: CheckoutInput): Promise<{ authorizationUrl: string }>
@@ -79,8 +72,6 @@ export interface Paystack {
   listBanks(kind: 'bank' | 'mobile_money'): Promise<PaystackBank[]>
   createSubaccount(input: SubaccountInput): Promise<PaystackSubaccount>
   updateSubaccount(code: string, input: SubaccountInput): Promise<PaystackSubaccount>
-  /** Refunds a payment in full. `refundReference` is ours (8–64 letters, digits, - or _). */
-  refund(reference: string, note: string, refundReference: string): Promise<PaystackRefund>
 }
 
 export class PaystackError extends Error {}
@@ -211,13 +202,6 @@ export function paystackClient(secretKey: string, baseUrl = 'https://api.paystac
       const { status, json } = await call<Record<string, unknown>>('PUT', `/subaccount/${encodeURIComponent(code)}`, subaccountBody(input))
       if (status !== 200 || !json?.status) throw new PaystackError(json?.message ?? `Paystack answered ${status}`)
       return toSubaccount(json.data)
-    },
-
-    async refund(reference, note, refundReference) {
-      // Our own refund reference (8–64 chars) means a retried request can't refund twice.
-      const { status, json } = await call<Record<string, unknown>>('POST', '/refund', { transaction: reference, merchant_note: note, reference: refundReference })
-      if ((status !== 200 && status !== 201) || !json?.status) throw new PaystackError(json?.message ?? `Paystack answered ${status}`)
-      return { id: String(json.data.id), status: String(json.data.status ?? 'pending'), amount: Number(json.data.amount ?? 0) }
     },
   }
 }

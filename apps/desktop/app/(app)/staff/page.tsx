@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { Plus, UserSquare2, Trash2, Search } from 'lucide-react'
 import { api, Staff } from '@/lib/api'
-import { toTitleCase } from '@/lib/utils'
+import { tidyName } from '@/lib/utils'
 import { useAuth } from '@/lib/auth-context'
 import { useLiveData } from '@/lib/live-data'
 import Pagination from '@/components/Pagination'
@@ -128,9 +128,9 @@ export default function StaffPage() {
                       <td style={{ padding: '13px 18px' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 11 }}>
                           <div style={{ width: 34, height: 34, borderRadius: '50%', background: m.bg, display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: 'var(--font-body)', fontSize: 11, fontWeight: 700, color: m.color, flexShrink: 0 }}>
-                            {toTitleCase(s.name).split(' ').map(n => n[0]).join('').slice(0, 2)}
+                            {tidyName(s.name).split(' ').map(n => n[0]).join('').slice(0, 2)}
                           </div>
-                          <span style={{ fontFamily: 'var(--font-body)', fontSize: 13, fontWeight: 600, color: 'var(--navy)' }}>{toTitleCase(s.name)}</span>
+                          <span style={{ fontFamily: 'var(--font-body)', fontSize: 13, fontWeight: 600, color: 'var(--navy)' }}>{tidyName(s.name)}</span>
                         </div>
                       </td>
                       <td style={{ padding: '13px 18px' }}><span className="mono-tag">{s.staffNo}</span></td>

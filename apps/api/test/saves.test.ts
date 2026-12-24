@@ -113,7 +113,7 @@ describe.skipIf(!hasDatabase)('saves', () => {
         { id: randomUUID(), studentId: here, score: 9 }, { id: randomUUID(), studentId: ghost, score: 7 },
       ] }, { atForm: true }))
       const exam = await one(teacher, op('result.save', { subjectId: math, entries: [
-        { studentId: here, ca: 40, exam: 80, base: null }, { studentId: ghost, ca: 30, exam: 60, base: null },
+        { studentId: here, exam: 80, base: null }, { studentId: ghost, exam: 60, base: null },
       ] }, { atForm: true }))
       for (const answer of [ca, exam]) {
         expect(answer).toMatchObject({ status: 'rejected', error: { details: { leftOut: [{ studentId: ghost, reason: 'not_found' }] } } })
@@ -124,11 +124,11 @@ describe.skipIf(!hasDatabase)('saves', () => {
 
     it('stops at a score or a detail someone else changed, and saves the rest', async () => {
       const [first, second] = [await pupil('Adwoa First', { phone: '0200000001' }), await pupil('Afia Second')]
-      await admin.save('result.save', { subjectId: math, entries: [{ studentId: first, ca: 40, exam: 80 }] })
+      await admin.save('result.save', { subjectId: math, entries: [{ studentId: first, exam: 80 }] })
       const scores = await one(teacher, op('result.save', { subjectId: math, entries: [
-        { studentId: first, ca: 20, exam: 40, base: null }, { studentId: second, ca: 30, exam: 60, base: null },
+        { studentId: first, exam: 40, base: null }, { studentId: second, exam: 60, base: null },
       ] }, { atForm: true }))
-      expect(scores).toMatchObject({ status: 'conflict', result: { saved: 1 }, conflicts: [{ studentId: first, server: { ca: 40, exam: 80 }, mine: { ca: 20, exam: 40 } }] })
+      expect(scores).toMatchObject({ status: 'conflict', result: { saved: 1 }, conflicts: [{ studentId: first, server: { exam: 80 }, mine: { exam: 40 } }] })
 
       await admin.save('student.update', { id: first, changes: { phone: '0200000002' } })
       const edit = await one(admin, op('student.update', {

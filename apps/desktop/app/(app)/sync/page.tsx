@@ -6,11 +6,12 @@ import { useEffect, useState } from 'react'
 import { RefreshCw, Wifi, WifiOff, AlertTriangle, Clock } from 'lucide-react'
 import { ConflictChoices } from '@/components/ConflictChoices'
 import { api, Student } from '@/lib/api'
+import { describePayment } from '@/lib/duplicates'
 import { formatDate } from '@/lib/format'
 import { lastContactAt, probe } from '@/lib/offline/connection'
-import { leftOutText } from '@/lib/offline/describe'
+import { leftOutText, possibleDuplicateIn } from '@/lib/offline/describe'
 import {
-  dismissReview, isUnrecordedPayment, keepAsCredit, pushChanges, recordHandedBack, tryAgain, type Review,
+  addWithNextNumber, dismissReview, isNumberTaken, isUnrecordedPayment, keepAsCredit, pushChanges, recordAlreadyRecorded, recordHandedBack, tryAgain, type Review,
 } from '@/lib/offline/outbox'
 import { useSync } from '@/lib/offline/use-sync'
 import { errorMessage } from '@/lib/utils'
@@ -21,7 +22,7 @@ const row: React.CSSProperties = { padding: '12px 20px', borderBottom: '1px soli
 const btn: React.CSSProperties = { padding: '6px 12px', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--surface)', fontFamily: 'var(--font-body)', fontSize: 12, fontWeight: 600, cursor: 'pointer' }
 
 const time = (iso: string | null | undefined) => (iso ? `${formatDate(iso)} ${new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}` : 'never')
-type Action = 'dismiss' | 'again' | 'credit' | 'handedBack'
+type Action = 'dismiss' | 'again' | 'nextNumber' | 'credit' | 'handedBack' | 'alreadyRecorded'
 
 export default function SyncPage() {
   const sync = useSync()
@@ -51,8 +52,10 @@ export default function SyncPage() {
     setProblem('')
     try {
       if (action === 'again') await tryAgain(review)
+      else if (action === 'nextNumber') await addWithNextNumber(review)
       else if (action === 'credit') await keepAsCredit(review)
       else if (action === 'handedBack') await recordHandedBack(review)
+      else if (action === 'alreadyRecorded') await recordAlreadyRecorded(review)
       else await dismissReview(review.opId)
     } catch (e) {
       setProblem(errorMessage(e))
@@ -97,6 +100,7 @@ export default function SyncPage() {
           {sync.reviews.length === 0 && <div style={{ ...row, color: 'var(--text-muted)', borderBottom: 'none' }}>Nothing to review.</div>}
           {sync.reviews.map((r) => {
             const payment = isUnrecordedPayment(r)
+            const other = payment ? possibleDuplicateIn(r.error) : null
             const who = leftOutText(r.leftOut ?? [], names)
             const later = (r.keptLater ?? []).map((id) => names.get(id) ?? 'a pupil').join(', ')
             return (
@@ -112,6 +116,8 @@ export default function SyncPage() {
                     ) : r.status !== 'conflict' && (
                       <>
                         {r.status === 'failed' && <button onClick={() => act(r, 'again')} disabled={working !== '' || sync.readOnly} style={btn} title="Send it again">Try again</button>}
+                        {isNumberTaken(r) && <button onClick={() => act(r, 'nextNumber')} disabled={working !== '' || sync.readOnly} style={btn} title="Someone else has the ID that was typed">Add with the next free ID</button>}
+                        {other && <button onClick={() => act(r, 'alreadyRecorded')} disabled={working !== '' || sync.readOnly} style={btn} title="The money was only received once, and is on the records">Same money: already recorded</button>}
                         {payment && r.status === 'rejected' && (
                           <button onClick={() => act(r, 'credit')} disabled={working !== '' || sync.readOnly} style={btn} title="Record the payment again on no bill, as credit on the pupil’s account">Keep as credit for {names.get(String(r.payload.studentId)) ?? 'the pupil'}</button>
                         )}
@@ -138,6 +144,7 @@ export default function SyncPage() {
                   <div style={{ marginTop: 6, fontSize: 12, color: '#b91c1c' }}>
                     {r.status === 'failed' ? 'Not saved: the server went wrong on it three times.' : `Not saved: ${r.error?.message ?? 'refused by the server'}${who ? ` (${who})` : ''}`}
                     {payment && <span style={{ display: 'block', color: 'var(--text-secondary)', marginTop: 2 }}>This payment was received, so it can’t just be dismissed{r.status === 'rejected' ? ': say what happened to it' : ''}.</span>}
+                    {other && <span style={{ display: 'block', color: '#b45309', marginTop: 2 }}>It may be the same money as a payment already recorded for {names.get(String(r.payload.studentId)) ?? 'this pupil'}: {describePayment(other)}.</span>}
                   </div>
                 )}
               </div>

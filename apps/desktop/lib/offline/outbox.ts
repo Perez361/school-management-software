@@ -22,20 +22,21 @@
  * received. These rules were worked out with the prototype in
  * offline-changes.prototype.html.
  */
+import type { LeftOut } from '@sms/shared/answers'
 import { SAVE_WAIT_MS } from '../config'
 import { currentSession, onSessionChange, request, ApiError } from '../http'
 import { getDevice } from '../platform'
 import { now } from './clock'
 import { conflictKey, overwriting, type Conflict } from './conflicts'
 import { connectionStatus, isReadOnly, onConnectionChange } from './connection'
-import { leftOutText } from './describe'
+import { leftOutText, possibleDuplicateIn } from './describe'
 import { local } from './store'
 
 export type ChangeType =
   | 'attendance.save' | 'ca.add' | 'result.save'
   | 'student.create' | 'student.update'
   | 'parent.create' | 'parent.update'
-  | 'payment.record' | 'payment.handBack'
+  | 'payment.record' | 'payment.handBack' | 'payment.alreadyRecorded'
   | 'invoice.create' // online only: never kept here (see sendNow)
 
 export interface QueuedChange {
@@ -62,14 +63,7 @@ export interface QueuedChange {
 const asMade = ({ opId, type, payload, label, madeAt, userId, schoolId, order, sentAt, decided }: QueuedChange): QueuedChange =>
   ({ opId, type, payload, label, madeAt, userId, schoolId, order, sentAt, ...(decided ? { decided } : {}) })
 
-/** A pupil the server could not save a change for (the API's LeftOut). */
-export interface LeftOut {
-  studentId: string
-  /** null when the pupil is not on the school's records. */
-  name: string | null
-  reason: 'moved' | 'not_found'
-  className: string | null
-}
+export type { LeftOut } from '@sms/shared/answers'
 
 export interface Review extends QueuedChange {
   /**
@@ -179,7 +173,7 @@ export class ReadOnlyError extends Error {
 // ── Folding corrections ─────────────────────────────────────────────────────
 
 /** Pupil fields no other change depends on, so a correction to them can fold into an earlier change. */
-const PLAIN_PUPIL_FIELDS = new Set(['name', 'gender', 'dateOfBirth', 'phone', 'address', 'photoUrl'])
+const PLAIN_PUPIL_FIELDS = new Set(['name', 'gender', 'dateOfBirth', 'phone', 'address', 'photoUrl', 'admittedOn'])
 /** Changes that add or move pupils and parents: registers and marks made after them may depend on them. */
 const PEOPLE = new Set<ChangeType>(['student.create', 'student.update', 'parent.create', 'parent.update'])
 
@@ -587,13 +581,30 @@ export async function tryAgain(review: Review): Promise<void> {
   quietly(pushChanges())
 }
 
+/** A new pupil refused because someone has the student ID that was typed for them. */
+export const isNumberTaken = (r: Review): boolean =>
+  r.type === 'student.create' && r.status === 'rejected' && (r.error?.details as { constraint?: string } | undefined)?.constraint === 'students_no_unique'
+
+/** Adds that pupil after all, with the next free student ID. */
+export async function addWithNextNumber(review: Review): Promise<void> {
+  if (!isNumberTaken(review)) throw new Error('Only a pupil whose student ID was taken can get another one here.')
+  const pupil = { ...review.payload }
+  delete pupil.studentNo
+  await enqueue(review.type, pupil, review.label)
+  await local.delete('reviews', review.opId)
+  await refreshSyncState()
+}
+
 /** A refused payment: record it again on no bill, as credit on the pupil's account. */
 export async function keepAsCredit(review: Review): Promise<void> {
   if (!isUnrecordedPayment(review)) throw new Error('Only a payment that was not recorded can be kept as credit.')
   const p = review.payload
   const why = `Kept as credit: ${review.error?.message ?? 'the bill could not take it'}`
+  // They were shown the payment it looks like, and chose this instead of "already recorded".
+  const other = possibleDuplicateIn(review.error)
+  const different = other ? { notDuplicateOf: [...(p.notDuplicateOf as string[] | undefined ?? []), other.id] } : {}
   await enqueue('payment.record', {
-    ...p, id: crypto.randomUUID(), invoiceId: null, notes: p.notes ? `${String(p.notes)} · ${why}` : why,
+    ...p, ...different, id: crypto.randomUUID(), invoiceId: null, notes: p.notes ? `${String(p.notes)} · ${why}` : why,
   }, `${review.label} · kept as credit`)
   await local.delete('reviews', review.opId)
   await refreshSyncState()
@@ -606,6 +617,17 @@ export async function recordHandedBack(review: Review): Promise<void> {
   await enqueue('payment.handBack', {
     studentId: p.studentId, amountMinor: p.amountMinor, refusedOpId: review.opId, reason: review.error?.message,
   }, `${review.label} · handed back`)
+  await local.delete('reviews', review.opId)
+  await refreshSyncState()
+}
+
+/** An unrecorded payment that was the same money as the one it looks like: said so, so it is accounted for. */
+export async function recordAlreadyRecorded(review: Review): Promise<void> {
+  const other = possibleDuplicateIn(review.error)
+  if (!isUnrecordedPayment(review) || !other) throw new Error('This payment does not look like one that is already recorded.')
+  await enqueue('payment.alreadyRecorded', {
+    paymentId: other.id, amountMinor: review.payload.amountMinor, refusedOpId: review.opId,
+  }, `${review.label} · already recorded`)
   await local.delete('reviews', review.opId)
   await refreshSyncState()
 }

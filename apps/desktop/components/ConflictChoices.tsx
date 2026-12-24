@@ -15,7 +15,7 @@ import { errorMessage } from '@/lib/utils'
 const FIELDS: Record<string, string> = {
   name: 'Name', gender: 'Gender', dateOfBirth: 'Date of birth', classId: 'Class', parentId: 'Parent / guardian',
   phone: 'Phone', email: 'Email', address: 'Address', photoUrl: 'Photo', status: 'Status',
-  admittedOn: 'Admitted on', studentNo: 'Student ID',
+  admittedOn: 'Admitted on', studentNo: 'Student ID', leftOn: 'Last day', leavingNote: 'Note about leaving',
 }
 
 type Names = { students: Map<string, string>; classes: Map<string, string>; parents: Map<string, string> }
@@ -37,7 +37,7 @@ function useNames(conflicts: Conflict[]): Names {
 function Value({ field, value, names }: { field?: string; value: unknown; names: Names }) {
   if (!field) {
     const score = value as Score | null | undefined
-    return <>{score ? `CA ${score.ca}, exam ${score.exam}` : 'no score'}</>
+    return <>{score ? `exam ${score.exam}` : 'no score'}</>
   }
   if (value === null || value === undefined || value === '') {
     return <em>{field === 'photoUrl' ? 'no photo' : field === 'parentId' ? 'no parent linked' : 'empty'}</em>
@@ -46,7 +46,8 @@ function Value({ field, value, names }: { field?: string; value: unknown; names:
   if (field === 'photoUrl') return <Image src={text} alt="Photo" width={56} height={56} unoptimized style={{ borderRadius: 8, objectFit: 'cover', verticalAlign: 'middle' }} />
   if (field === 'classId') return <>{names.classes.get(text) ?? 'another class'}</>
   if (field === 'parentId') return <>{names.parents.get(text) ?? 'another parent'}</>
-  if (field === 'dateOfBirth' || field === 'admittedOn') return <>{formatDate(text)}</>
+  if (field === 'dateOfBirth' || field === 'admittedOn' || field === 'leftOn') return <>{formatDate(text)}</>
+  if (field === 'status' && text === 'active') return <>At the school</>
   if (field === 'gender' || field === 'status') return <>{titleCase(text)}</>
   return <>{text}</>
 }

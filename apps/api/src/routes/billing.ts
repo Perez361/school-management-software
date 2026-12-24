@@ -12,17 +12,16 @@ import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod'
 import { z } from 'zod'
 import { billingSummary, settlePayment, type SchoolAccess } from '../lib/billing.js'
 import { AppError, badRequest, notFound, unauthorized } from '../lib/errors.js'
-import { FEE_PURPOSE, paymentIdFromRefundReference, settleFeeCheckout } from '../lib/fee-payments.js'
+import { FEE_PURPOSE, paymentIdFromRefundReference, type OnlineFeePayments } from '../lib/fee-payments.js'
 import { toTransaction, validPaystackSignature, type Paystack } from '../lib/paystack.js'
-import { notifyPaymentReceived, type Push } from '../lib/push.js'
 
 export interface BillingRouteOptions {
   db: Database
   schoolAccess: SchoolAccess
   /** null when PAYSTACK_SECRET_KEY is not set: payment is unavailable. */
   paystack: Paystack | null
-  /** Tells parents when the webhook confirms a school-fee payment. */
-  push: Push
+  /** School fees share the one Paystack webhook. */
+  feePayments: OnlineFeePayments
   webhookSecret: string | null
   /** e.g. https://sms-api-bidh.onrender.com; null: use the address the request came to. */
   publicUrl: string | null
@@ -34,7 +33,7 @@ const admins = { access: 'subscription' as const, lapsed: 'allow' as const }
 
 const reference = z.string().trim().min(5).max(100)
 
-export const billingRoutes: FastifyPluginAsyncZod<BillingRouteOptions> = async (app, { db, schoolAccess, paystack, push, webhookSecret, publicUrl }) => {
+export const billingRoutes: FastifyPluginAsyncZod<BillingRouteOptions> = async (app, { db, schoolAccess, paystack, feePayments, webhookSecret, publicUrl }) => {
   async function summary(schoolId: string) {
     const access = await schoolAccess.get(schoolId)
     return db.withSchool(schoolId, (tx) => billingSummary(tx, schoolId, access, paystack !== null))
@@ -180,7 +179,10 @@ export const billingRoutes: FastifyPluginAsyncZod<BillingRouteOptions> = async (
         throw badRequest('Invalid JSON')
       }
       const ref = typeof event.data?.reference === 'string' ? event.data.reference : null
-      let paidFee: string | null = null
+      const txn = event.event === 'charge.success' && ref ? toTransaction(event.data!) : null
+      const isFee = txn?.metadata?.purpose === FEE_PURPOSE
+      // Before the event is stored as done: if this fails, Paystack sends it again.
+      if (txn && isFee) await feePayments.confirmed(txn)
       const outcome = await db.withBypass(async (tx) => {
         // Paystack resends until it gets a 200: process each body once.
         const fresh = await tx.insertInto('paystackEvents')
@@ -192,27 +194,19 @@ export const billingRoutes: FastifyPluginAsyncZod<BillingRouteOptions> = async (
           await applyRefundEvent(tx, event.event, event.data ?? {})
           return null
         }
-        if (event.event !== 'charge.success' || !ref) return null
-        const txn = toTransaction(event.data!)
-        // School fees (Phase 6) and subscriptions share the one webhook.
-        if (txn.metadata?.purpose === FEE_PURPOSE) {
-          const fee = await settleFeeCheckout(tx, ref, txn)
-          if (fee?.fresh && fee.paymentId) paidFee = fee.paymentId
-          return null
-        }
-        return settlePayment(tx, ref, txn)
+        return txn && !isFee ? settlePayment(tx, txn.reference, txn) : null
       })
       if (outcome?.status === 'success') schoolAccess.forget(outcome.schoolId)
-      if (paidFee) void notifyPaymentReceived(db, push, paidFee)
       return reply.status(200).send({ received: true })
     })
   })
 }
 
 /**
- * Paystack's refund.processed / refund.failed events: marks our refund done or
- * failed. The payment is found from our refund reference (RF-<payment id>), or
- * from the refunded transaction's reference; events we can't match are only stored.
+ * Paystack's refund.processed / refund.failed events, for refunds started from
+ * here before docs/adr/0005 ended them: marks our refund done or failed. The
+ * payment is found from our refund reference (RF-<payment id>), or from the
+ * refunded transaction's reference; events we can't match are only stored.
  */
 async function applyRefundEvent(tx: Tx, name: string, data: Record<string, unknown>) {
   const status = name === 'refund.processed' ? 'processed' : name === 'refund.failed' ? 'failed' : null

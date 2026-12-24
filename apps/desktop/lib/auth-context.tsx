@@ -9,7 +9,7 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
 import { can as canFeature, type Feature } from '@sms/shared/permissions'
 import {
-  currentSession, onSessionChange, refreshSession, signInWithEmail, signInWithStaffId, signOut, signUpSchool,
+  changeMyPassword, currentSession, onSessionChange, refreshSession, signInWithEmail, signInWithStaffId, signOut, signUpSchool,
   type Session, type SessionSchool, type SessionUser, type SignUpInput,
 } from './http'
 
@@ -20,6 +20,8 @@ interface AuthContextValue {
   loginWithEmail: (email: string, password: string, schoolCode?: string, replaceDeviceId?: string) => Promise<Session>
   loginWithStaffId: (schoolCode: string, staffNo: string, password: string, replaceDeviceId?: string) => Promise<Session>
   signUp: (input: SignUpInput) => Promise<Session>
+  /** This computer stays signed in; the others are signed out. */
+  changePassword: (current: string, next: string) => Promise<Session>
   logout: () => Promise<void>
   can: (feature: Feature) => boolean
 }
@@ -46,6 +48,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       loginWithEmail: signInWithEmail,
       loginWithStaffId: signInWithStaffId,
       signUp: signUpSchool,
+      changePassword: changeMyPassword,
       logout: signOut,
       can,
     }}>

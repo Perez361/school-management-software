@@ -13,8 +13,9 @@ import { z } from 'zod'
 import type { Config } from '../config.js'
 import { AppError, badRequest, unauthorized } from '../lib/errors.js'
 import { ghPhone } from '../lib/phone.js'
+import { issueRefreshToken, openRenewal, renewalInput } from '../lib/refresh-tokens.js'
 import type { Sms } from '../lib/sms.js'
-import { hashRefreshToken, newRefreshToken, type TokenService } from '../lib/tokens.js'
+import type { TokenService } from '../lib/tokens.js'
 
 export interface ParentAuthRouteOptions {
   db: Database
@@ -92,46 +93,26 @@ export const parentAuthRoutes: FastifyPluginAsyncZod<ParentAuthRouteOptions> = a
       }
       if (user.status !== 'active') return 'disabled' as const
       await linkParentRecords(tx, user.id, phone)
-      return issueParentSession(tx, user)
+      return sessionWith(user, await issueRefreshToken(tx, config, { userId: user.id, deviceId: null }))
     })
     if (outcome === 'disabled') throw unauthorized('This parent account is disabled. Contact the school.')
     if (!outcome) throw wrong()
     return outcome
   })
 
-  app.post('/parent/auth/refresh', {
-    config: limited,
-    schema: { body: z.object({ refreshToken: z.string().min(20).max(200) }) },
-  }, async (request) => {
-    const tokenHash = hashRefreshToken(request.body.refreshToken, config.JWT_REFRESH_SECRET)
-    const outcome = await db.withBypass(async (tx) => {
-      const row = await tx.selectFrom('refreshTokens as r').innerJoin('users as u', 'u.id', 'r.userId')
-        .select(['r.id', 'r.userId', 'r.expiresAt', 'r.revokedAt', 'u.role', 'u.status', 'u.name', 'u.phone'])
-        .where('r.tokenHash', '=', tokenHash).forUpdate(['r']).executeTakeFirst()
-      if (!row || row.role !== 'parent') return null
-      if (row.revokedAt) {
-        // Used twice: treat as stolen and sign this parent out everywhere.
-        await tx.updateTable('refreshTokens').set({ revokedAt: new Date() }).where('userId', '=', row.userId).where('revokedAt', 'is', null).execute()
-        return null
-      }
-      if (row.expiresAt.getTime() < Date.now() || row.status !== 'active') return null
-      const session = await issueParentSession(tx, { id: row.userId, name: row.name })
-      const next = await tx.selectFrom('refreshTokens').select('id')
-        .where('tokenHash', '=', hashRefreshToken(session.refreshToken, config.JWT_REFRESH_SECRET)).executeTakeFirstOrThrow()
-      await tx.updateTable('refreshTokens').set({ revokedAt: new Date(), replacedBy: next.id }).where('id', '=', row.id).execute()
-      return session
+  app.post('/parent/auth/refresh', { config: limited, schema: { body: renewalInput } }, async (request) => {
+    const session = await db.withBypass(async (tx) => {
+      const renewal = await openRenewal(tx, config, request.body)
+      if (!renewal) return null
+      const user = await tx.selectFrom('users').select(['id', 'name'])
+        .where('id', '=', renewal.userId).where('role', '=', 'parent').where('status', '=', 'active').executeTakeFirst()
+      return user ? sessionWith(user, await renewal.swap()) : null
     })
-    if (!outcome) throw unauthorized('Session expired. Please sign in again.')
-    return outcome
+    if (!session) throw unauthorized('Session expired. Please sign in again.')
+    return session
   })
 
-  async function issueParentSession(tx: Tx, user: { id: string; name: string }) {
-    const refreshToken = newRefreshToken()
-    await tx.insertInto('refreshTokens').values({
-      userId: user.id, deviceId: null,
-      tokenHash: hashRefreshToken(refreshToken, config.JWT_REFRESH_SECRET),
-      expiresAt: new Date(Date.now() + config.refreshTokenTtlDays * 86_400_000),
-    }).execute()
+  async function sessionWith(user: { id: string; name: string }, refreshToken: string) {
     const accessToken = await tokens.signAccess({ userId: user.id, schoolId: null, role: 'parent' })
     return { accessToken, accessTokenExpiresIn: config.accessTokenTtlSeconds, refreshToken, parent: { id: user.id, name: user.name } }
   }

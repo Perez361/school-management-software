@@ -12,6 +12,7 @@ import type { Database, Tx } from '@sms/db'
 import { feeStatementsPdf } from '@sms/reports/fee-statements'
 import { reportCardsPdf } from '@sms/reports/report-cards'
 import { sql } from 'kysely'
+import { dropOtherCards, keepCard, publishedCard, takeUnannounced } from './published-results.js'
 import { noPush, pushToParentsOf, type Push } from './push.js'
 import { loadFeeStatements, loadReportCards } from './report-data.js'
 import type { FileStorage } from './storage.js'
@@ -105,24 +106,31 @@ export async function runJob(db: Database, storage: FileStorage, job: Job, push:
         const key = reportCardKey(job.schoolId, job.termId, card.student.id)
         const pdf = reportCardsPdf([card])
         await storage.put(key, pdf, 'application/pdf')
-        await db.withSchool(job.schoolId, (tx) => tx.insertInto('studentReportCards')
-          .values({ schoolId: job.schoolId, studentId: card.student.id, termId: job.termId, fileKey: key, fileSize: pdf.byteLength, generatedAt: new Date() })
-          .onConflict((oc) => oc.columns(['studentId', 'termId']).doUpdateSet({ fileKey: key, fileSize: pdf.byteLength, generatedAt: new Date(), deletedAt: null }))
-          .execute())
+        await db.withSchool(job.schoolId, (tx) => keepCard(tx, { schoolId: job.schoolId, studentId: card.student.id, termId: job.termId },
+          publishedCard(card), { key, size: pdf.byteLength }))
         done++
         if (done % 20 === 0) await progress(done, cards.length)
       }
+      await db.withSchool(job.schoolId, (tx) => dropOtherCards(tx, job.termId, cards.map((c) => c.student.id)))
       await db.withBypass((tx) => tx.updateTable('reportJobs')
         .set({ status: 'done', progress: done, total: cards.length, finishedAt: new Date() })
         .where('id', '=', job.id).execute())
-      // Tell the parents (if the term is still published by now).
-      const published = await db.withSchool(job.schoolId, (tx) => tx.selectFrom('terms as t').innerJoin('schools as s', 's.id', 't.schoolId')
-        .select(['t.name', 's.name as schoolName']).where('t.id', '=', job.termId).where('t.resultsPublishedAt', 'is not', null).executeTakeFirst())
-      if (published) {
-        await pushToParentsOf(db, push, cards.map((c) => c.student.id), {
-          title: `${published.schoolName}: results are out`,
-          body: `${published.name} results and report cards are ready. Open the app to see them.`,
-          data: { screen: 'results', termId: job.termId },
+      // Tell the parents (if the term is still published by now): of a first
+      // card, or of a corrected one. Publishing again tells nobody else.
+      const news = await db.withSchool(job.schoolId, async (tx) => {
+        const term = await tx.selectFrom('terms as t').innerJoin('schools as s', 's.id', 't.schoolId')
+          .select(['t.name', 's.name as schoolName']).where('t.id', '=', job.termId).where('t.resultsPublishedAt', 'is not', null).executeTakeFirst()
+        return term && { ...term, to: await takeUnannounced(tx, job.termId) }
+      })
+      if (news) {
+        const data = { screen: 'results', termId: job.termId }
+        await pushToParentsOf(db, push, news.to.new, {
+          title: `${news.schoolName}: results are out`,
+          body: `${news.name} results and report cards are ready. Open the app to see them.`, data,
+        })
+        await pushToParentsOf(db, push, news.to.corrected, {
+          title: `${news.schoolName}: results corrected`,
+          body: `Your child’s ${news.name} results were corrected. Open the app to see the new report card.`, data,
         })
       }
     }

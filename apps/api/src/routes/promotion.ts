@@ -31,7 +31,8 @@ export const promotionRoutes: FastifyPluginAsyncZod = async (app) => {
 
       if (moving.length > 0) {
         await tx.updateTable('students')
-          .set(nextClassId ? { classId: nextClassId } : { status: 'graduated' })
+          // Ghana's time is UTC, so its days are UTC days.
+          .set(nextClassId ? { classId: nextClassId } : { status: 'graduated', leftOn: new Date().toISOString().slice(0, 10) })
           .where('id', 'in', moving).execute()
       }
       const outcome = {

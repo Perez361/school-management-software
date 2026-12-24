@@ -176,7 +176,7 @@ function PublishResults() {
         <Megaphone size={16} color="var(--gold)" />
         <div>
           <div style={title}>Publish results to parents</div>
-          <div style={sub}>Makes every student’s report card for the term, ready for parents to see in the parents’ app.</div>
+          <div style={sub}>Makes every student’s report card for the term, ready for parents to see in the parents’ app. If marks are corrected later, publish again: only parents of students whose results changed are told.</div>
         </div>
       </div>
       <div style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 12 }}>
@@ -197,6 +197,11 @@ function PublishResults() {
             {status.publishedAt
               ? <span style={{ color: '#15803d', fontWeight: 600 }}>Published {formatDate(status.publishedAt)} · {status.reportCards} report cards</span>
               : <span>Not published{status.reportCards ? ` (${status.reportCards} report cards from before are kept, hidden)` : ''}</span>}
+            {status.publishedAt && !building && status.changedMarks > 0 && (
+              <span style={{ color: '#92400e', fontWeight: 600 }}>
+                {status.changedMarks} mark{status.changedMarks !== 1 ? 's have' : ' has'} changed since then. Parents see the published marks until you publish again.
+              </span>
+            )}
             {status.job && busy(status.job) && <JobStatus job={status.job} />}
             {status.job?.status === 'failed' && <JobStatus job={status.job} />}
           </div>

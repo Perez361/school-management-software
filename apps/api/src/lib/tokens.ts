@@ -60,6 +60,14 @@ export function newRefreshToken(): string {
   return randomBytes(32).toString('base64url')
 }
 
+/**
+ * The token that follows `token` in the renewal with this key: always the same
+ * one, and nobody can work it out without the secret.
+ */
+export function nextRefreshToken(token: string, attempt: string, refreshSecret: string): string {
+  return createHmac('sha256', refreshSecret).update(`next:${token}:${attempt}`).digest('base64url')
+}
+
 export function hashRefreshToken(token: string, refreshSecret: string): string {
   return createHmac('sha256', refreshSecret).update(token).digest('hex')
 }

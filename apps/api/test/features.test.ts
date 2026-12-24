@@ -1,16 +1,7 @@
 // End-to-end checks of the calculations the school relies on.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { computeResult } from '../src/routes/assessment.js'
 import { academicPeriodFor } from '../src/lib/school-setup.js'
 import { as, hasDatabase, refused, setUp, signUpSchool, type TestContext, type TestSchool } from './helpers.js'
-
-describe('grading formula (unchanged from the desktop app)', () => {
-  it('adds CA (out of 50) to half the exam (out of 100)', () => {
-    expect(computeResult(40, 90)).toEqual({ ca: 40, exam: 90, total: 85, grade: 'A', remark: 'Excellent' })
-    expect(computeResult(25, 50)).toEqual({ ca: 25, exam: 50, total: 50, grade: 'D', remark: 'Average' })
-    expect(computeResult(10, 20)).toMatchObject({ total: 20, grade: 'F' })
-  })
-})
 
 describe('academic calendar defaults', () => {
   it('maps months to Ghana’s three terms', () => {
@@ -59,30 +50,33 @@ describe.skipIf(!hasDatabase)('school workflow', () => {
     expect(classes.find((c: { id: string }) => c.id === basic7)).toMatchObject({ studentCount: 4 })
   })
 
-  it('totals CA scores out of 50', async () => {
+  it('keeps CA scores, none above its maximum', async () => {
     await api.save('ca.add', { subjectId: math, assessmentType: 'Class Test', maxScore: 20, entries: [{ studentId: students.Abena, score: 16 }] })
     await api.save('ca.add', { subjectId: math, assessmentType: 'Homework', maxScore: 10, entries: [{ studentId: students.Abena, score: 8 }] })
-    const scores = (await api.get(`/ca-scores?classId=${basic7}&subjectId=${math}`)).body
-    // (16 + 8) / (20 + 10) × 50 = 40
-    expect(scores).toEqual([expect.objectContaining({ studentId: students.Abena, caTotal: 40, entryCount: 2 })])
+    await api.save('ca.add', { subjectId: math, assessmentType: 'Homework', maxScore: 10, entries: [
+      { studentId: students.Kofi, score: 7 }, { studentId: students.Esi, score: 7 }, { studentId: students.Yaw, score: 4 },
+    ] })
+    expect((await api.get(`/ca-entries?classId=${basic7}&subjectId=${math}&studentId=${students.Abena}`)).body).toHaveLength(2)
     const tooHigh = await api.trySave('ca.add', { subjectId: math, assessmentType: 'Quiz', maxScore: 10, entries: [{ studentId: students.Abena, score: 11 }] })
     expect(tooHigh).toMatchObject(refused('bad_request'))
   })
 
-  it('saves results, then updates them on a second save', async () => {
+  it('works results out from the CA scores and the exam', async () => {
     const saved = async () => (await api.get(`/results?classId=${basic7}&subjectId=${math}`)).body as { studentId: string }[]
     const of = (name: string, rows: { studentId: string }[]) => rows.find((r) => r.studentId === students[name])
     await api.save('result.save', { subjectId: math, entries: [
-      { studentId: students.Abena, ca: 40, exam: 90 },   // 85
-      { studentId: students.Kofi, ca: 35, exam: 70 },    // 70
-      { studentId: students.Esi, ca: 35, exam: 70 },     // 70 (tie with Kofi)
-      { studentId: students.Yaw, ca: 20, exam: 40 },     // 40
+      { studentId: students.Abena, exam: 90 },   // CA (16 + 8) / (20 + 10) × 50 = 40, total 85
+      { studentId: students.Kofi, exam: 70 },    // 35 + 35 = 70
+      { studentId: students.Esi, exam: 70 },     // 70 (tie with Kofi)
+      { studentId: students.Yaw, exam: 38 },     // 20 + 19 = 39
     ] })
-    expect(of('Abena', await saved())).toMatchObject({ total: 85, grade: 'A', remark: 'Excellent' })
+    const first = await saved()
+    expect(of('Abena', first)).toMatchObject({ ca: 40, exam: 90, total: 85, grade: 'A', remark: 'Excellent' })
+    expect(of('Yaw', first)).toMatchObject({ total: 39, grade: 'F' })
 
-    await api.save('result.save', { subjectId: math, entries: [{ studentId: students.Yaw, ca: 22, exam: 40 }] })
+    await api.save('result.save', { subjectId: math, entries: [{ studentId: students.Yaw, exam: 44 }] })
     const all = await saved()
-    expect(of('Yaw', all)).toMatchObject({ total: 42, grade: 'E' })
+    expect(of('Yaw', all)).toMatchObject({ ca: 20, total: 42, grade: 'E' })
     expect(all).toHaveLength(4)
   })
 

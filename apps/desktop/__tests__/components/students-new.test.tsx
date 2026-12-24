@@ -22,6 +22,7 @@ vi.mock('../../lib/api', () => ({
     getClasses:    mockGetClasses,
     getParents:    mockGetParents,
     createStudent: mockCreateStudent,
+    getStudents:   () => Promise.resolve([]),
   },
 }))
 

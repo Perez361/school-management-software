@@ -34,6 +34,11 @@ export function today(): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
+/** How a payment was made, by the API's name for it. */
+export const METHOD_LABELS: Record<string, string> = {
+  cash: 'Cash', mobile_money: 'Mobile money', bank_transfer: 'Bank transfer', cheque: 'Cheque', card: 'Card', other: 'Other',
+}
+
 /** "male" -> "Male" */
 export function titleCase(s: string | null | undefined): string {
   return s ? s.charAt(0).toUpperCase() + s.slice(1) : ''

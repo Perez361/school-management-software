@@ -3,6 +3,7 @@
 import 'fake-indexeddb/auto'
 import { IDBFactory } from 'fake-indexeddb'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { addBills } from '@sms/shared/fees'
 
 const SESSION = {
   accessToken: 'access-1', accessTokenExpiresIn: 900, refreshToken: 'refresh-1',
@@ -64,6 +65,30 @@ describe('reading while offline', () => {
     await api.getSubjects()
     online = false
     expect(await api.getSubjects()).toEqual([{ id: 'm', name: 'Mathematics', code: 'MATH' }])
+  })
+
+  it('answers from the school’s list, not from an older answer about one pupil or class', async () => {
+    const { api, refreshOfflineCopy, goOffline } = await signedIn()
+    const kofi = STUDENTS[0]
+    let left = false
+    const now = () => (left ? { ...kofi, status: 'transferred', leftOn: '2026-12-20' } : kofi)
+    const answers = respond
+    respond = (c) => {
+      if (c.url.endsWith('/students/st1')) return json(200, now())
+      if (c.url.includes('/students?status=all')) return json(200, [now(), ...STUDENTS.slice(1)])
+      if (c.url.includes('/students?classId=c1')) return json(200, left ? [STUDENTS[1]] : STUDENTS.slice(0, 2))
+      if (c.url.includes('/attendance?')) return json(200, [{ studentId: 'st1', studentName: 'Kofi', studentNo: '1', id: 'a1', status: 'late' }, { studentId: 'st2', studentName: 'Esi', studentNo: '2', id: 'a2', status: 'present' }])
+      return answers(c)
+    }
+    const look = async () => [(await api.getStudent('st1')).status, (await api.getStudents({ classId: 'c1' })).map((s) => s.name)]
+    expect(await look()).toEqual(['active', ['Kofi', 'Esi']])
+    await api.getAttendance('c1', '2026-12-21')
+    // Someone marks him as left; this computer hears of it with the school's list.
+    left = true
+    await refreshOfflineCopy()
+    goOffline()
+    expect(await look()).toEqual(['transferred', ['Esi']])
+    expect(await api.getAttendance('c1', '2026-12-21')).toMatchObject([{ studentName: 'Esi', status: 'present' }])
   })
 
   it('explains when something was never opened on this computer', async () => {
@@ -147,15 +172,53 @@ describe('changes made offline', () => {
     expect(await marks('c2')).toContain('st1')
   })
 
+  it('takes a pupil who left off lists and registers straight away, and puts one back who returns', async () => {
+    const { api, refreshOfflineCopy, outbox, goOffline } = await signedIn()
+    await refreshOfflineCopy()
+    goOffline()
+    const names = async (status: 'active' | 'left' | 'all') => (await api.getStudents({ status, classId: 'c1' })).map((s) => s.name).sort()
+    const [kofi] = (await api.getStudents({ classId: 'c1' })).filter((s) => s.id === 'st1')
+    const left = await api.updateStudent(kofi, { status: 'transferred', leftOn: '2026-12-20', leavingNote: 'To Kumasi' })
+    expect(left).toMatchObject({ status: 'transferred', leftOn: '2026-12-20' })
+    expect([await names('active'), await names('left'), await names('all')]).toEqual([['Esi'], ['Kofi'], ['Esi', 'Kofi']])
+    expect((await api.getAttendance('c1', '2026-12-21')).map((r) => r.studentName)).toEqual(['Esi'])
+    expect((await api.getStudent('st1')).leavingNote).toBe('To Kumasi')
+
+    await api.updateStudent(left, { status: 'active', classId: 'c1', leftOn: null, leavingNote: null })
+    expect(await names('active')).toEqual(['Esi', 'Kofi'])
+    // Two events, in order: a register between them would depend on which it was.
+    expect(outbox.syncState().pending.map((c) => c.label)).toEqual(['Student left · Kofi', 'Student came back · Kofi'])
+  })
+
   it('shows a waiting score under its own term only', async () => {
     const { api, goOffline } = await signedIn()
     const result = (termId: string) => ({ id: termId, studentId: 'st1', subjectId: 'm', termId, ca: 40, exam: 80, total: 80, grade: 'A' })
     respond = (c) => json(200, c.url.includes('/results') ? [result('t1'), result('t2')] : [])
     await api.getResults({ studentId: 'st1', allTerms: true })
     goOffline()
-    await api.saveResults({ subjectId: 'm', termId: 't2', entries: [{ studentId: 'st1', ca: 40, exam: 90, base: { ca: 40, exam: 80 } }] })
+    await api.saveResults({ subjectId: 'm', termId: 't2', entries: [{ studentId: 'st1', exam: 90, base: { exam: 80 } }] })
     const shown = await api.getResults({ studentId: 'st1', allTerms: true })
-    expect(shown.map((r) => [r.termId, r.exam])).toEqual([['t1', 80], ['t2', 90]])
+    // No CA scores on this computer, so it keeps the CA the result has.
+    expect(shown.map((r) => [r.termId, r.ca, r.exam, r.total])).toEqual([['t1', 40, 80, 80], ['t2', 40, 90, 85]])
+  })
+
+  it('works a result out from waiting CA scores and exam marks, as the server will', async () => {
+    const { api, refreshOfflineCopy, goOffline } = await signedIn()
+    await refreshOfflineCopy()
+    const sheet = { classId: 'c1', subjectId: 'm', termId: 't1' }
+    const answers = respond
+    respond = (c) => c.url.includes('/results') ? json(200, [{ id: 'r1', studentId: 'st1', subjectId: 'm', termId: 't1', ca: 40, exam: 80, total: 80, grade: 'A' }])
+      : c.url.includes('/ca-entries') ? json(200, [{ id: 'e1', studentId: 'st1', classId: 'c1', subjectId: 'm', termId: 't1', assessmentType: 'Quiz', score: 8, maxScore: 10 }])
+        : answers(c)
+    await api.getResults(sheet); await api.getCAEntries(sheet)
+    goOffline()
+
+    // The exam sheet shows the new CA, and the results a new total, before anything is sent.
+    await api.addCAEntries({ subjectId: 'm', termId: 't1', assessmentType: 'Quiz', maxScore: 10, entries: [{ studentId: 'st1', score: 2 }] })
+    expect(await api.getCAScores(sheet)).toEqual([{ studentId: 'st1', subjectId: 'm', termId: 't1', caTotal: 25 }])
+    expect(await api.getResults(sheet)).toMatchObject([{ ca: 25, exam: 80, total: 65, grade: 'C' }])
+    await api.saveResults({ subjectId: 'm', termId: 't1', entries: [{ studentId: 'st1', exam: 60, base: { exam: 80 } }] })
+    expect(await api.getResults(sheet)).toMatchObject([{ ca: 25, exam: 60, total: 55, grade: 'D' }])
   })
 
   it('knows every bill of the term, also of pupils never opened here, and not an older list of one pupil', async () => {
@@ -177,6 +240,8 @@ describe('changes made offline', () => {
     await api.recordPayment({ studentId: 'st1', invoiceId: 'i1', amountMinor: 50_000, method: 'cash' })
     expect(await ids({ status: 'paid' })).toEqual(['i1'])
     expect(await ids({ status: 'part_paid' })).toEqual(['i2'])
+    // What the Billing page adds up for its totals: the waiting payment counts.
+    expect(addBills(await api.getInvoices({ termId: 't1' }))).toEqual({ totalMinor: 100_000, collectedMinor: 70_000, outstandingMinor: 30_000, overpaidMinor: 0 })
     // Never opened here: the totals and what is waiting, and it says that is all.
     await expect(api.getInvoice('i1')).rejects.toThrow(/offline/)
     expect(await api.getInvoiceTotals('i1')).toMatchObject({ totalsOnly: true, balanceMinor: 0, lines: [], payments: [{ status: 'pending', amountMinor: 50_000 }] })
@@ -190,13 +255,13 @@ describe('changes made offline', () => {
     await api.getResults({ classId: 'c1', subjectId: 'm', termId: 't1' })
 
     online = false
-    const [{ ca, exam }] = await api.getResults({ classId: 'c1', subjectId: 'm', termId: 't1' })
-    await api.saveResults({ subjectId: 'm', termId: 't1', entries: [{ studentId: 'st1', ca: 20, exam: 40, base: { ca, exam } }] })
-    expect(outbox.syncState().pending[0].payload.entries).toEqual([expect.objectContaining({ base: { ca: 40, exam: 80 } })])
+    const [{ exam }] = await api.getResults({ classId: 'c1', subjectId: 'm', termId: 't1' })
+    await api.saveResults({ subjectId: 'm', termId: 't1', entries: [{ studentId: 'st1', exam: 40, base: { exam } }] })
+    expect(outbox.syncState().pending[0].payload.entries).toEqual([expect.objectContaining({ base: { exam: 80 } })])
 
     online = true
     respond = (c) => json(200, { results: c.body.operations.map((o: { opId: string }) => ({
-      opId: o.opId, status: 'conflict', conflicts: [{ studentId: 'st1', base: { ca: 40, exam: 80 }, server: { ca: 45, exam: 85 }, mine: { ca: 20, exam: 40 } }],
+      opId: o.opId, status: 'conflict', conflicts: [{ studentId: 'st1', base: { exam: 80 }, server: { exam: 85 }, mine: { exam: 40 } }],
     })) })
     connection.markOnline()
     await outbox.pushChanges()
@@ -207,7 +272,7 @@ describe('changes made offline', () => {
     respond = (c) => json(200, { results: c.body.operations.map((o: { opId: string }) => ({ opId: o.opId, status: 'applied' })) })
     await outbox.decide(outbox.syncState().reviews[0], new Set(['st1']))
     const chosen = calls.filter((c) => c.url.endsWith('/sync/push')).at(-1)!
-    expect(chosen.body.operations[0].payload.entries).toEqual([{ studentId: 'st1', ca: 20, exam: 40, base: { ca: 45, exam: 85 } }])
+    expect(chosen.body.operations[0].payload.entries).toEqual([{ studentId: 'st1', exam: 40, base: { exam: 85 } }])
     expect(outbox.syncState().reviews).toHaveLength(0)
   })
 
@@ -232,7 +297,7 @@ describe('changes made offline', () => {
 
 describe('corrections and refusals', () => {
   const pushed = () => calls.filter((c) => c.url.endsWith('/sync/push')).at(-1)!.body.operations
-  const answer = (fn: (o: { opId: string; type: string }) => object) =>
+  const answer = (fn: (o: { opId: string; type: string; payload: { studentId?: string } }) => object) =>
     (c: Call) => (c.url.endsWith('/sync/push') ? json(200, { results: c.body.operations.map(fn) }) : json(200, []))
 
   it('folds a corrected register into the one waiting to be sent', async () => {
@@ -310,6 +375,31 @@ describe('corrections and refusals', () => {
     expect(outbox.syncState().reviews).toHaveLength(0)
   })
 
+  it('can add a pupil whose typed student ID was taken with the next free one', async () => {
+    const { api, outbox, goOffline } = await signedIn()
+    goOffline()
+    const typed = { name: 'Abena', gender: 'female' as const, dateOfBirth: '2014-01-01', classId: 'c1', studentNo: 'ADM/7' }
+    expect((await api.createStudent(typed)).studentNo).toBe('ADM/7')
+    const sent: { type: string; payload: Record<string, unknown> }[] = []
+    respond = (c) => {
+      if (!c.url.endsWith('/sync/push')) return json(200, [])
+      sent.push(...c.body.operations)
+      return json(200, { results: c.body.operations.map((o: { opId: string; payload: { studentNo?: string } }) => (o.payload.studentNo
+        ? { opId: o.opId, status: 'rejected', error: { code: 'conflict', message: 'A student with that student ID already exists', details: { constraint: 'students_no_unique' } } }
+        : { opId: o.opId, status: 'applied', result: {} })) })
+    }
+    online = true
+    const { markOnline } = await import('../lib/offline/connection')
+    markOnline()
+    await outbox.pushChanges()
+    const [review] = outbox.syncState().reviews
+    expect([review.status, outbox.isNumberTaken(review)]).toEqual(['rejected', true])
+    await outbox.addWithNextNumber(review)
+    await outbox.pushChanges()
+    expect(outbox.syncState()).toMatchObject({ pending: [], reviews: [] })
+    expect(sent.at(-1)!.payload).toEqual({ id: sent[0].payload.id, name: 'Abena', gender: 'female', dateOfBirth: '2014-01-01', classId: 'c1' })
+  })
+
   it('never lets a refused payment just be dismissed: it is kept as credit or handed back', async () => {
     const { api, refreshOfflineCopy, outbox, connection } = await signedIn()
     await refreshOfflineCopy()
@@ -340,5 +430,65 @@ describe('corrections and refusals', () => {
       type: 'payment.handBack', payload: expect.objectContaining({ studentId: 'st2', amountMinor: 30_000, refusedOpId: second.opId }),
     })])
     expect(outbox.syncState().reviews).toHaveLength(0)
+  })
+
+  it('accounts for a refused payment that was the same money as one already recorded', async () => {
+    const { api, refreshOfflineCopy, outbox, connection } = await signedIn()
+    await refreshOfflineCopy()
+    online = false
+    await api.recordPayment({ studentId: 'st1', invoiceId: 'i1', amountMinor: 50_000, method: 'cash' })
+    await api.recordPayment({ studentId: 'st2', invoiceId: 'i2', amountMinor: 30_000, method: 'cash', notDuplicateOf: ['p-0'] })
+    await api.recordPayment({ studentId: 'st3', invoiceId: 'i3', amountMinor: 10_000, method: 'cash' })
+
+    online = true
+    respond = answer((o) => ({ opId: o.opId, status: 'rejected', error: {
+      code: 'conflict', message: 'The payment is more than the balance owed',
+      details: { balanceMinor: 0, ...(o.payload.studentId === 'st3' ? {} : { possibleDuplicate: { id: `p-${o.payload.studentId}` } }) },
+    } }))
+    connection.markOnline()
+    await outbox.pushChanges()
+    const [same, different, unlike] = outbox.syncState().reviews
+    await expect(outbox.recordAlreadyRecorded(unlike)).rejects.toThrow(/does not look like/)
+
+    respond = answer((o) => ({ opId: o.opId, status: 'applied' }))
+    await outbox.recordAlreadyRecorded(same)
+    await outbox.pushChanges()
+    expect(pushed()).toEqual([expect.objectContaining({
+      type: 'payment.alreadyRecorded', payload: { paymentId: 'p-st1', amountMinor: 50_000, refusedOpId: same.opId },
+    })])
+
+    // Kept as credit instead: whoever chose that saw the other payment, so it is not asked about again.
+    await outbox.keepAsCredit(different)
+    await outbox.pushChanges()
+    expect(pushed()).toEqual([expect.objectContaining({
+      type: 'payment.record', payload: expect.objectContaining({ invoiceId: null, notDuplicateOf: ['p-0', 'p-st2'] }),
+    })])
+    expect(outbox.syncState().reviews).toEqual([unlike])
+  })
+
+  it('asks about a payment that looks like one known on this computer', async () => {
+    const { api, outbox, goOffline } = await signedIn()
+    const paidAt = '2026-09-08T09:00:00.000Z'
+    const recorded = { id: 'p1', receiptNo: 'RCT-1', studentId: 'st1', invoiceId: 'i1', amountMinor: 20_000, method: 'cash', status: 'success', paidAt, notes: null }
+    respond = (c) => c.url.endsWith('/invoices/i1')
+      ? json(200, { id: 'i1', invoiceNo: 'INV-1', studentId: 'st1', payments: [recorded, { ...recorded, id: 'p0', amountMinor: 700, status: 'reversed' }] }) : json(404)
+    await api.getInvoice('i1')
+    goOffline()
+
+    const cash = { studentId: 'st1', invoiceId: 'i1', amountMinor: 20_000, method: 'cash' as const, paidAt: '2026-09-08T15:00:00.000Z' }
+    const about = (id: string, more: object = {}) => ({ details: { possibleDuplicate: expect.objectContaining({ id, ...more }) } })
+    // On the bill as it was last seen here.
+    await expect(api.recordPayment(cash)).rejects.toMatchObject(about('p1', { receiptNo: 'RCT-1', invoiceNo: 'INV-1' }))
+    expect(outbox.syncState().pending).toHaveLength(0)
+    // Said to be different: kept, with the answer, and asked about in its turn.
+    const { id } = await api.recordPayment({ ...cash, notDuplicateOf: ['p1'] })
+    expect(outbox.syncState().pending).toEqual([expect.objectContaining({ payload: expect.objectContaining({ id, notDuplicateOf: ['p1'] }) })])
+    await expect(api.recordPayment({ ...cash, invoiceId: 'i9' })).rejects.toMatchObject(about(id, { receiptNo: 'Pending sync' }))
+    // Not the same: reversed, another day, another amount, another pupil.
+    await api.recordPayment({ ...cash, amountMinor: 700 })
+    await api.recordPayment({ ...cash, paidAt: '2026-09-09T00:00:00.000Z' })
+    await api.recordPayment({ ...cash, amountMinor: 20_001 })
+    await api.recordPayment({ ...cash, studentId: 'st2', invoiceId: 'i2' })
+    expect(outbox.syncState().pending).toHaveLength(5)
   })
 })

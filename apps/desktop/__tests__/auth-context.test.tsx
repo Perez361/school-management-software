@@ -58,7 +58,7 @@ describe('starting up', () => {
     localStorage.setItem('sms_refresh_token', 'refresh-0')
     respond = (c) => c.url.endsWith('/v1/auth/refresh') ? json(200, SESSION) : json(404)
     const { result } = await renderAuth()
-    expect(calls[0].body).toEqual({ refreshToken: 'refresh-0' })
+    expect(calls[0].body).toEqual({ refreshToken: 'refresh-0', attempt: expect.any(String) })
     expect(result.current.user?.name).toBe('Ama Admin')
     expect(result.current.school?.code).toBe('ACS')
     expect(localStorage.getItem('sms_refresh_token')).toBe('refresh-1')
@@ -70,6 +70,63 @@ describe('starting up', () => {
     const { result } = await renderAuth()
     expect(result.current.user).toBeNull()
     expect(localStorage.getItem('sms_refresh_token')).toBeNull()
+  })
+})
+
+describe('renewing a session when the answer gets lost', () => {
+  const lostAnswer = () => Promise.reject(new TypeError('Failed to fetch'))
+  const renewals = () => calls.filter((c) => c.url.endsWith('/auth/refresh')).map((c) => c.body)
+
+  /** Signed in, with an access token that has run out. */
+  async function signedInAWhileAgo(renew: () => Promise<Response>) {
+    respond = (c) => {
+      if (c.url.endsWith('/auth/login')) return json(200, SESSION)
+      if (c.url.endsWith('/auth/refresh')) return renew()
+      return c.auth === 'Bearer access-2' ? json(200, []) : json(401, { error: { code: 'unauthorized', message: 'Sign in required' } })
+    }
+    const { result } = await renderAuth()
+    await act(() => result.current.loginWithEmail('ama@school.test', 'secret-pass'))
+    return result
+  }
+
+  it('stays signed in, and asks again the same way', async () => {
+    let renew: () => Promise<Response> = lostAnswer
+    const result = await signedInAWhileAgo(() => renew())
+    const { request } = await import('../lib/http')
+    await act(() => expect(request('GET', '/students')).rejects.toMatchObject({ status: 0 }))
+    expect(result.current.user?.name).toBe('Ama Admin')
+
+    renew = () => json(200, { ...SESSION, accessToken: 'access-2', refreshToken: 'refresh-2' })
+    await act(() => expect(request('GET', '/students')).resolves.toEqual([]))
+    expect(renewals()).toHaveLength(2)
+    expect(renewals()[1]).toEqual(renewals()[0])
+    expect(localStorage.getItem('sms_refresh_token')).toBe('refresh-2')
+  })
+
+  it('asks again the same way after the app was closed meanwhile', async () => {
+    localStorage.setItem('sms_refresh_token', 'refresh-0')
+    respond = () => new Promise(() => {}) // closed before the answer came
+    const first = await import('../lib/http')
+    void first.refreshSession()
+    await waitFor(() => expect(renewals()).toHaveLength(1))
+
+    vi.resetModules()
+    respond = () => json(200, SESSION)
+    const { result } = await renderAuth()
+    expect(result.current.user?.name).toBe('Ama Admin')
+    expect(renewals()[1]).toEqual(renewals()[0])
+  })
+
+  it.each([
+    ['breaks off halfway', () => Promise.resolve(new Response(new ReadableStream({ start: (c) => c.error(new TypeError('network error')) }), { status: 200 }))],
+    ['is an error from a server that is restarting', () => json(502)],
+    ['says there are too many requests', () => json(429, { error: { code: 'rate_limited', message: 'Too many requests' } })],
+  ])('opens as the last user when the answer %s', async (_, renew) => {
+    await signedInAWhileAgo(renew)
+    vi.resetModules()
+    const { result } = await renderAuth()
+    expect(result.current.user?.name).toBe('Ama Admin')
+    expect(localStorage.getItem('sms_refresh_token')).toMatch(/^refresh-1/)
   })
 })
 
@@ -103,6 +160,35 @@ describe('signing in', () => {
     respond = () => Promise.reject(new TypeError('Failed to fetch'))
     const { result } = await renderAuth()
     await expect(act(() => result.current.loginWithEmail('x@school.test', 'pw'))).rejects.toThrow(/Cannot reach the server/)
+  })
+})
+
+describe('changing your own password', () => {
+  it('goes on with the new session, so this computer stays signed in', async () => {
+    respond = (c) => c.url.endsWith('/me/password') ? json(200, { ...SESSION, accessToken: 'access-2', refreshToken: 'refresh-2' })
+      : c.url.endsWith('/auth/login') ? json(200, SESSION) : json(200, [])
+    const { result } = await renderAuth()
+    await act(() => result.current.loginWithEmail('ama@school.test', 'secret-pass'))
+    await act(() => result.current.changePassword('secret-pass', 'a-new-password'))
+    expect(calls.at(-1)).toMatchObject({
+      method: 'PUT', auth: 'Bearer access-1',
+      body: { currentPassword: 'secret-pass', newPassword: 'a-new-password', device: { id: (calls[0].body?.device as { id: string }).id } },
+    })
+    expect(localStorage.getItem('sms_refresh_token')).toBe('refresh-2')
+    expect(result.current.user?.name).toBe('Ama Admin')
+
+    const { request } = await import('../lib/http')
+    await request('GET', '/students')
+    expect(calls.at(-1)?.auth).toBe('Bearer access-2')
+  })
+
+  it('keeps the session it has when the server refuses', async () => {
+    respond = (c) => c.url.endsWith('/auth/login') ? json(200, SESSION) : json(400, { error: { code: 'validation', message: 'Your current password is not correct' } })
+    const { result } = await renderAuth()
+    await act(() => result.current.loginWithEmail('ama@school.test', 'secret-pass'))
+    await expect(act(() => result.current.changePassword('wrong', 'a-new-password'))).rejects.toThrow('Your current password is not correct')
+    expect(result.current.user?.name).toBe('Ama Admin')
+    expect(localStorage.getItem('sms_refresh_token')).toBe('refresh-1')
   })
 })
 

@@ -17,16 +17,8 @@
  *                    (phone) or the bill (school) shows it if it arrives later
  */
 
-/** What POST …/checkouts/:reference/check answers. */
-export interface CheckoutAnswer {
-  /** The school's record: pending until Paystack confirms it, or the daily check closes it. */
-  status: 'pending' | 'success' | 'failed' | 'abandoned'
-  receiptNo: string | null
-  /** Paystack's own word for the payment right now ('abandoned', 'ongoing', 'success', …), when the server asked it. */
-  paystackStatus?: string | null
-  /** The part of the payment the bill no longer needed, kept as credit for the pupil. */
-  creditMinor?: number
-}
+import type { CheckoutAnswer } from '@sms/shared/answers'
+export type { CheckoutAnswer }
 
 export type CheckoutState =
   | { kind: 'confirming' }
@@ -143,7 +135,7 @@ export function checkoutMessage(state: CheckoutState, audience: 'payer' | 'schoo
       if (state.creditMinor <= 0) return { tone: 'good', title: 'Payment received', text: payer ? `Thank you. ${receipt}` : receipt }
       return payer
         ? { tone: 'good', title: 'Payment received', text: `Thank you. ${receipt} The bill had already been paid, so ${money(state.creditMinor)} is kept as credit and the school will be in touch.` }
-        : { tone: 'good', title: 'Payment received', text: `${receipt} The bill had already been paid, so ${money(state.creditMinor)} is kept as credit: refund it or carry it to next term.` }
+        : { tone: 'good', title: 'Payment received', text: `${receipt} The bill had already been paid, so ${money(state.creditMinor)} is kept as credit on the pupil’s page. You can use it on another bill there, or give it back.` }
     }
     case 'failed':
       return { tone: 'bad', title: 'Not paid', text: 'The payment did not go through. Nothing was charged. You can try again.' }

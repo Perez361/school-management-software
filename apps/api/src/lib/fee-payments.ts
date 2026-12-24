@@ -6,30 +6,33 @@
 //            1.5% (D13).
 //   settle   Paystack says the payment succeeded -> a normal payments row with
 //            a receipt number, exactly once, whichever path gets there first
-//            (webhook, the desktop checking, the parents' app, reconciliation).
+//            (webhook, the desktop checking, the parents' app, reconciliation),
+//            and the parent is told.
 //   reconcile once a day, compare Paystack's payments with ours, fix what can
 //            be proven (a payment Paystack confirmed but we never recorded) and
 //            list the rest for a person.
+//
+// Routes use onlineFeePayments() below; each of its functions is one complete
+// step, so there is nothing for them to remember afterwards.
 import { randomBytes } from 'node:crypto'
 import type { Database, Tx } from '@sms/db'
 import type { CheckoutAnswer } from '@sms/shared/checkout'
-import { sql } from 'kysely'
 import { priceOnlineFeePayment, type OnlineFeePrice } from '../fee-pricing.js'
 import { AppError, badRequest, conflict, notFound } from './errors.js'
+import { creditIn, lockBill } from './fee-accounts.js'
 import type { Paystack, PaystackTransaction } from './paystack.js'
 import { notifyPaymentReceived, type Push } from './push.js'
 import { nextNumber, pad } from './school-setup.js'
 
 export const FEE_PURPOSE = 'school_fee'
 
-/** Our reference for refunding a payment: one per payment, so a retry can't refund twice. */
-export const refundReference = (paymentId: string) => `RF-${paymentId}`
+// Refunds through Paystack were made with these references until docs/adr/0005.
 const REFUND_PREFIX = 'RF-'
 /** The payment a refund reference of ours belongs to, or null. */
 export const paymentIdFromRefundReference = (ref: unknown) =>
   typeof ref === 'string' && ref.startsWith(REFUND_PREFIX) ? ref.slice(REFUND_PREFIX.length) : null
 
-export interface StartedCheckout extends OnlineFeePrice {
+interface StartedCheckout extends OnlineFeePrice {
   reference: string
   email: string
   currency: string
@@ -47,43 +50,37 @@ export async function activePayoutAccount(tx: Tx, schoolId: string) {
     .executeTakeFirst()
 }
 
-/**
- * Prepares an online payment toward an invoice. `amountMinor` defaults to the
- * whole balance. Runs inside the school's transaction; the caller then starts
- * the Paystack checkout outside it.
- */
-export async function startFeeCheckout(tx: Tx, input: {
+export interface CheckoutRequest {
   schoolId: string
   invoiceId: string
+  /** Defaults to the whole balance. */
   amountMinor?: number
-  email?: string | null
-  startedBy: string | null
-}): Promise<StartedCheckout> {
+  /** For Paystack's receipt; defaults to the parent's, then the school's email. */
+  email?: string
+  startedBy: string
+}
+
+/** Saves what is about to be paid, and its price. Paystack is asked afterwards, outside the transaction. */
+async function prepareCheckout(tx: Tx, input: CheckoutRequest): Promise<StartedCheckout> {
   const payout = await activePayoutAccount(tx, input.schoolId)
   if (!payout?.subaccountCode || !payout.isActive) {
     throw new AppError('unavailable', 'This school has not set up where online fee payments should go. An administrator can add it in Settings.')
   }
-  const invoice = await tx.selectFrom('studentInvoices as i')
-    .innerJoin('students as s', 's.id', 'i.studentId')
-    .leftJoin('parents as p', 'p.id', 's.parentId')
-    .select(['i.id', 'i.invoiceNo', 'i.status', 'i.studentId', 's.name as studentName', 'p.email as parentEmail'])
-    .where('i.id', '=', input.invoiceId).where('i.deletedAt', 'is', null)
-    .forUpdate(['i'])
-    .executeTakeFirst()
+  const invoice = await lockBill(tx, input.invoiceId)
   if (!invoice) throw notFound('Invoice')
   if (invoice.status === 'void') throw conflict('That invoice has been voided')
-  const { balanceMinor } = await tx.selectFrom('invoiceBalances')
-    .select(sql<number>`coalesce(balance_minor, 0)::int8`.as('balanceMinor'))
-    .where('invoiceId', '=', invoice.id).executeTakeFirstOrThrow()
-  if (balanceMinor <= 0) throw conflict('This invoice is already paid')
-  const amountMinor = input.amountMinor ?? Number(balanceMinor)
+  const balanceMinor = invoice.owedMinor
+  if (balanceMinor === 0) throw conflict('This invoice is already paid')
+  const amountMinor = input.amountMinor ?? balanceMinor
   if (amountMinor > balanceMinor) throw conflict(`That is more than the balance owed (${balanceMinor} pesewas)`, { balanceMinor })
   if (amountMinor < 100) throw badRequest('Online payments must be at least GH₵ 1.00')
 
+  const pupil = await tx.selectFrom('students as s').leftJoin('parents as p', 'p.id', 's.parentId')
+    .select(['s.name', 'p.email as parentEmail']).where('s.id', '=', invoice.studentId).executeTakeFirstOrThrow()
   const school = await tx.selectFrom('schools').select(['code', 'name', 'email']).where('id', '=', input.schoolId).executeTakeFirstOrThrow()
   // Paystack needs an email for its receipt. Parents often have none on record:
   // then the school's address gets the receipt (the school issues its own anyway).
-  const email = input.email?.trim() || invoice.parentEmail || school.email
+  const email = input.email?.trim() || pupil.parentEmail || school.email
   if (!email) throw badRequest('Paystack needs an email address for the receipt. Enter the parent’s email, or add one for the school in Settings.')
 
   const price = priceOnlineFeePayment(amountMinor)
@@ -93,14 +90,18 @@ export async function startFeeCheckout(tx: Tx, input: {
     amountMinor: price.amountMinor, feeMinor: price.feeMinor, commissionMinor: price.commissionMinor, chargedMinor: price.chargedMinor,
     subaccountCode: payout.subaccountCode, payerEmail: email, startedBy: input.startedBy,
   }).execute()
+  await tx.insertInto('auditLog').values({
+    schoolId: input.schoolId, userId: input.startedBy, action: 'payment.online_start', entity: 'fee_checkouts',
+    data: JSON.stringify({ reference, amountMinor: price.amountMinor }),
+  }).execute()
   return {
     ...price, reference, email, currency: 'GHS', subaccountCode: payout.subaccountCode,
-    invoiceNo: invoice.invoiceNo, studentName: invoice.studentName, schoolName: school.name,
+    invoiceNo: invoice.invoiceNo, studentName: pupil.name, schoolName: school.name,
   }
 }
 
 /** The Paystack checkout settings for a started fee payment. */
-export function feeCheckoutInput(checkout: StartedCheckout, schoolId: string, callbackUrl: string) {
+function feeCheckoutInput(checkout: StartedCheckout, schoolId: string, callbackUrl: string) {
   return {
     email: checkout.email,
     amountMinor: checkout.chargedMinor,
@@ -121,34 +122,14 @@ export function feeCheckoutInput(checkout: StartedCheckout, schoolId: string, ca
   }
 }
 
-export interface FeeOutcome {
+interface FeeOutcome {
   status: 'pending' | 'success' | 'failed' | 'abandoned'
-  schoolId: string
   paymentId: string | null
   receiptNo: string | null
   /** The part of a successful payment the bill no longer needed, kept as credit for the pupil. */
   creditMinor: number
-  /** True only for the call that recorded the payment (so the parent is told once). */
+  /** True only for the call that recorded the payment, so the parent is told once. */
   fresh: boolean
-}
-
-/** What is still owed on an invoice, with the invoice locked so a payment recorded at the same time waits. 0 if voided. */
-async function owedOn(tx: Tx, invoiceId: string): Promise<number> {
-  await tx.selectFrom('studentInvoices').select('id').where('id', '=', invoiceId).forUpdate().executeTakeFirst()
-  const row = await tx.selectFrom('invoiceBalances')
-    .select(sql<number>`coalesce(balance_minor, 0)::int8`.as('balanceMinor'))
-    .where('invoiceId', '=', invoiceId).executeTakeFirst()
-  return Number(row?.balanceMinor ?? 0) // a voided invoice is not in the view: nothing is owed on it
-}
-
-/** How much of a recorded payment is credit: all of it when it is on no bill, else what it paid beyond the bill. */
-async function creditOf(tx: Tx, payment: { invoiceId: string | null; amountMinor: number | string | bigint }): Promise<number> {
-  const amount = Number(payment.amountMinor)
-  if (!payment.invoiceId) return amount
-  const row = await tx.selectFrom('invoiceBalances')
-    .select(sql<number>`coalesce(balance_minor, 0)::int8`.as('balanceMinor'))
-    .where('invoiceId', '=', payment.invoiceId).executeTakeFirst()
-  return Math.min(amount, Math.max(0, -Number(row?.balanceMinor ?? 0)))
 }
 
 /**
@@ -156,7 +137,7 @@ async function creditOf(tx: Tx, payment: { invoiceId: string | null; amountMinor
  * apps (packages/shared/src/checkout.ts reads it). Paystack's own word for the
  * payment lets them tell "left without paying" from "still confirming".
  */
-export function checkAnswer(outcome: FeeOutcome | null, known: string, txn: PaystackTransaction | null): CheckoutAnswer {
+function checkAnswer(outcome: FeeOutcome | null, known: string, txn: PaystackTransaction | null): CheckoutAnswer {
   return {
     status: (outcome?.status ?? known) as CheckoutAnswer['status'],
     receiptNo: outcome?.receiptNo ?? null,
@@ -164,6 +145,9 @@ export function checkAnswer(outcome: FeeOutcome | null, known: string, txn: Pays
     creditMinor: outcome?.creditMinor ?? 0,
   }
 }
+
+/** What Paystack calls a payment it is sending back or has sent back, in full or in part. */
+const REFUNDED = new Set(['reversal-pending', 'reversed'])
 
 const methodFor = (channel: string | null) =>
   channel === 'mobile_money' ? 'mobile_money' : channel === 'bank' || channel === 'bank_transfer' ? 'bank_transfer' : 'card'
@@ -176,7 +160,7 @@ const methodFor = (channel: string | null) =>
  * so that only closes the checkout when `final` is set (reconciliation, an
  * hour later); a real failure closes it straight away.
  */
-export async function settleFeeCheckout(tx: Tx, reference: string, txn: PaystackTransaction | null, { final = false } = {}): Promise<FeeOutcome | null> {
+async function settleCheckout(tx: Tx, reference: string, txn: PaystackTransaction | null, { final = false } = {}): Promise<FeeOutcome | null> {
   const checkout = await tx.selectFrom('feeCheckouts')
     .select(['id', 'schoolId', 'invoiceId', 'studentId', 'amountMinor', 'chargedMinor', 'currency', 'status', 'paymentId'])
     .where('reference', '=', reference).where('deletedAt', 'is', null)
@@ -188,14 +172,14 @@ export async function settleFeeCheckout(tx: Tx, reference: string, txn: Paystack
       ? await tx.selectFrom('payments').select(['id', 'receiptNo', 'invoiceId', 'amountMinor']).where('id', '=', checkout.paymentId).executeTakeFirst()
       : undefined
     return {
-      status, schoolId: checkout.schoolId, paymentId: payment?.id ?? null, receiptNo: payment?.receiptNo ?? null,
-      creditMinor: payment && status === 'success' ? await creditOf(tx, payment) : 0, fresh: false,
+      status, paymentId: payment?.id ?? null, receiptNo: payment?.receiptNo ?? null,
+      creditMinor: payment && status === 'success' ? await creditIn(tx, payment) : 0, fresh: false,
     }
   }
   if (current === 'success' || !txn) return outcome(current)
 
   if (txn.status !== 'success') {
-    if (current === 'pending' && (txn.status === 'failed' || (final && (txn.status === 'abandoned' || txn.status === 'reversed')))) {
+    if (current === 'pending' && (txn.status === 'failed' || (final && (txn.status === 'abandoned' || REFUNDED.has(txn.status))))) {
       const closed = txn.status === 'failed' ? 'failed' : 'abandoned'
       await tx.updateTable('feeCheckouts').set({ status: closed, channel: txn.channel }).where('id', '=', checkout.id).execute()
       return outcome(closed)
@@ -219,9 +203,9 @@ export async function settleFeeCheckout(tx: Tx, reference: string, txn: Paystack
   // pupil's account instead of pushing the bill below zero; if it pays more
   // than was left, the excess shows as credit. Either way the school sees it
   // in its notifications and the parent is told.
-  const owed = await owedOn(tx, checkout.invoiceId)
+  const owed = (await lockBill(tx, checkout.invoiceId))?.owedMinor ?? 0
   const amountMinor = Number(checkout.amountMinor)
-  const asCredit = owed <= 0
+  const asCredit = owed === 0
   const creditMinor = asCredit ? amountMinor : Math.max(amountMinor - owed, 0)
   const paidAt = txn.paidAt ?? new Date()
   const receiptNo = `RCT-${pad(await nextNumber(tx, checkout.schoolId, 'receipt'), 6)}`
@@ -238,13 +222,87 @@ export async function settleFeeCheckout(tx: Tx, reference: string, txn: Paystack
     schoolId: checkout.schoolId, action: 'payment.online', entity: 'payments', entityId: payment.id,
     data: JSON.stringify({ reference, amountMinor: checkout.amountMinor, chargedMinor: txn.amount, channel: txn.channel, creditMinor, asCredit }),
   }).execute()
-  return { status: 'success', schoolId: checkout.schoolId, paymentId: payment.id, receiptNo, creditMinor, fresh: true }
+  return { status: 'success', paymentId: payment.id, receiptNo, creditMinor, fresh: true }
+}
+
+// ── The complete steps ─────────────────────────────────────────────────────
+
+export interface FeePaymentDeps {
+  db: Database
+  /** null when PAYSTACK_SECRET_KEY is not set: online payment is unavailable. */
+  paystack: Paystack | null
+  push: Push
+  log: { info: (o: object, m: string) => void; warn: (o: object, m: string) => void; error: (o: object, m: string) => void }
+}
+
+export type OnlineFeePayments = ReturnType<typeof onlineFeePayments>
+
+export function onlineFeePayments({ db, paystack, push, log }: FeePaymentDeps) {
+  const needPaystack = () => {
+    if (!paystack) throw new AppError('unavailable', 'Online payment is not set up on this server yet. Contact support.')
+    return paystack
+  }
+
+  /** Applies Paystack's word on a payment and, if that recorded it, tells the parent. `told` settles once that is sent. */
+  async function settle(run: <T>(fn: (tx: Tx) => Promise<T>) => Promise<T>, reference: string, txn: PaystackTransaction | null, options?: { final: boolean }) {
+    const outcome = await run((tx) => settleCheckout(tx, reference, txn, options))
+    const told = outcome?.fresh && outcome.paymentId ? notifyPaymentReceived(db, push, outcome.paymentId) : Promise.resolve()
+    return { outcome, told }
+  }
+
+  return {
+    /** Whether this server can take online payments at all. */
+    available: paystack !== null,
+
+    /** Starts paying a bill: the payer pays at `authorizationUrl` and Paystack then sends them to `returnTo`. */
+    async start({ returnTo, ...input }: CheckoutRequest & { returnTo: string }) {
+      const client = needPaystack()
+      const checkout = await db.withSchool(input.schoolId, (tx) => prepareCheckout(tx, input))
+      const { reference, amountMinor, feeMinor, chargedMinor } = checkout
+      try {
+        const { authorizationUrl } = await client.initialize(feeCheckoutInput(checkout, input.schoolId, returnTo))
+        return { reference, authorizationUrl, amountMinor, feeMinor, chargedMinor }
+      } catch (err) {
+        log.error({ err, reference }, 'Paystack fee checkout could not be started')
+        await db.withSchool(input.schoolId, (tx) =>
+          tx.updateTable('feeCheckouts').set({ status: 'failed' }).where('reference', '=', reference).execute())
+        throw new AppError('unavailable', 'Paystack could not start the payment. Please try again in a few minutes.')
+      }
+    },
+
+    /** How a school's payment stands, asking Paystack unless it is already recorded. */
+    async check(schoolId: string, reference: string): Promise<CheckoutAnswer> {
+      const run = <T>(fn: (tx: Tx) => Promise<T>) => db.withSchool(schoolId, fn)
+      const known = await run((tx) => tx.selectFrom('feeCheckouts').select('status')
+        .where('reference', '=', reference).where('deletedAt', 'is', null).executeTakeFirst())
+      if (!known) throw notFound('Payment')
+      const txn = known.status === 'success' || !paystack ? null : await paystack.verify(reference).catch((err) => {
+        log.warn({ err, reference }, 'Paystack verify failed')
+        throw new AppError('unavailable', 'Could not reach Paystack to check the payment. Try again shortly.')
+      })
+      const { outcome } = await settle(run, reference, txn)
+      return checkAnswer(outcome, known.status, txn)
+    },
+
+    /** Paystack told us itself (its webhook). Safe to call again for the same payment. */
+    async confirmed(txn: PaystackTransaction): Promise<void> {
+      await settle(db.withBypass, txn.reference, txn)
+    },
+
+    /** Compares one UTC day with Paystack, for every school or one: see reconcile() below. */
+    reconcile: (day: string, onlySchoolId?: string) =>
+      reconcile(db, needPaystack(), async (reference, txn, options) => {
+        const { outcome, told } = await settle(db.withBypass, reference, txn, options)
+        await told
+        return outcome?.status ?? null
+      }, day, onlySchoolId),
+  }
 }
 
 // ── Reconciliation ─────────────────────────────────────────────────────────
 
 export interface ReconciliationProblem {
-  kind: 'not_recorded' | 'amount_mismatch' | 'not_on_paystack'
+  kind: 'not_recorded' | 'amount_mismatch' | 'not_on_paystack' | 'refunded_on_paystack'
   reference: string
   detail: string
 }
@@ -265,7 +323,11 @@ const PENDING_GRACE_MS = 60 * 60_000
  * school (or one), and saves the result per school. Payments nobody had
  * confirmed are recorded, and their parents told.
  */
-export async function reconcileFees(db: Database, paystack: Paystack, push: Push, day: string, onlySchoolId?: string): Promise<ReconciliationResult[]> {
+async function reconcile(
+  db: Database, paystack: Paystack,
+  settle: (reference: string, txn: PaystackTransaction, options?: { final: boolean }) => Promise<FeeOutcome['status'] | null>,
+  day: string, onlySchoolId?: string,
+): Promise<ReconciliationResult[]> {
   const from = new Date(`${day}T00:00:00.000Z`)
   const to = new Date(from.getTime() + 86_400_000)
 
@@ -299,16 +361,14 @@ export async function reconcileFees(db: Database, paystack: Paystack, push: Push
       }
       continue
     }
-    const outcome = await db.withBypass((tx) => settleFeeCheckout(tx, txn.reference, txn))
-    if (outcome?.fresh && outcome.paymentId) await notifyPaymentReceived(db, push, outcome.paymentId)
-    if (outcome?.status === 'success') r.fixed++
+    if (await settle(txn.reference, txn) === 'success') r.fixed++
     else r.problems.push({ kind: 'not_recorded', reference: txn.reference, detail: 'Paystack has this payment as successful but it could not be recorded. Check the amount.' })
   }
 
   // Our side: payments we recorded that day that Paystack's list did not have.
   const seen = new Set(onPaystack.map((t) => t.reference))
   const ours = await db.withBypass((tx) => {
-    let q = tx.selectFrom('feeCheckouts').select(['schoolId', 'reference', 'status', 'createdAt'])
+    let q = tx.selectFrom('feeCheckouts').select(['schoolId', 'reference', 'status', 'createdAt', 'paymentId'])
       .where((eb) => eb.or([
         eb.and([eb('status', '=', 'success'), eb('paidAt', '>=', from), eb('paidAt', '<', to)]),
         eb.and([eb('status', '=', 'pending'), eb('createdAt', '<', new Date(Date.now() - PENDING_GRACE_MS)), eb('createdAt', '>=', new Date(from.getTime() - 86_400_000))]),
@@ -324,13 +384,19 @@ export async function reconcileFees(db: Database, paystack: Paystack, push: Push
     if (row.status === 'success') {
       r.checked++
       if (txn?.status === 'success') r.matched++ // paid near midnight: on Paystack's other day
+      else if (txn && REFUNDED.has(txn.status)) {
+        // Someone refunded it on Paystack's own website. Fine once it is recorded here too.
+        const payment = await db.withBypass((tx) => tx.selectFrom('payments as p').leftJoin('giveBacks as g', (j) => j.onRef('g.paymentId', '=', 'p.id').on('g.deletedAt', 'is', null))
+          .select(['p.receiptNo', 'p.status', 'g.id as givenBack']).where('p.id', '=', row.paymentId).executeTakeFirst())
+        if (payment?.givenBack || payment?.status === 'reversed') r.matched++
+        else r.problems.push({ kind: 'refunded_on_paystack', reference: row.reference, detail: `Paystack shows a refund on this payment${payment?.receiptNo ? ` (receipt ${payment.receiptNo})` : ''}, but none is recorded here. Record it with “Give back” on the payment.` })
+      }
       else r.problems.push({ kind: 'not_on_paystack', reference: row.reference, detail: `Recorded as paid, but Paystack has it as ${txn?.status ?? 'unknown'}.` })
     } else {
       // A checkout left pending: settle it either way so it stops waiting.
-      const outcome = await db.withBypass((tx) => settleFeeCheckout(tx, row.reference,
-        txn ?? { reference: row.reference, status: 'abandoned', amount: 0, currency: 'GHS', channel: null, paidAt: null }, { final: true }))
-      if (outcome?.fresh && outcome.paymentId) await notifyPaymentReceived(db, push, outcome.paymentId)
-      if (outcome?.status === 'success') { r.checked++; r.fixed++ }
+      const status = await settle(row.reference,
+        txn ?? { reference: row.reference, status: 'abandoned', amount: 0, currency: 'GHS', channel: null, paidAt: null }, { final: true })
+      if (status === 'success') { r.checked++; r.fixed++ }
     }
   }
 
@@ -361,14 +427,16 @@ export const yesterday = (now = new Date()) => new Date(now.getTime() - 86_400_0
  * Render plan sleeps when idle, so this checks every hour and catches up on
  * the next wake; a missed day can also be run from the desktop.
  */
-export function startDailyReconciliation(db: Database, paystack: Paystack, push: Push, log: { info: (o: object, m: string) => void; error: (o: object, m: string) => void }) {
+export function startDailyReconciliation(deps: FeePaymentDeps) {
+  const { db, log } = deps
+  const payments = onlineFeePayments(deps)
   let lastDay: string | null = null
   const tick = async () => {
     const day = yesterday()
     if (day === lastDay) return
     const done = await db.withBypass((tx) => tx.selectFrom('feeReconciliations').select('id').where('day', '=', day).limit(1).executeTakeFirst())
     if (done) { lastDay = day; return }
-    const results = await reconcileFees(db, paystack, push, day)
+    const results = await payments.reconcile(day)
     lastDay = day
     log.info({ day, schools: results.length, problems: results.reduce((n, r) => n + r.problems.length, 0) }, 'fee reconciliation ran')
   }

@@ -1,17 +1,19 @@
 'use client'
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import Link from 'next/link'
-import { ArrowLeft, Edit, FileText, ArrowRightLeft, CheckCircle2 } from 'lucide-react'
-import { CediReceipt } from '@/components/CediIcons'
+import { ArrowLeft, Edit, FileText } from 'lucide-react'
+import { feeAccount } from '@sms/shared/fees'
+import { CediReceipt, CediSign } from '@/components/CediIcons'
+import { PayWithCredit } from '@/components/Credit'
+import { GiveBack, WhereItWent } from '@/components/GiveBack'
+import ReversePayment from '@/components/ReversePayment'
 import { api, Student, Result, Payment, Class, Invoice } from '@/lib/api'
-import { toTitleCase, errorMessage } from '@/lib/utils'
-import { formatAmount, formatDate, formatMoney, titleCase } from '@/lib/format'
+import { tidyName, errorMessage } from '@/lib/utils'
+import { formatAmount, formatDate, formatMoney, METHOD_LABELS, titleCase } from '@/lib/format'
 import { useAuth } from '@/lib/auth-context'
-
-const METHOD_LABELS: Record<string, string> = {
-  cash: 'Cash', mobile_money: 'Mobile money', bank_transfer: 'Bank transfer', cheque: 'Cheque', card: 'Card', other: 'Other',
-}
+import { useLoad } from '@/lib/use-load'
+import { Enrolment } from './Enrolment'
 
 export default function StudentDetail() {
   const searchParams = useSearchParams()
@@ -25,54 +27,30 @@ export default function StudentDetail() {
   const [invoices, setInvoices] = useState<Invoice[]>([])
   /** What could not be loaded, and why: offline, a pupil never opened on this computer is only known from the class list. */
   const [missing, setMissing] = useState<{ student?: string; results?: string; payments?: string; fees?: string }>({})
-  const [loading, setLoading] = useState(true)
+  const [undoError, setUndoError] = useState('')
   const [classes, setClasses] = useState<Class[]>([])
-  const [transferring, setTransferring] = useState(false)
-  const [newClassId, setNewClassId] = useState('')
-  const [transferSaving, setTransferSaving] = useState(false)
-  const [transferDone, setTransferDone] = useState(false)
-  const [transferError, setTransferError] = useState('')
 
-  useEffect(() => {
+  const { loading, reload } = useLoad(async () => {
     if (!studentId) return
     const canSeeResults = can('results')
     const canSeeFees = can('billing')
     const why: typeof missing = {}
     const or = <T, E>(part: keyof typeof why | null, load: Promise<T>, empty: E) =>
       load.catch((e: unknown) => { if (part) why[part] = errorMessage(e); return empty })
-    Promise.all([
+    const [s, r, p, inv, cls] = await Promise.all([
       or('student', api.getStudent(studentId), null),
       canSeeResults ? or('results', api.getResults({ studentId, allTerms: true }), []) : [],
       canSeeFees ? or('payments', api.getPayments({ studentId }), []) : [],
       canSeeFees ? or('fees', api.getInvoices({ studentId, allTerms: true }), []) : [],
       or(null, api.getClasses(), []),
-    ]).then(([s, r, p, inv, cls]) => {
-      setStudent(s)
-      setResults(r)
-      setPayments(p)
-      setInvoices(inv)
-      setClasses(cls)
-      setMissing(why)
-      setLoading(false)
-    })
+    ])
+    setStudent(s)
+    setResults(r)
+    setPayments(p)
+    setInvoices(inv)
+    setClasses(cls)
+    setMissing(why)
   }, [studentId, can])
-
-  async function handleTransfer() {
-    if (!newClassId || !student) return
-    setTransferSaving(true); setTransferError('')
-    try {
-      const updated = await api.updateStudent(student, { classId: newClassId })
-      setStudent(updated)
-      setTransferDone(true)
-      setTransferring(false)
-      setTimeout(() => setTransferDone(false), 3000)
-    } catch (e: unknown) {
-      // Keep the panel open so the problem can be fixed and tried again.
-      setTransferError(errorMessage(e))
-    } finally {
-      setTransferSaving(false)
-    }
-  }
 
   if (loading) return (
     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100vh', fontFamily: 'var(--font-body)', color: 'var(--text-muted)' }}>
@@ -92,9 +70,9 @@ export default function StudentDetail() {
     groupedResults[key].push(r)
   }
 
-  const totalBilled = invoices.reduce((s, i) => s + i.totalMinor, 0)
-  const totalPaid = invoices.reduce((s, i) => s + i.paidMinor, 0)
-  const totalBalance = invoices.reduce((s, i) => s + Math.max(i.balanceMinor, 0), 0)
+  // Over every term. Without the payments, credit on no bill is not known.
+  const fees = feeAccount(invoices, payments)
+  const allKnown = !missing.fees && !missing.payments
 
   return (
     <div style={{ minHeight: '100vh', background: 'var(--cream)' }}>
@@ -108,51 +86,30 @@ export default function StudentDetail() {
               <div style={{ width: 24, height: 3, background: 'var(--gold)', borderRadius: 2 }} />
               <span style={{ fontFamily: 'var(--font-body)', fontSize: 10, letterSpacing: '0.12em', textTransform: 'uppercase', color: 'var(--gold)', fontWeight: 700 }}>Students</span>
             </div>
-            <h1 style={{ fontFamily: 'var(--font-heading)', fontSize: 'clamp(18px,4vw,24px)', fontWeight: 700, color: 'var(--navy)', letterSpacing: '-0.02em', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{toTitleCase(student.name)}</h1>
+            <h1 style={{ fontFamily: 'var(--font-heading)', fontSize: 'clamp(18px,4vw,24px)', fontWeight: 700, color: 'var(--navy)', letterSpacing: '-0.02em', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{tidyName(student.name)}</h1>
             <div style={{ fontFamily: 'monospace', fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>{student.studentNo}</div>
           </div>
         </div>
-        <Link href={`/students/edit?id=${student.id}`} style={{ display: 'inline-flex', alignItems: 'center', gap: 7, padding: '10px 20px', background: 'var(--surface)', color: 'var(--navy)', border: '1px solid var(--border)', borderRadius: 10, fontFamily: 'var(--font-body)', fontSize: 13, fontWeight: 600, textDecoration: 'none', whiteSpace: 'nowrap', flexShrink: 0 }}>
-          <Edit size={15} /> Edit Student
-        </Link>
+        {can('students:write') && (
+          <Link href={`/students/edit?id=${student.id}`} style={{ display: 'inline-flex', alignItems: 'center', gap: 7, padding: '10px 20px', background: 'var(--surface)', color: 'var(--navy)', border: '1px solid var(--border)', borderRadius: 10, fontFamily: 'var(--font-body)', fontSize: 13, fontWeight: 600, textDecoration: 'none', whiteSpace: 'nowrap', flexShrink: 0 }}>
+            <Edit size={15} /> Edit Student
+          </Link>
+        )}
       </div>
 
       <div style={{ padding: 'clamp(12px,3vw,24px) clamp(16px,4vw,32px)', display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(260px,1fr))', gap: 16, alignItems: 'start' }}>
         <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 14, overflow: 'hidden', alignSelf: 'start' }}>
           <div style={{ padding: '24px', display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', borderBottom: '1px solid var(--border-soft)' }}>
             <div style={{ width: 64, height: 64, borderRadius: 16, background: 'var(--gold-pale)', border: '1px solid var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: 'var(--font-heading)', fontSize: 22, fontWeight: 700, color: 'var(--navy)', marginBottom: 12 }}>
-              {toTitleCase(student.name).split(' ').map(n => n[0]).join('').slice(0, 2)}
+              {tidyName(student.name).split(' ').map(n => n[0]).join('').slice(0, 2)}
             </div>
-            <div style={{ fontFamily: 'var(--font-heading)', fontSize: 16, fontWeight: 700, color: 'var(--navy)', marginBottom: 6 }}>{toTitleCase(student.name)}</div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
-              <span style={{ background: 'rgba(139,26,26,0.07)', color: 'var(--navy)', fontSize: 11, fontWeight: 600, padding: '3px 10px', borderRadius: 20 }}>
-                {transferDone ? <span style={{ color: '#15803d', display: 'inline-flex', alignItems: 'center', gap: 4 }}><CheckCircle2 size={12} /> Transferred</span> : student.className}
-              </span>
-              {!transferring && (
-                <button onClick={() => { setTransferring(true); setNewClassId(student.classId) }} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '3px 9px', borderRadius: 20, border: '1px solid var(--border)', background: 'transparent', color: 'var(--text-secondary)', fontFamily: 'var(--font-body)', fontSize: 10, fontWeight: 600, cursor: 'pointer' }}>
-                  <ArrowRightLeft size={10} /> Transfer
-                </button>
-              )}
-            </div>
-            {transferring && (
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 10, flexWrap: 'wrap', justifyContent: 'center' }}>
-                <select value={newClassId} onChange={e => setNewClassId(e.target.value)} style={{ padding: '5px 10px', borderRadius: 8, border: '1.5px solid var(--border)', background: 'var(--surface-2)', fontFamily: 'var(--font-body)', fontSize: 12, color: 'var(--text-primary)', outline: 'none' }}>
-                  <option value="">Select class</option>
-                  {classes.filter(c => c.id !== student.classId).map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-                </select>
-                <button onClick={handleTransfer} disabled={!newClassId || transferSaving} style={{ padding: '5px 12px', borderRadius: 8, border: 'none', background: 'var(--navy)', color: 'var(--gold-pale)', fontFamily: 'var(--font-body)', fontSize: 12, fontWeight: 600, cursor: !newClassId || transferSaving ? 'not-allowed' : 'pointer' }}>
-                  {transferSaving ? '…' : 'Confirm'}
-                </button>
-                <button onClick={() => { setTransferring(false); setTransferError('') }} style={{ padding: '5px 10px', borderRadius: 8, border: '1px solid var(--border)', background: 'transparent', color: 'var(--text-secondary)', fontFamily: 'var(--font-body)', fontSize: 12, cursor: 'pointer' }}>Cancel</button>
-                {transferError && (
-                  <div role="alert" style={{ flexBasis: '100%', textAlign: 'center', fontFamily: 'var(--font-body)', fontSize: 12, color: '#b91c1c' }}>{transferError}</div>
-                )}
-              </div>
-            )}
+            <div style={{ fontFamily: 'var(--font-heading)', fontSize: 16, fontWeight: 700, color: 'var(--navy)', marginBottom: 6 }}>{tidyName(student.name)}</div>
+            <Enrolment student={student} classes={classes} fees={can('billing') && allKnown ? fees : null} onChange={setStudent} />
           </div>
           <div style={{ padding: '16px 20px', display: 'flex', flexDirection: 'column', gap: 12 }}>
             {([
               ['Student ID', student.studentNo],
+              ['Date Admitted', formatDate(student.admittedOn)],
               ['Gender', titleCase(student.gender)],
               ['Date of Birth', formatDate(student.dateOfBirth)],
               ['Phone', student.phone || '—'],
@@ -167,7 +124,7 @@ export default function StudentDetail() {
           {student.parentName && (
             <div style={{ padding: '16px 20px', borderTop: '1px solid var(--border-soft)' }}>
               <div style={{ fontFamily: 'var(--font-body)', fontSize: 10, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 8 }}>Parent / Guardian</div>
-              <div style={{ fontFamily: 'var(--font-body)', fontSize: 13, fontWeight: 600, color: 'var(--navy)' }}>{toTitleCase(student.parentName)}</div>
+              <div style={{ fontFamily: 'var(--font-body)', fontSize: 13, fontWeight: 600, color: 'var(--navy)' }}>{tidyName(student.parentName)}</div>
               <div style={{ fontFamily: 'var(--font-body)', fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>{student.parentPhone}</div>
               {student.parentEmail && <div style={{ fontFamily: 'var(--font-body)', fontSize: 11, color: 'var(--text-muted)' }}>{student.parentEmail}</div>}
             </div>
@@ -178,17 +135,52 @@ export default function StudentDetail() {
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(120px,1fr))', gap: 12 }}>
             <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 12, padding: '16px 18px' }}>
               <div style={{ fontFamily: 'var(--font-body)', fontSize: 11, color: 'var(--text-muted)', marginBottom: 4 }}>Total Billed</div>
-              <div style={{ fontFamily: 'var(--font-heading)', fontSize: 20, fontWeight: 700, color: 'var(--navy)' }}>{missing.fees ? '—' : formatMoney(totalBilled)}</div>
+              <div style={{ fontFamily: 'var(--font-heading)', fontSize: 20, fontWeight: 700, color: 'var(--navy)' }}>{missing.fees ? '—' : formatMoney(fees.billedMinor)}</div>
             </div>
             <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderLeft: '3px solid #16a34a', borderRadius: 12, padding: '16px 18px' }}>
               <div style={{ fontFamily: 'var(--font-body)', fontSize: 11, color: '#15803d', marginBottom: 4 }}>Total Paid</div>
-              <div style={{ fontFamily: 'var(--font-heading)', fontSize: 20, fontWeight: 700, color: 'var(--navy)' }}>{missing.fees ? '—' : formatMoney(totalPaid)}</div>
+              <div style={{ fontFamily: 'var(--font-heading)', fontSize: 20, fontWeight: 700, color: 'var(--navy)' }}>{allKnown ? formatMoney(fees.paidMinor) : '—'}</div>
             </div>
             <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderLeft: '3px solid #dc2626', borderRadius: 12, padding: '16px 18px' }}>
               <div style={{ fontFamily: 'var(--font-body)', fontSize: 11, color: '#b91c1c', marginBottom: 4 }}>Outstanding</div>
-              <div style={{ fontFamily: 'var(--font-heading)', fontSize: 20, fontWeight: 700, color: 'var(--navy)' }}>{missing.fees ? '—' : formatMoney(totalBalance)}</div>
+              <div style={{ fontFamily: 'var(--font-heading)', fontSize: 20, fontWeight: 700, color: 'var(--navy)' }}>{missing.fees ? '—' : formatMoney(fees.owedMinor)}</div>
             </div>
+            {allKnown && fees.creditMinor > 0 && (
+              <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderLeft: '3px solid #b45309', borderRadius: 12, padding: '16px 18px' }}>
+                <div style={{ fontFamily: 'var(--font-body)', fontSize: 11, color: '#b45309', marginBottom: 4 }}>Credit</div>
+                <div style={{ fontFamily: 'var(--font-heading)', fontSize: 20, fontWeight: 700, color: 'var(--navy)' }}>{formatMoney(fees.creditMinor)}</div>
+              </div>
+            )}
           </div>
+
+          {undoError && <div role="alert" style={{ padding: '12px 16px', borderRadius: 10, background: '#fef2f2', border: '1px solid #fecaca', fontFamily: 'var(--font-body)', fontSize: 13, color: '#b91c1c' }}>{undoError}</div>}
+
+          {allKnown && fees.creditMinor > 0 && (
+            <section aria-label="Credit" style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 14, overflow: 'hidden' }}>
+              <div style={{ padding: '14px 20px', borderBottom: '1px solid var(--border-soft)', display: 'flex', alignItems: 'center', gap: 8 }}>
+                <CediSign size={15} color="#b45309" />
+                <span style={{ fontFamily: 'var(--font-heading)', fontSize: 14, fontWeight: 700, color: 'var(--navy)' }}>Credit</span>
+                <span style={{ fontFamily: 'var(--font-body)', fontSize: 11, color: 'var(--text-muted)' }}>Money the bills didn’t need, kept until you use it on a bill or give it back</span>
+              </div>
+              {fees.credits.map(({ amountMinor, bill, payment }) => (
+                <div key={`${bill?.id}-${payment?.id}`} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10, padding: '12px 20px', borderTop: '1px solid var(--border-soft)', fontFamily: 'var(--font-body)', fontSize: 13, color: 'var(--navy)' }}>
+                  {bill
+                    ? <span style={{ flex: 1, minWidth: 180 }}>Paid over on <Link href={`/billing/invoice?id=${bill.id}`} className="action-link">{bill.invoiceNo}</Link>{payment?.receiptNo && ` by ${payment.receiptNo}`}</span>
+                    : <span style={{ flex: 1, minWidth: 180 }}>{payment?.receiptNo ?? 'Payment'} · {METHOD_LABELS[payment!.method] ?? payment!.method} · {formatDate(payment!.paidAt)}, not on any bill</span>}
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                    <strong style={{ fontFamily: 'var(--font-heading)', whiteSpace: 'nowrap' }}>GH₵ {formatAmount(amountMinor)}</strong>
+                    {payment && !bill && <ReversePayment payment={payment} onDone={reload} onError={setUndoError} />}
+                  </span>
+                  {payment && <GiveBack payment={payment} creditMinor={amountMinor} invoiceNo={bill?.invoiceNo} onDone={reload} />}
+                </div>
+              ))}
+              {fees.owedMinor > 0 && (
+                <div style={{ padding: '12px 20px', borderTop: '1px solid var(--border-soft)' }}>
+                  <PayWithCredit title="Use on a bill" creditMinor={fees.creditMinor} bills={invoices} onDone={reload} />
+                </div>
+              )}
+            </section>
+          )}
 
           <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 14, overflow: 'hidden' }}>
             <div style={{ padding: '14px 20px', borderBottom: '1px solid var(--border-soft)', display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -232,8 +224,9 @@ export default function StudentDetail() {
                 <div>
                   <div style={{ fontFamily: 'var(--font-body)', fontSize: 13, fontWeight: 600, color: 'var(--navy)' }}>{p.receiptNo ?? 'Payment'} · {METHOD_LABELS[p.method] ?? p.method}</div>
                   <div style={{ fontFamily: 'var(--font-body)', fontSize: 11, color: 'var(--text-muted)' }}>{formatDate(p.paidAt)}{p.invoiceNo ? ` · ${p.invoiceNo}` : ''}</div>
+                  <WhereItWent payment={p} onDone={reload} onError={setUndoError} />
                 </div>
-                <div style={{ textAlign: 'right' }}>
+                <div style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
                   <div style={{ fontFamily: 'var(--font-heading)', fontSize: 14, fontWeight: 700, color: p.status === 'reversed' ? 'var(--text-muted)' : '#15803d', textDecoration: p.status === 'reversed' ? 'line-through' : 'none' }}>GH₵ {formatAmount(p.amountMinor)}</div>
                   {p.status === 'reversed' && <div style={{ fontFamily: 'var(--font-body)', fontSize: 11, color: '#b91c1c', fontWeight: 500 }}>Reversed</div>}
                 </div>

@@ -3,7 +3,7 @@
  * this computer's saved copy) returned, so the screen reflects the user's work
  * straight away.
  */
-import { getGrade, getRemark } from '@sms/shared/grades'
+import { resultOf } from '@sms/shared/gradebook'
 import type { AttendanceRow, CAEntry, Class, Invoice, InvoiceDetail, Parent, Result, Student } from '../api'
 import { pendingChanges } from './outbox'
 
@@ -18,17 +18,17 @@ export function filterStudents(rows: Student[], params: { classId?: string; pare
   return rows.filter((s) =>
     (!params.classId || s.classId === params.classId)
     && (!params.parentId || s.parentId === params.parentId)
-    && (status === 'all' || s.status === status)
+    && (status === 'all' || (status === 'left' ? s.status !== 'active' : s.status === status))
     && (!q || s.name.toLowerCase().includes(q) || s.studentNo.toLowerCase().includes(q)))
 }
 
 function studentFromCreate(p: P, classes: Class[], parents: Parent[]): Student {
   const parent = parents.find((x) => x.id === p.parentId)
   return {
-    id: str(p.id), studentNo: PENDING_NUMBER, name: str(p.name), gender: p.gender === 'female' ? 'female' : 'male',
+    id: str(p.id), studentNo: str(p.studentNo) || PENDING_NUMBER, name: str(p.name), gender: p.gender === 'female' ? 'female' : 'male',
     dateOfBirth: str(p.dateOfBirth), phone: (p.phone as string) ?? null, address: (p.address as string) ?? null,
     photoUrl: (p.photoUrl as string) ?? null, status: 'active', admittedOn: str(p.admittedOn) || new Date().toISOString().slice(0, 10),
-    createdAt: new Date().toISOString(), classId: str(p.classId),
+    leftOn: null, leavingNote: null, createdAt: new Date().toISOString(), classId: str(p.classId),
     className: classes.find((c) => c.id === p.classId)?.name ?? '',
     parentId: (p.parentId as string) ?? null, parentName: parent?.name ?? null, parentPhone: parent?.phone ?? null, parentEmail: parent?.email ?? null,
   }
@@ -116,35 +116,66 @@ export function overlayCAEntries(rows: CAEntry[], students: Student[], params: {
   return out
 }
 
-/** Same formula as the server: total = CA + exam / 2. */
-export function computeResult(ca: number, exam: number) {
-  const total = Math.round((ca + exam / 2) * 100) / 100
-  return { ca, exam, total, grade: getGrade(total), remark: getRemark(total) }
-}
+type MarkQuery = { subjectId?: string; termId?: string; classId?: string; studentId?: string }
 
-export function overlayResults(rows: Result[], students: Student[], params: { subjectId?: string; termId?: string; classId?: string; studentId?: string }): Result[] {
-  let out = rows.slice()
-  for (const c of pendingChanges('result.save')) {
-    const p = c.payload
-    if (params.subjectId && p.subjectId !== params.subjectId) continue
-    if (params.termId && p.termId && p.termId !== params.termId) continue
-    for (const e of p.entries as { studentId: string; ca: number; exam: number }[]) {
-      if (params.studentId && e.studentId !== params.studentId) continue
-      const values = computeResult(e.ca, e.exam)
-      const existing = out.find((r) => r.studentId === e.studentId && r.subjectId === p.subjectId && (!p.termId || r.termId === p.termId))
-      if (existing) {
-        out = out.map((r) => (r === existing ? { ...r, ...values } : r))
-      } else {
-        const s = students.find((x) => x.id === e.studentId)
-        if (params.classId && s?.classId !== params.classId) continue
-        out.push({
-          id: `pending-${c.opId}-${e.studentId}`, studentId: e.studentId, studentName: s?.name ?? '', studentNo: s?.studentNo ?? '',
-          subjectId: str(p.subjectId), subjectName: '', subjectCode: '', classId: s?.classId ?? '', className: s?.className ?? '',
-          termId: str(p.termId), termName: '', termSequence: 0, academicYearName: '', ...values,
-        })
-      }
+/** Waiting changes to the marks asked for: exam marks and CA scores, both of which change a result. */
+const waitingMarks = (type: 'result.save' | 'ca.add', params: MarkQuery) =>
+  pendingChanges(type).filter(({ payload: p }) =>
+    (!params.subjectId || p.subjectId === params.subjectId) && (!params.termId || !p.termId || p.termId === params.termId))
+const pupilsIn = (p: P, params: MarkQuery) =>
+  (p.entries as { studentId: string; exam: number }[]).filter((e) => !params.studentId || e.studentId === params.studentId)
+
+/** The mark sheets those changes are on, class by class: overlayResults needs the CA of each. */
+export function sheetsWaiting(students: Student[], params: MarkQuery): { classId: string; subjectId: string; termId?: string }[] {
+  const classOf = new Map(students.map((s) => [s.id, s.classId]))
+  const sheets = new Map<string, { classId: string; subjectId: string; termId?: string }>()
+  for (const { payload: p } of [...waitingMarks('result.save', params), ...waitingMarks('ca.add', params)]) {
+    const termId = str(p.termId) || params.termId
+    for (const { studentId } of pupilsIn(p, params)) {
+      const classId = classOf.get(studentId)
+      if (classId) sheets.set(`${classId}:${str(p.subjectId)}:${termId}`, { classId, subjectId: str(p.subjectId), termId })
     }
   }
+  return [...sheets.values()]
+}
+
+/** One pupil's marks in one subject and term. */
+export const markKey = (m: { studentId: string; subjectId: string; termId: string }) => `${m.studentId}:${m.subjectId}:${m.termId}`
+
+/**
+ * Results with waiting exam marks and CA scores in them, worked out as the
+ * server will. `ca` is the CA from the scores, by markKey; where it isn't
+ * known on this computer, the result keeps the CA it has.
+ */
+export function overlayResults(rows: Result[], students: Student[], params: MarkQuery, ca: Map<string, number>): Result[] {
+  const out = rows.slice()
+  const changed = new Set<number>()
+  const find = (studentId: string, p: P) =>
+    out.findIndex((r) => r.studentId === studentId && r.subjectId === p.subjectId && (!p.termId || r.termId === p.termId))
+  for (const c of waitingMarks('result.save', params)) {
+    const p = c.payload
+    for (const { studentId, exam } of pupilsIn(p, params)) {
+      let i = find(studentId, p)
+      if (i < 0) {
+        const s = students.find((x) => x.id === studentId)
+        if (params.classId && s?.classId !== params.classId) continue
+        i = out.push({
+          id: `pending-${c.opId}-${studentId}`, studentId, studentName: s?.name ?? '', studentNo: s?.studentNo ?? '',
+          subjectId: str(p.subjectId), subjectName: '', subjectCode: '', classId: s?.classId ?? '', className: s?.className ?? '',
+          termId: str(p.termId) || (params.termId ?? ''), termName: '', termSequence: 0, academicYearName: '', ...resultOf(0, exam),
+        }) - 1
+      }
+      out[i] = { ...out[i], exam }
+      changed.add(i)
+    }
+  }
+  for (const { payload: p } of waitingMarks('ca.add', params)) {
+    for (const { studentId } of pupilsIn(p, params)) {
+      const i = find(studentId, p)
+      if (i >= 0) changed.add(i)
+    }
+  }
+  for (const i of changed) out[i] = { ...out[i], ...resultOf(ca.get(markKey(out[i])) ?? out[i].ca, out[i].exam) }
   return out
 }
 

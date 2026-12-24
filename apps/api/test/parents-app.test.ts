@@ -1,7 +1,7 @@
 // The parents' app (Phase 8): signing in by SMS code, seeing only your own
 // children (across schools), published results, report cards, fees and paying
 // online, notices (emergencies also by SMS) and push notifications.
-import { createHmac, randomInt } from 'node:crypto'
+import { createHmac, randomInt, randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { ghPhone } from '../src/lib/phone.js'
 import { runPendingJobs } from '../src/lib/report-jobs.js'
@@ -72,16 +72,9 @@ describe.skipIf(!hasDatabase)('parents’ app', () => {
   })
 
   afterAll(async () => {
-    // The parent account isn't a school's, so it outlives the purged schools: remove it by hand.
-    if (ctx) {
-      await ctx.db.withBypass(async (tx) => {
-        const user = await tx.selectFrom('users').select('id').where('role', '=', 'parent').where('phone', '=', phone).executeTakeFirst()
-        if (!user) return
-        await tx.updateTable('parents').set({ userId: null }).where('userId', '=', user.id).execute()
-        await tx.deleteFrom('users').where('id', '=', user.id).execute()
-      })
-    }
-    await ctx?.close()
+    // The parent account isn't a school's, so it outlives the purged schools: remove it by hand,
+    // after them, because the schools' activity logs name it.
+    await ctx?.close(() => ctx.db.withBypass((tx) => tx.deleteFrom('users').where('role', '=', 'parent').where('phone', '=', phone).execute()))
   })
 
   it('texts a code only to numbers a school has, without saying which numbers it knows', async () => {
@@ -107,6 +100,27 @@ describe.skipIf(!hasDatabase)('parents’ app', () => {
     expect(parentSession).toMatchObject({ parent: { name: 'Akosua Mensah' } })
     parent = as(ctx, parentSession.accessToken)
     expect((await post('/parent/auth/verify', { phone: local, code })).statusCode).toBe(400)
+  })
+
+  it('forgets a phone when the parent signs out on it', async () => {
+    const token = 'ExponentPushToken[test-parent-old-phone]'
+    const phones = () => ctx.db.withBypass((tx) => tx.selectFrom('pushTokens').select('id').where('token', '=', token).execute())
+    expect((await parent.put('/parent/push-token', { token, platform: 'android' })).status).toBe(200)
+    expect(await phones()).toHaveLength(1)
+    const gone = await ctx.app.inject({ method: 'DELETE', url: '/v1/parent/push-token', headers: { authorization: `Bearer ${parentSession.accessToken}` }, payload: { token } })
+    expect(gone.statusCode).toBe(204)
+    expect(await phones()).toHaveLength(0)
+  })
+
+  it('shows a child’s attendance day by day', async () => {
+    const at = `/parent/children/${kofi}/attendance`
+    expect((await parent.get(at)).body).toMatchObject({ term: { id: termA }, counts: { totalDays: 0 }, days: [] })
+    const register = (date: string, status: string) => adminA.save('attendance.save', { classId: classA, date, termId: termA, records: [{ studentId: kofi, status }] })
+    await register('2026-09-08', 'present')
+    await register('2026-09-09', 'late')
+    expect((await parent.get(at)).body).toMatchObject({
+      counts: { totalDays: 2, present: 1, late: 1, absent: 0, excused: 0 }, days: [{ date: '2026-09-09', status: 'late' }, { date: '2026-09-08', status: 'present' }],
+    })
   })
 
   it('shows the parent their children in every school, and nothing else', async () => {
@@ -154,6 +168,32 @@ describe.skipIf(!hasDatabase)('parents’ app', () => {
     expect(overview.latestResults).toMatchObject({ termId: termA, position: 1 })
   })
 
+  it('keeps showing the marks as published until the school publishes again, and tells only the parents of corrected ones', async () => {
+    const seen = async () => (await parent.get(`/parent/children/${kofi}/results`)).body
+    const publish = async () => {
+      const before = push.sent.length
+      await adminA.post(`/terms/${termA}/publish-results`)
+      await runPendingJobs(ctx.db, storage, { onlySchoolIds: [a.id], push: push.push })
+      return push.sent.slice(before).filter((p) => p.tokens.includes('ExponentPushToken[test-parent-device-1]')).map((p) => p.message.title)
+    }
+    const subjectId = (await adminA.get(`/results?studentId=${kofi}`)).body[0].subjectId
+    await adminA.save('result.save', { subjectId, entries: [{ studentId: kofi, exam: 60 }] })
+    expect((await adminA.get(`/results?studentId=${kofi}`)).body[0]).toMatchObject({ total: 70, grade: 'B' })
+    expect(await seen()).toMatchObject([{ average: 80, results: [{ exam: 80, total: 80, grade: 'A' }] }])
+    expect((await parent.get(`/parent/children/${kofi}`)).body.latestResults.average).toBe(80)
+
+    expect(await publish()).toEqual(['Parent School A: results corrected'])
+    expect(await seen()).toMatchObject([{ average: 70, results: [{ exam: 60, total: 70, grade: 'B' }] }])
+    // Nothing changed since, so nobody is told again.
+    expect(await publish()).toEqual([])
+
+    // Hidden while unpublished; the same marks coming back are not news.
+    await adminA.post(`/terms/${termA}/unpublish-results`)
+    expect(await seen()).toEqual([])
+    expect(await publish()).toEqual([])
+    expect(await seen()).toHaveLength(1)
+  })
+
   it('lets the parent pay fees online, and tells them when it is received', async () => {
     await adminA.put('/payouts', { kind: 'mobile_money', bankCode: 'MTN', accountNumber: '0241112222', accountName: 'Parent School A' })
     await ctx.db.withBypass((tx) => tx.updateTable('schools').set({ email: 'office@a.example' }).where('id', '=', a.id).execute())
@@ -181,6 +221,67 @@ describe.skipIf(!hasDatabase)('parents’ app', () => {
     // Not someone else's invoice.
     const theirs = (await adminA.save('invoice.create', { studentId: otherChild, lines: [{ description: 'Tuition', amountMinor: 50_000 }] })).id
     expect((await parent.post(`/parent/invoices/${theirs}/checkout`, {})).status).toBe(404)
+  })
+
+  it('shows the parent what is owed and the credit side by side, and where the credit came from', async () => {
+    const credit = async () => {
+      const { owedMinor, creditMinor } = (await parent.get(`/parent/children/${kofi}`)).body
+      const fees = (await parent.get(`/parent/children/${kofi}/fees`)).body
+      expect(fees.creditMinor).toBe(creditMinor)
+      return { owedMinor, creditMinor, credits: fees.credits }
+    }
+    expect(await credit()).toEqual({ owedMinor: 0, creditMinor: 0, credits: [] })
+
+    // Paid in cash at the school while the parent is on Paystack's page: part of one bill, all of another.
+    const payTwice = async (amountMinor: number, cashMinor: number) => {
+      const bill = await adminA.save('invoice.create', { studentId: kofi, lines: [{ description: 'Trip', amountMinor }] })
+      const { reference } = (await parent.post(`/parent/invoices/${bill.id}/checkout`, {})).body
+      await adminA.save('payment.record', { studentId: kofi, invoiceId: bill.id, amountMinor: cashMinor, method: 'cash' })
+      paystack.pay(reference)
+      return { bill, answer: (await parent.post(`/parent/checkouts/${reference}/check`)).body }
+    }
+    const over = await payTwice(10_000, 5_000)
+    const twice = await payTwice(3_000, 3_000)
+    const books = await adminA.save('invoice.create', { studentId: kofi, lines: [{ description: 'Books', amountMinor: 20_000 }] })
+
+    expect(await credit()).toEqual({
+      owedMinor: 20_000, creditMinor: 8_000,
+      credits: [
+        { amountMinor: 5_000, invoiceNo: over.bill.invoiceNo, receiptNo: over.answer.receiptNo, paidAt: expect.any(String) },
+        { amountMinor: 3_000, invoiceNo: null, receiptNo: twice.answer.receiptNo, paidAt: expect.any(String) },
+      ],
+    })
+
+    // The school uses it on the books: the parent sees which bill it paid, and which payments it came from.
+    expect((await adminA.post(`/invoices/${books.id}/credit`, { id: randomUUID(), amountMinor: 8_000 })).status).toBe(200)
+    expect(await credit()).toEqual({ owedMinor: 12_000, creditMinor: 0, credits: [] })
+    const { invoices } = (await parent.get(`/parent/children/${kofi}/fees`)).body
+    const shown = (invoiceNo: string) => invoices.find((i: { invoiceNo: string }) => i.invoiceNo === invoiceNo)
+    expect(shown(books.invoiceNo)).toMatchObject({ paidMinor: 8_000, balanceMinor: 12_000, payments: [] })
+    expect(shown(books.invoiceNo).credits).toHaveLength(2)
+    expect(shown(books.invoiceNo).credits).toContainEqual({ amountMinor: 3_000, receiptNo: twice.answer.receiptNo, usedAt: expect.any(String) })
+    expect(shown(books.invoiceNo).credits).toContainEqual({ amountMinor: 5_000, receiptNo: over.answer.receiptNo, usedAt: expect.any(String) })
+    expect(shown(over.bill.invoiceNo)).toMatchObject({ paidMinor: 10_000, balanceMinor: 0, credits: [] })
+    expect(shown(over.bill.invoiceNo).payments.find((p: { receiptNo: string }) => p.receiptNo === over.answer.receiptNo))
+      .toMatchObject({ amountMinor: 10_000, usedOn: [{ invoiceNo: books.invoiceNo, amountMinor: 5_000 }] })
+  })
+
+  it('tells the parent when the school records giving money back, and shows it in the app', async () => {
+    const trip = await adminA.save('invoice.create', { studentId: kofi, lines: [{ description: 'Museum', amountMinor: 4_000 }] })
+    const paid = await adminA.save('payment.record', { studentId: kofi, invoiceId: trip.id, amountMinor: 4_000, method: 'cash' })
+    const before = push.sent.length
+    const { creditMinor } = (await parent.get(`/parent/children/${kofi}/fees`)).body
+    expect((await adminA.post(`/payments/${paid.id}/give-back`, { id: randomUUID(), amountMinor: 1_500, method: 'mobile_money', reason: 'The trip cost less' })).status).toBe(204)
+    await expect.poll(() => push.sent.slice(before).map((p) => p.message.title), { timeout: 10_000 }).toContain('Money given back')
+    const { body } = push.sent.slice(before).find((p) => p.message.title === 'Money given back')!.message
+    expect(body).toContain(`recorded giving you back GH₵ 15.00 by mobile money, paid for Kofi`)
+    expect(body).toContain(`(receipt ${paid.receiptNo}). If you did not receive it, contact the school. GH₵ 15.00 is owed on bill ${trip.invoiceNo}.`)
+
+    const fees = (await parent.get(`/parent/children/${kofi}/fees`)).body
+    const today = new Date().toISOString().slice(0, 10)
+    expect(fees).toMatchObject({ creditMinor, givenBack: [{ amountMinor: 1_500, method: 'mobile_money', givenOn: today, receiptNo: paid.receiptNo }] })
+    const shown = fees.invoices.find((i: { invoiceNo: string }) => i.invoiceNo === trip.invoiceNo)
+    expect(shown).toMatchObject({ paidMinor: 2_500, balanceMinor: 1_500, payments: [{ amountMinor: 4_000, usedOn: [], givenBack: [{ amountMinor: 1_500, givenOn: today }] }] })
   })
 
   it('delivers notices: whole school or one class, emergencies also by SMS (administrators only)', async () => {
@@ -212,6 +313,13 @@ describe.skipIf(!hasDatabase)('parents’ app', () => {
     expect(renewed.statusCode).toBe(200)
     expect((await post('/parent/auth/refresh', { refreshToken: a.refreshToken })).statusCode).toBe(401)
     expect((await post('/auth/refresh', { refreshToken: renewed.json().refreshToken })).statusCode).toBe(401)
+
+    // The answer got lost on the way to the phone: asking again gives the same one.
+    const asked = { refreshToken: renewed.json().refreshToken, attempt: 'attempt-0123456789' }
+    const lost = await post('/parent/auth/refresh', asked)
+    const again = await post('/parent/auth/refresh', asked)
+    expect(again.statusCode).toBe(200)
+    expect(again.json().refreshToken).toBe(lost.json().refreshToken)
   })
 
   it('stores only a hash of each sign-in code', async () => {

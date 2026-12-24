@@ -24,22 +24,3 @@ export const LEVEL_GROUPS: { label: string; level: GhanaClass['level']; color: s
   { label: 'Primary',      level: 'Primary',      color: '#15803d', bg: 'rgba(22,163,74,0.08)',  border: 'rgba(22,163,74,0.2)'  },
   { label: 'JHS',          level: 'JHS',          color: '#8B1A1A', bg: 'rgba(139,26,26,0.08)', border: 'rgba(139,26,26,0.2)'  },
 ]
-
-export interface GhanaSubject {
-  name: string
-  code: string
-}
-
-export const GHANA_SUBJECTS: GhanaSubject[] = [
-  { name: 'English Language',          code: 'ENG'  },
-  { name: 'Mathematics',               code: 'MATH' },
-  { name: 'Integrated Science',        code: 'SCI'  },
-  { name: 'Social Studies',            code: 'SOC'  },
-  { name: 'Religious & Moral Education', code: 'RME' },
-  { name: 'Creative Arts & Design',    code: 'CAD'  },
-  { name: 'Information & communication Technology',                 code: 'ICT'  },
-  { name: 'French',                    code: 'FRE'  },
-  { name: 'Ghanaian Language',         code: 'GHL'  },
-  { name: 'Physical Education',        code: 'PE'   },
-  { name: 'Basic Design & Technology', code: 'BDT'  },
-]

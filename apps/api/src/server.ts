@@ -43,7 +43,7 @@ if (!config.PAYSTACK_SECRET_KEY) {
   app.log.warn('PAYSTACK_SECRET_KEY is not set: schools cannot pay for their plan, and parents cannot pay fees online')
 } else {
   // Compare yesterday's online fee payments with Paystack's, once a day.
-  startDailyReconciliation(db, paystackClient(config.PAYSTACK_SECRET_KEY), push, app.log)
+  startDailyReconciliation({ db, paystack: paystackClient(config.PAYSTACK_SECRET_KEY), push, log: app.log })
 }
 
 const shutdown = async (signal: string) => {

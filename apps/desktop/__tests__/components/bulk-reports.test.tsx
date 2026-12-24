@@ -33,7 +33,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   mockCan.mockImplementation((f: string) => f !== 'settings')
   mockApi.getReportJobs.mockResolvedValue([])
-  mockApi.getResultsPublication.mockResolvedValue({ termId: 'term-1', publishedAt: null, reportCards: 0, job: null })
+  mockApi.getResultsPublication.mockResolvedValue({ termId: 'term-1', publishedAt: null, reportCards: 0, changedMarks: 0, job: null })
 })
 
 async function renderIt() {
@@ -77,13 +77,25 @@ describe('background reports', () => {
     mockCan.mockReturnValue(true)
     mockApi.publishResults.mockResolvedValue(job({ kind: 'publish_report_cards', status: 'queued' }))
     mockApi.getResultsPublication
-      .mockResolvedValueOnce({ termId: 'term-1', publishedAt: null, reportCards: 0, job: null })
-      .mockResolvedValue({ termId: 'term-1', publishedAt: '2026-12-07T10:00:00Z', reportCards: 226, job: { id: 'p', status: 'done', progress: 226, total: 226, error: null, createdAt: '', finishedAt: '' } })
+      .mockResolvedValueOnce({ termId: 'term-1', publishedAt: null, reportCards: 0, changedMarks: 0, job: null })
+      .mockResolvedValue({ termId: 'term-1', publishedAt: '2026-12-07T10:00:00Z', reportCards: 226, changedMarks: 0, job: { id: 'p', status: 'done', progress: 226, total: 226, error: null, createdAt: '', finishedAt: '' } })
     await renderIt()
 
     fireEvent.click(await screen.findByRole('button', { name: 'Publish results' }))
     expect(await screen.findByText(/226 report cards/)).toBeInTheDocument()
     expect(mockApi.publishResults).toHaveBeenCalledWith('term-1')
     expect(screen.getByRole('button', { name: 'Unpublish' })).toBeInTheDocument()
+    expect(screen.queryByText(/changed since then/)).not.toBeInTheDocument()
+  })
+
+  it('says when parents have older marks than the school, until it is published again', async () => {
+    mockCan.mockReturnValue(true)
+    const publication = (changedMarks: number) => ({ termId: 'term-1', publishedAt: '2026-12-07T10:00:00Z', reportCards: 226, changedMarks, job: null })
+    mockApi.getResultsPublication.mockResolvedValueOnce(publication(3)).mockResolvedValue(publication(0))
+    mockApi.publishResults.mockResolvedValue(job({ kind: 'publish_report_cards', status: 'queued' }))
+    await renderIt()
+    expect(await screen.findByText(/3 marks have changed since then/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /Publish again/ }))
+    await waitFor(() => expect(screen.queryByText(/changed since then/)).not.toBeInTheDocument())
   })
 })

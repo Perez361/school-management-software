@@ -6,40 +6,18 @@
 // be changed offline.
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import * as SecureStore from 'expo-secure-store'
-import type { CheckoutAnswer } from '../../../packages/shared/src/checkout'
+import type {
+  CheckoutAnswer, ChildAttendance, ChildFees, ChildOverview, CodeSent, Me, OnlineCheckout, ParentNotice, ParentSessionAnswer, ReportCardLink, TermResults,
+} from '../../../packages/shared/src/answers'
+import { refreshTokenOf, renewSignIn, type Renewal, type SavedSignIn } from '../../../packages/shared/src/renewal'
 import { API_URL } from './config'
 
-// ── Shapes (match the API) ──────────────────────────────────────────────────
+// ── What the server answers ─────────────────────────────────────────────────
+// Described once, for the server and both apps, in packages/shared/src/answers.ts.
+// A field that is optional there may be missing in what this phone kept from before it was added.
 
-export interface Child {
-  id: string; name: string; studentNo: string; gender: string; photoUrl: string | null; className: string
-  schoolId: string; schoolName: string; schoolCode: string; schoolLogoUrl: string | null
-}
-export interface Me { parent: { id: string; name: string; phone: string | null }; children: Child[] }
-export interface AttendanceCounts { totalDays: number; present: number; absent: number; late: number; excused: number }
-export interface ChildOverview {
-  id: string; name: string
-  currentTerm: { id: string; name: string; academicYear: string } | null
-  attendance: AttendanceCounts | null
-  owedMinor: number
-  latestResults: { termId: string; termName: string; academicYear: string; average: number | null; position: number | null; classSize: number } | null
-}
-export interface TermResults {
-  termId: string; termName: string; academicYear: string; publishedAt: string
-  average: number | null; position: number | null; classSize: number; className: string
-  results: { subject: string; ca: number; exam: number; total: number; grade: string | null; remark: string | null }[]
-  hasReportCard: boolean
-}
-export interface Attendance { term: { id: string; name: string } | null; counts: AttendanceCounts | null; days: { date: string; status: 'present' | 'absent' | 'late' | 'excused' }[] }
-export interface Invoice {
-  id: string; invoiceNo: string; termName: string; academicYear: string; issuedAt: string | null; dueOn: string | null
-  totalMinor: number; paidMinor: number; balanceMinor: number
-  lines: { description: string; amountMinor: number }[]
-  payments: { receiptNo: string | null; amountMinor: number; method: string; paidAt: string; online: boolean }[]
-}
-export interface Fees { onlinePayments: boolean; pricing: { commissionPercent: number; paystackPercent: number }; invoices: Invoice[] }
-export interface Notice { id: string; kind: 'general' | 'pta' | 'event' | 'emergency'; title: string; body: string; createdAt: string; schoolName: string; className: string | null }
-export interface Checkout { reference: string; authorizationUrl: string; amountMinor: number; feeMinor: number; chargedMinor: number }
+export type { Child, ChildOverview, Me, TermResults } from '../../../packages/shared/src/answers'
+export type { ChildAttendance as Attendance, ChildFees as Fees, ParentNotice as Notice } from '../../../packages/shared/src/answers'
 
 // ── Errors ──────────────────────────────────────────────────────────────────
 
@@ -53,10 +31,10 @@ export const isOffline = (e: unknown) => e instanceof ApiError && e.status === 0
 const REFRESH_KEY = 'parent_refresh_token'
 const CACHE_PREFIX = 'cache:'
 let accessToken: string | null = null
-let refreshing: Promise<boolean> | null = null
+let renewing: Promise<Renewal<ParentSessionAnswer>['outcome']> | null = null
 let onSignedOut: () => void = () => {}
 
-/** Called when the session can't be renewed (signed out elsewhere, or expired). */
+/** Called when the server refuses to renew the session (signed out elsewhere, or expired). */
 export function setSignedOutHandler(fn: () => void) { onSignedOut = fn }
 
 async function send(method: string, path: string, body?: unknown, token?: string | null): Promise<Response> {
@@ -71,9 +49,11 @@ async function send(method: string, path: string, body?: unknown, token?: string
       body: body === undefined ? undefined : JSON.stringify(body),
     })
   } catch {
-    throw new ApiError(0, 'offline', 'No connection. Showing what was last saved on this phone.')
+    throw noConnection()
   }
 }
+
+const noConnection = () => new ApiError(0, 'offline', 'No connection. Showing what was last saved on this phone.')
 
 async function parse<T>(res: Response): Promise<T> {
   if (res.status === 204) return undefined as T
@@ -83,39 +63,44 @@ async function parse<T>(res: Response): Promise<T> {
   return data as T
 }
 
-interface SessionResponse { accessToken: string; refreshToken: string; parent: { id: string; name: string } }
-
-async function adopt(session: SessionResponse) {
-  accessToken = session.accessToken
-  await SecureStore.setItemAsync(REFRESH_KEY, session.refreshToken)
+const savedSignIn: SavedSignIn = {
+  get: () => SecureStore.getItemAsync(REFRESH_KEY),
+  set: (value) => SecureStore.setItemAsync(REFRESH_KEY, value),
+  delete: () => SecureStore.deleteItemAsync(REFRESH_KEY),
 }
 
-/** Renews the session with the saved refresh token. False: the parent must sign in again. */
-export function resumeSession(): Promise<boolean> {
-  refreshing ??= (async () => {
+/** Renews the session with the saved refresh token. One attempt at a time. */
+function renew() {
+  renewing ??= (async () => {
     try {
-      const refreshToken = await SecureStore.getItemAsync(REFRESH_KEY)
-      if (!refreshToken) return false
-      const res = await send('POST', '/parent/auth/refresh', { refreshToken })
-      if (res.status === 401) { await SecureStore.deleteItemAsync(REFRESH_KEY); return false }
-      await adopt(await parse<SessionResponse>(res))
-      return true
+      const renewal = await renewSignIn<ParentSessionAnswer>(savedSignIn, (body) => send('POST', '/parent/auth/refresh', body))
+      if (renewal.outcome === 'renewed') accessToken = renewal.session.accessToken
+      return renewal.outcome
     } finally {
-      refreshing = null
+      renewing = null
     }
   })()
-  return refreshing
+  return renewing
+}
+
+/** On startup. False: the parent must sign in again. (Offline they carry on with what is saved.) */
+export async function resumeSession(): Promise<boolean> {
+  return (await renew()) !== 'ended'
 }
 
 /** Whether a session is saved on this phone (it may still need renewing). */
 export async function hasSavedSession(): Promise<boolean> {
-  return (await SecureStore.getItemAsync(REFRESH_KEY)) !== null
+  return (await savedSignIn.get()) !== null
 }
 
 async function call<T>(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown): Promise<T> {
   let res = await send(method, path, body, accessToken)
-  if (res.status === 401 && await resumeSession().catch(() => false)) res = await send(method, path, body, accessToken)
-  if (res.status === 401) { await signOut(); onSignedOut() }
+  if (res.status === 401) {
+    const outcome = await renew()
+    if (outcome === 'unknown') throw noConnection() // still signed in: it is asked again next time
+    if (outcome === 'renewed') res = await send(method, path, body, accessToken)
+    if (res.status === 401) { await signOut(); onSignedOut() }
+  }
   return parse<T>(res)
 }
 
@@ -136,32 +121,33 @@ async function get<T>(path: string): Promise<{ data: T; saved: boolean }> {
 // ── Calls ───────────────────────────────────────────────────────────────────
 
 export const api = {
-  requestCode: (phone: string) => send('POST', '/parent/auth/request-code', { phone }).then((r) => parse<{ sent: boolean; message: string }>(r)),
+  requestCode: (phone: string) => send('POST', '/parent/auth/request-code', { phone }).then((r) => parse<CodeSent>(r)),
   verifyCode: async (phone: string, code: string) => {
-    const session = await send('POST', '/parent/auth/verify', { phone, code }).then((r) => parse<SessionResponse>(r))
-    await adopt(session)
+    const session = await send('POST', '/parent/auth/verify', { phone, code }).then((r) => parse<ParentSessionAnswer>(r))
+    await savedSignIn.set(session.refreshToken)
+    accessToken = session.accessToken
     return session.parent
   },
   me: () => get<Me>('/parent/me'),
   child: (id: string) => get<ChildOverview>(`/parent/children/${id}`),
-  attendance: (id: string) => get<Attendance>(`/parent/children/${id}/attendance`),
+  attendance: (id: string) => get<ChildAttendance>(`/parent/children/${id}/attendance`),
   results: (id: string) => get<TermResults[]>(`/parent/children/${id}/results`),
-  reportCardLink: (id: string, termId: string) => call<{ url: string; expiresAt: string }>('POST', `/parent/children/${id}/report-cards/${termId}/link`),
-  fees: (id: string) => get<Fees>(`/parent/children/${id}/fees`),
-  startPayment: (invoiceId: string, amountMinor?: number) => call<Checkout>('POST', `/parent/invoices/${invoiceId}/checkout`, amountMinor ? { amountMinor } : {}),
+  reportCardLink: (id: string, termId: string) => call<ReportCardLink>('POST', `/parent/children/${id}/report-cards/${termId}/link`),
+  fees: (id: string) => get<ChildFees>(`/parent/children/${id}/fees`),
+  startPayment: (invoiceId: string, amountMinor?: number) => call<OnlineCheckout>('POST', `/parent/invoices/${invoiceId}/checkout`, amountMinor ? { amountMinor } : {}),
   /** What Paystack says about a payment now; src/payments.ts reads it. */
   checkPayment: (reference: string) => call<CheckoutAnswer>('POST', `/parent/checkouts/${encodeURIComponent(reference)}/check`),
-  notices: () => get<Notice[]>('/parent/notices'),
+  notices: () => get<ParentNotice[]>('/parent/notices'),
   savePushToken: (token: string, platform: 'android' | 'ios') => call<{ saved: boolean }>('PUT', '/parent/push-token', { token, platform }),
   forgetPushToken: (token: string) => call<void>('DELETE', '/parent/push-token', { token }),
 }
 
 /** Signs out on the server and forgets everything kept on this phone. */
 export async function signOut(): Promise<void> {
-  const refreshToken = await SecureStore.getItemAsync(REFRESH_KEY).catch(() => null)
-  if (refreshToken) await send('POST', '/auth/logout', { refreshToken }).catch(() => {})
+  const saved = await savedSignIn.get().catch(() => null)
+  if (saved) await send('POST', '/auth/logout', { refreshToken: refreshTokenOf(saved) }).catch(() => {})
   accessToken = null
-  await SecureStore.deleteItemAsync(REFRESH_KEY).catch(() => {})
+  await savedSignIn.delete().catch(() => {})
   const keys = (await AsyncStorage.getAllKeys().catch(() => [] as readonly string[])).filter((k) => k.startsWith(CACHE_PREFIX))
   if (keys.length) await AsyncStorage.multiRemove(keys).catch(() => {})
 }

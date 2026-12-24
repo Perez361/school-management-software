@@ -107,6 +107,31 @@ export interface ClassSubjects {
   version: Generated<number>;
 }
 
+export interface CreditInUse {
+  amountMinor: number | null;
+  fromInvoiceId: string | null;
+  id: string | null;
+  invoiceId: string | null;
+  paymentId: string | null;
+  receiptNo: string | null;
+  schoolId: string | null;
+  usedAt: Timestamp | null;
+}
+
+export interface CreditUses {
+  amountMinor: number;
+  changeSeq: Generated<number>;
+  createdAt: Generated<Timestamp>;
+  deletedAt: Timestamp | null;
+  id: Generated<string>;
+  invoiceId: string;
+  paymentId: string;
+  schoolId: string;
+  updatedAt: Generated<Timestamp>;
+  usedByUserId: string | null;
+  version: Generated<number>;
+}
+
 export interface Devices {
   activatedBy: string | null;
   appVersion: string | null;
@@ -174,6 +199,22 @@ export interface FeeReconciliations {
   matched: Generated<number>;
   problems: Generated<Json>;
   ranAt: Generated<Timestamp>;
+  schoolId: string;
+  updatedAt: Generated<Timestamp>;
+  version: Generated<number>;
+}
+
+export interface GiveBacks {
+  amountMinor: number;
+  changeSeq: Generated<number>;
+  createdAt: Generated<Timestamp>;
+  deletedAt: Timestamp | null;
+  givenOn: string;
+  id: Generated<string>;
+  method: string;
+  paymentId: string;
+  reason: string;
+  recordedByUserId: string | null;
   schoolId: string;
   updatedAt: Generated<Timestamp>;
   version: Generated<number>;
@@ -276,6 +317,7 @@ export interface Payments {
   notes: string | null;
   paidAt: Generated<Timestamp>;
   paystackReference: string | null;
+  possibleDuplicateOf: string | null;
   receiptNo: string | null;
   recordedByUserId: string | null;
   schoolId: string;
@@ -283,6 +325,14 @@ export interface Payments {
   studentId: string;
   updatedAt: Generated<Timestamp>;
   version: Generated<number>;
+}
+
+export interface PaymentsKept {
+  invoiceId: string | null;
+  keptMinor: Numeric | null;
+  paymentId: string | null;
+  schoolId: string | null;
+  studentId: string | null;
 }
 
 export interface PaystackEvents {
@@ -456,6 +506,7 @@ export interface StudentInvoices {
 }
 
 export interface StudentReportCards {
+  card: Json;
   changeSeq: Generated<number>;
   createdAt: Generated<Timestamp>;
   deletedAt: Timestamp | null;
@@ -466,6 +517,7 @@ export interface StudentReportCards {
   schoolId: string;
   studentId: string;
   termId: string;
+  unannounced: string | null;
   updatedAt: Generated<Timestamp>;
   version: Generated<number>;
 }
@@ -480,6 +532,8 @@ export interface Students {
   deletedAt: Timestamp | null;
   gender: string;
   id: Generated<string>;
+  leavingNote: string | null;
+  leftOn: string | null;
   name: string;
   parentId: string | null;
   phone: string | null;
@@ -593,10 +647,13 @@ export interface DB {
   caScoreEntries: CaScoreEntries;
   classes: Classes;
   classSubjects: ClassSubjects;
+  creditInUse: CreditInUse;
+  creditUses: CreditUses;
   devices: Devices;
   feeCheckouts: FeeCheckouts;
   feeItems: FeeItems;
   feeReconciliations: FeeReconciliations;
+  giveBacks: GiveBacks;
   invoiceBalances: InvoiceBalances;
   invoiceLines: InvoiceLines;
   notices: Notices;
@@ -604,6 +661,7 @@ export interface DB {
   parents: Parents;
   paymentRefunds: PaymentRefunds;
   payments: Payments;
+  paymentsKept: PaymentsKept;
   paystackEvents: PaystackEvents;
   plans: Plans;
   pushTokens: PushTokens;

@@ -130,12 +130,13 @@ describe('subscription banners', () => {
     expect(screen.getByText('Ask your administrator to renew.')).toBeInTheDocument()
   })
 
-  it('covers every page with the lock screen except the subscription page', async () => {
+  it('covers every page with the lock screen except those that still work', async () => {
     const { coveredByLock } = await import('../../components/layout/SubscriptionNotice')
     const locked = summary({ access: 'locked', endsAt: inDays(-20) })
     expect(coveredByLock(locked as never, '/dashboard/')).toBe(true)
     expect(coveredByLock(locked as never, '/subscription/')).toBe(false)
     expect(coveredByLock(locked as never, '/subscription')).toBe(false)
+    expect(coveredByLock(locked as never, '/password/')).toBe(false)
     expect(coveredByLock(summary({ access: 'suspended' }) as never, '/subscription/')).toBe(true)
     expect(coveredByLock(summary({ access: 'read_only' }) as never, '/dashboard/')).toBe(false)
     expect(coveredByLock(null, '/dashboard/')).toBe(false)

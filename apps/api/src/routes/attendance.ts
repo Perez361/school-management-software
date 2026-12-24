@@ -21,8 +21,9 @@ export const attendanceInput = z.object({
  * already had a later one are listed in `keptLater`.
  *
  * A register that waited on a computer (`saveWhatFits`) may name pupils who
- * have since moved class or were never admitted: everyone still in the class
- * is saved and the rest are listed in `leftOut`. Nothing is saved if nobody fits.
+ * have since moved class, left the school or were never admitted: everyone
+ * still in the class is saved and the rest are listed in `leftOut`. Nothing is
+ * saved if nobody fits. A pupil who left still counts up to their last day.
  */
 export async function saveAttendance(
   tx: Tx, actor: Actor, input: z.infer<typeof attendanceInput>,
@@ -33,7 +34,8 @@ export async function saveAttendance(
   const termId = await resolveTermId(tx, input.termId)
   const ids = [...new Set(input.records.map((r) => r.studentId))]
   const inClass = new Set((await tx.selectFrom('students').select('id')
-    .where('id', 'in', ids).where('classId', '=', classId).where('deletedAt', 'is', null).execute()).map((s) => s.id))
+    .where('id', 'in', ids).where('classId', '=', classId).where('deletedAt', 'is', null)
+    .where((eb) => eb.or([eb('status', '=', 'active'), eb('leftOn', '>=', date)])).execute()).map((s) => s.id))
   const missing = ids.filter((id) => !inClass.has(id))
   const leftOut = await whyLeftOut(tx, missing)
   if (missing.length > 0 && !saveWhatFits) throw badRequest('Some students are not in this class', { leftOut })

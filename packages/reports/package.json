@@ -4,8 +4,10 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./arimo": "./src/arimo.ts",
     "./report-cards": "./src/report-cards.ts",
     "./fee-statements": "./src/fee-statements.ts",
+    "./pdf": "./src/pdf.ts",
     "./remarks": "./src/remarks.ts",
     "./text": "./src/text.ts"
   },

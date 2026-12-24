@@ -111,7 +111,9 @@ Total: about 5–7 months for one developer. Phases 7, 8 and 10 can run in paral
 - Tables ported from today: classes, parents, staff, students, subjects, class_subjects, results,
   ca_score_entries, attendance, users. (`CAScore` is not a table any more: the CA total is
   calculated from `ca_score_entries`, as the old app already did. School settings moved onto
-  `schools`; current term/year onto `academic_years` and `terms`.)
+  `schools`; current term/year onto `academic_years` and `terms`.) Since 2026-12-23 results follow
+  the CA scores whenever one changes: the rules are in `packages/shared/src/gradebook.ts`.
+  What pupils owe is worked out in `packages/shared/src/fees.ts` (docs/adr/0003).
 - New tables now: schools, academic_years, terms, plans, subscriptions, devices, refresh_tokens,
   fee_items, student_invoices, invoice_lines, payments, audit_log, plus the `invoice_balances` view.
 - New tables added later, by a migration in the phase that uses them (so they are designed with
@@ -151,7 +153,9 @@ seed runs.
 
 **Technical changes**
 - `apps/api` with **Fastify**, request/response validation with zod schemas from `packages/shared`.
-- Login: access token (15 min) + refresh token (30 days, rotated).
+- Login: access token (15 min) + refresh token (30 days, rotated). Since 2026-12-23 a lost answer to
+  a renewal no longer signs anyone out: the apps ask again (`packages/shared/src/renewal.ts`,
+  `apps/api/src/lib/refresh-tokens.ts`).
 - Tenancy plugin: each request is locked to the logged-in user's school, at the code level and with
   Row-Level Security in the database.
 - Roles: `platform_owner` (you), `school_admin`, `teacher`, `accountant`, `parent`.
@@ -261,7 +265,7 @@ each seeing the other's changes.
   | Attendance | the register taken later wins, pupil by pupil |
   | Scores (CA, exams) | flagged for the admin to choose |
   | Student / parent / staff details | different fields merge; same field → flagged |
-  | Cash payments | always kept, never overwritten; possible duplicates flagged |
+  | Cash payments | always kept, never overwritten; possible duplicates flagged (same pupil, amount and day): asked about at the form, listed on the Billing page if it was offline |
   | Deletes vs. edits | flagged |
 
 - A **Conflicts** screen for the school admin to resolve flagged items.
@@ -296,7 +300,8 @@ correctly, with conflicts showing on the Conflicts screen. Automated sync tests 
   desktop only needs a cache and a queue, and IndexedDB needs no extra Rust or schema to maintain.
   Full row-by-row replication (`/sync/pull`) was not needed for the agreed offline list.
 - **Not offline (as decided):** new charges/invoices, online payments, staff logins, settings,
-  promotion, bulk reports. CA totals on the exam screen update after CA entered offline syncs.
+  promotion, bulk reports. (CA scores still waiting count in the totals on the exam and results
+  screens since 2026-12-23.)
 - Tested: 6 API sync tests, 9 desktop offline tests, and in the browser: server stopped →
   attendance taken → "Offline · 1 waiting" → server back → synced by itself, data correct.
 
@@ -408,7 +413,8 @@ parent at the desk; the app reuses the same server flow.
 - Each payment charges the parent the invoice amount **plus Paystack's fee**; the platform's
   **1.5%** goes to the main account, the rest settles to the school.
 - Daily **reconciliation** job compares Paystack's records with yours and flags differences.
-- Refunds through Paystack's refund API, admin only, recorded in the audit log.
+- ~~Refunds through Paystack's refund API, admin only, recorded in the audit log.~~ Schools give money
+  back themselves and record it, admin only (docs/adr/0005).
 
 **Done when:** a test payer pays a test invoice in Paystack test mode; the school's balance,
 receipt, and reconciliation report are all correct.
@@ -416,8 +422,14 @@ receipt, and reconciliation report are all correct.
 **Status (2026-12-07):** built and tested against a stand-in for Paystack (API, desktop and
 database tests). The real test-mode payment waits for a Paystack **test** secret key in `.env`
 and on Render. Built: payout account → subaccount (Settings), "Take online payment" on an invoice,
-webhook + check + return-page confirmation, refunds (admin), daily reconciliation, and
+webhook + check + return-page confirmation, daily reconciliation, and
 notifications for payments received and problems found.
+
+**Added 2026-12-23:** a pupil's credit can be used on another of their bills, and taken off again
+(administrators and accountants; docs/adr/0004). Refunds through Paystack were removed, because they
+would come out of the platform's money: the school gives money back itself, all or part of a payment,
+and an administrator records it (docs/adr/0005). Not built yet: using credit on a brother's or
+sister's bill.
 
 **Your decisions**
 - ✅ **D12. Where school money goes:** a Paystack subaccount per school; money settles straight to
@@ -454,6 +466,9 @@ the worker runs inside the API process because Render's free plan has no backgro
 (`pnpm --filter @sms/api worker` runs it separately later). Templates live in `packages/reports`,
 shared with the desktop. Until the R2 keys are set, files go to the server's disk (lost at each deploy
 on Render). Publishing a term's results builds each student's card for the parents' app.
+
+**Changed 2026-12-23:** parents see the marks as published, in the app and on the PDF, until the school
+publishes again ([ADR 0002](adr/0002-parents-see-marks-as-published.md)).
 
 **Your decisions**
 - ✅ **D15. File storage provider** (PDFs, logos, student photos). **Decided 2026-12-06: Cloudflare R2.**

@@ -34,9 +34,11 @@ export interface BuildOptions {
   push?: Push
   /** Text messages; by default Arkesel when SMS_API_KEY is set, else logged (not in production). Tests pass a fake. */
   sms?: Sms | null
+  /** Hears of every route as it is added (tests check that each one's answer is described). */
+  onRoute?: (method: string, path: string) => void
 }
 
-export async function buildApp({ config, db, authRateLimit = 10, logger, paystack, accessCacheMs, storage, onReportQueued, push, sms }: BuildOptions) {
+export async function buildApp({ config, db, authRateLimit = 10, logger, paystack, accessCacheMs, storage, onReportQueued, push, sms, onRoute }: BuildOptions) {
   const app = Fastify({
     logger: logger ?? {
       level: config.LOG_LEVEL,
@@ -54,6 +56,8 @@ export async function buildApp({ config, db, authRateLimit = 10, logger, paystac
   app.setErrorHandler(errorHandler)
   app.setNotFoundHandler((request, reply) =>
     reply.status(404).send({ error: { code: 'not_found', message: `No route ${request.method} ${request.url}` } }))
+
+  if (onRoute) app.addHook('onRoute', ({ method, url }) => [method].flat().forEach((m) => onRoute(m, url)))
 
   await app.register(helmet)
   await app.register(cors, {

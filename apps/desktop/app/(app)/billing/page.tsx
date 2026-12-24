@@ -5,8 +5,9 @@ import { useSearchParams } from 'next/navigation'
 import { useRouter } from 'next/navigation'
 import { Plus, AlertCircle, CheckCircle, TrendingUp, Filter, Search } from 'lucide-react'
 import { CediReceipt } from '@/components/CediIcons'
-import { api, Invoice, Class, FeeSummary } from '@/lib/api'
-import { toTitleCase } from '@/lib/utils'
+import { addBills, collectionRate, owedOn, paidOver } from '@sms/shared/fees'
+import { api, Invoice, Class } from '@/lib/api'
+import { tidyName } from '@/lib/utils'
 import { useAuth } from '@/lib/auth-context'
 import { useLiveData } from '@/lib/live-data'
 import { useLoad } from '@/lib/use-load'
@@ -14,6 +15,7 @@ import { TermSelect, useSelectedTerm } from '@/lib/terms'
 import { formatAmount } from '@/lib/format'
 import Pagination from '@/components/Pagination'
 import FeeItemsPanel from './FeeItemsPanel'
+import DuplicatePaymentsPanel from './DuplicatePaymentsPanel'
 import PaymentCheckPanel from './PaymentCheckPanel'
 
 const PAGE_SIZE = 20
@@ -27,8 +29,8 @@ export default function BillingPage() {
   const searchParams = useSearchParams()
 
   const [classes, setClasses]   = useState<Class[]>([])
-  const [payments, setPayments] = useState<Invoice[]>([])
-  const [summary, setSummary]   = useState<FeeSummary>({ termId: '', totalMinor: 0, collectedMinor: 0, outstandingMinor: 0, invoiceCount: 0 })
+  /** Every bill of the term, in the class if one is chosen. */
+  const [bills, setBills]       = useState<Invoice[]>([])
   const [showFees, setShowFees] = useState(false)
 
   const [classFilter,  setClassFilter]  = useState(searchParams.get('classId') ?? '')
@@ -39,24 +41,24 @@ export default function BillingPage() {
 
   const loaded = useLoad(async () => {
     if (!termId) return
-    const classId = classFilter || undefined
-    const status = statusFilter === 'paid' ? 'paid' : statusFilter === 'owing' ? undefined : 'all'
     await Promise.allSettled([
       api.getClasses().then(setClasses),
-      api.getInvoices({ termId, classId, status }).then((rows) =>
-        setPayments(statusFilter === 'owing' ? rows.filter((r) => r.balanceMinor > 0) : rows)),
-      api.getFeeSummary({ termId, classId }).then(setSummary),
+      api.getInvoices({ termId, classId: classFilter || undefined }).then(setBills),
     ])
-  }, [classFilter, termId, statusFilter], { live: true })
+  }, [classFilter, termId], { live: true })
   // No term yet means the calendar is still loading.
   const loading = loaded.loading || !termId
 
-  const collectionRate = summary.totalMinor > 0 ? Math.round((summary.collectedMinor / summary.totalMinor) * 100) : 0
+  // Added up from the bills below, so the totals include payments still waiting to be sent, as the list does.
+  const totals = addBills(bills)
+  const rate = collectionRate(totals)
+  const owing = bills.filter((b) => owedOn(b) > 0)
+  const listed = statusFilter === 'owing' ? owing : statusFilter === 'paid' ? bills.filter((b) => owedOn(b) === 0) : bills
   const isFiltered = !!(classFilter || statusFilter || searchQuery)
 
   const searched = searchQuery.trim()
-    ? payments.filter(p => p.studentName.toLowerCase().includes(searchQuery.toLowerCase()) || p.invoiceNo.toLowerCase().includes(searchQuery.toLowerCase()) || p.studentNo.toLowerCase().includes(searchQuery.toLowerCase()))
-    : payments
+    ? listed.filter(p => p.studentName.toLowerCase().includes(searchQuery.toLowerCase()) || p.invoiceNo.toLowerCase().includes(searchQuery.toLowerCase()) || p.studentNo.toLowerCase().includes(searchQuery.toLowerCase()))
+    : listed
   const totalPages = Math.ceil(searched.length / PAGE_SIZE)
   const paged = searched.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
 
@@ -91,33 +93,34 @@ export default function BillingPage() {
       <div style={{ padding: 'clamp(12px,3vw,24px) clamp(16px,4vw,32px)', display: 'flex', flexDirection: 'column', gap: 'clamp(10px,2vw,16px)' }}>
 
         <PaymentCheckPanel />
+        <DuplicatePaymentsPanel onSettled={bump} />
         {showFees && termId && <FeeItemsPanel termId={termId} classes={classes} onBilled={bump} />}
 
         {/* Summary Cards */}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(160px,1fr))', gap: 'clamp(8px,2vw,12px)' }}>
           <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 14, padding: 'clamp(14px,3vw,20px) clamp(14px,3vw,22px)' }}>
             <div style={{ fontFamily: 'var(--font-body)', fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 6 }}>Total Billed</div>
-            <div style={{ fontFamily: 'var(--font-heading)', fontSize: 'clamp(18px,3vw,26px)', fontWeight: 700, color: 'var(--navy)' }}>GH₵ {formatAmount(summary.totalMinor)}</div>
-            <div style={{ fontFamily: 'var(--font-body)', fontSize: 11, color: 'var(--text-muted)', marginTop: 4 }}>{summary.invoiceCount} invoice{summary.invoiceCount !== 1 ? 's' : ''}</div>
+            <div style={{ fontFamily: 'var(--font-heading)', fontSize: 'clamp(18px,3vw,26px)', fontWeight: 700, color: 'var(--navy)' }}>GH₵ {formatAmount(totals.totalMinor)}</div>
+            <div style={{ fontFamily: 'var(--font-body)', fontSize: 11, color: 'var(--text-muted)', marginTop: 4 }}>{bills.length} invoice{bills.length !== 1 ? 's' : ''}</div>
           </div>
           <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderLeft: '3px solid #16a34a', borderRadius: 14, padding: 'clamp(14px,3vw,20px) clamp(14px,3vw,22px)' }}>
             <div style={{ fontFamily: 'var(--font-body)', fontSize: 11, color: '#15803d', textTransform: 'uppercase', letterSpacing: '0.06em', fontWeight: 700, marginBottom: 6 }}>Collected</div>
-            <div style={{ fontFamily: 'var(--font-heading)', fontSize: 'clamp(18px,3vw,26px)', fontWeight: 700, color: 'var(--navy)' }}>GH₵ {formatAmount(summary.collectedMinor)}</div>
-            <div style={{ fontFamily: 'var(--font-body)', fontSize: 11, color: '#15803d', marginTop: 4 }}>{payments.filter(p => p.balanceMinor <= 0).length} fully paid</div>
+            <div style={{ fontFamily: 'var(--font-heading)', fontSize: 'clamp(18px,3vw,26px)', fontWeight: 700, color: 'var(--navy)' }}>GH₵ {formatAmount(totals.collectedMinor)}</div>
+            <div style={{ fontFamily: 'var(--font-body)', fontSize: 11, color: '#15803d', marginTop: 4 }}>{bills.length - owing.length} fully paid{totals.overpaidMinor > 0 && ` · includes GH₵ ${formatAmount(totals.overpaidMinor)} paid over`}</div>
           </div>
           <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderLeft: '3px solid #dc2626', borderRadius: 14, padding: 'clamp(14px,3vw,20px) clamp(14px,3vw,22px)' }}>
             <div style={{ fontFamily: 'var(--font-body)', fontSize: 11, color: '#b91c1c', textTransform: 'uppercase', letterSpacing: '0.06em', fontWeight: 700, marginBottom: 6 }}>Outstanding</div>
-            <div style={{ fontFamily: 'var(--font-heading)', fontSize: 'clamp(18px,3vw,26px)', fontWeight: 700, color: 'var(--navy)' }}>GH₵ {formatAmount(summary.outstandingMinor)}</div>
-            <div style={{ fontFamily: 'var(--font-body)', fontSize: 11, color: '#b91c1c', marginTop: 4 }}>{payments.filter(p => p.balanceMinor > 0).length} with balance</div>
+            <div style={{ fontFamily: 'var(--font-heading)', fontSize: 'clamp(18px,3vw,26px)', fontWeight: 700, color: 'var(--navy)' }}>GH₵ {formatAmount(totals.outstandingMinor)}</div>
+            <div style={{ fontFamily: 'var(--font-body)', fontSize: 11, color: '#b91c1c', marginTop: 4 }}>{owing.length} with balance</div>
           </div>
           <div style={{ background: 'linear-gradient(135deg,var(--navy) 0%,var(--navy-light) 100%)', border: '1px solid rgba(201,168,76,0.2)', borderRadius: 14, padding: 'clamp(14px,3vw,20px) clamp(14px,3vw,22px)' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
               <TrendingUp size={14} color="var(--gold)" />
               <span style={{ fontFamily: 'var(--font-body)', fontSize: 11, color: 'var(--on-crimson-faint)', textTransform: 'uppercase', letterSpacing: '0.06em', fontWeight: 600 }}>Collection Rate</span>
             </div>
-            <div style={{ fontFamily: 'var(--font-heading)', fontSize: 'clamp(18px,3vw,26px)', fontWeight: 700, color: 'var(--gold-light)' }}>{collectionRate}%</div>
+            <div style={{ fontFamily: 'var(--font-heading)', fontSize: 'clamp(18px,3vw,26px)', fontWeight: 700, color: 'var(--gold-light)' }}>{rate === null ? '—' : `${rate}%`}</div>
             <div style={{ marginTop: 8, height: 4, background: 'rgba(201,168,76,0.15)', borderRadius: 2, overflow: 'hidden' }}>
-              <div style={{ width: `${collectionRate}%`, height: '100%', background: 'var(--gold)', borderRadius: 2 }} />
+              <div style={{ width: `${rate ?? 0}%`, height: '100%', background: 'var(--gold)', borderRadius: 2 }} />
             </div>
           </div>
         </div>
@@ -192,7 +195,7 @@ export default function BillingPage() {
                       ))}
                     </tr>
                   ))
-                ) : payments.length === 0 ? (
+                ) : searched.length === 0 ? (
                   <tr>
                     <td colSpan={8} style={{ textAlign: 'center', padding: '48px 20px' }}>
                       <CediReceipt size={24} color="var(--gold)" style={{ opacity: 0.4, display: 'block', margin: '0 auto 14px' }} />
@@ -205,9 +208,9 @@ export default function BillingPage() {
                     <td style={{ padding: '11px 14px' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
                         <div style={{ width: 30, height: 30, borderRadius: '50%', background: 'var(--gold-pale)', border: '1px solid var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: 'var(--font-body)', fontSize: 10, fontWeight: 700, color: 'var(--navy)', flexShrink: 0 }}>
-                          {toTitleCase(p.studentName).split(' ').map(n => n[0]).join('').slice(0, 2)}
+                          {tidyName(p.studentName).split(' ').map(n => n[0]).join('').slice(0, 2)}
                         </div>
-                        <span style={{ fontFamily: 'var(--font-body)', fontSize: 13, fontWeight: 600, color: 'var(--navy)', whiteSpace: 'nowrap' }}>{toTitleCase(p.studentName)}</span>
+                        <span style={{ fontFamily: 'var(--font-body)', fontSize: 13, fontWeight: 600, color: 'var(--navy)', whiteSpace: 'nowrap' }}>{tidyName(p.studentName)}</span>
                       </div>
                     </td>
                     <td style={{ padding: '11px 14px' }}><span className="badge badge-blue">{p.className}</span></td>
@@ -215,9 +218,11 @@ export default function BillingPage() {
                     <td style={{ padding: '11px 14px', fontSize: 13, color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>{p.termName}</td>
                     <td style={{ padding: '11px 14px' }}><span style={{ fontFamily: 'var(--font-heading)', fontSize: 13, fontWeight: 600, color: 'var(--navy)' }}>{formatAmount(p.totalMinor)}</span></td>
                     <td style={{ padding: '11px 14px' }}><span style={{ fontFamily: 'var(--font-heading)', fontSize: 13, fontWeight: 600, color: '#15803d' }}>{formatAmount(p.paidMinor)}</span></td>
-                    <td style={{ padding: '11px 14px' }}><span style={{ fontFamily: 'var(--font-heading)', fontSize: 13, fontWeight: 600, color: p.balanceMinor > 0 ? '#b91c1c' : '#15803d' }}>{formatAmount(p.balanceMinor)}</span></td>
+                    <td style={{ padding: '11px 14px' }}><span style={{ fontFamily: 'var(--font-heading)', fontSize: 13, fontWeight: 600, color: owedOn(p) > 0 ? '#b91c1c' : '#15803d' }}>{formatAmount(owedOn(p))}</span>
+                      {paidOver(p) > 0 && <div style={{ fontSize: 11, color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>{formatAmount(paidOver(p))} paid over</div>}
+                    </td>
                     <td style={{ padding: '11px 14px' }}>
-                      {p.balanceMinor <= 0
+                      {owedOn(p) === 0
                         ? <span className="status-paid"><CheckCircle size={11} /> Paid</span>
                         : <span className="status-owing"><AlertCircle size={11} /> Owing</span>}
                     </td>
@@ -226,7 +231,7 @@ export default function BillingPage() {
               </tbody>
             </table>
           </div>
-          <Pagination page={page} totalPages={totalPages} totalItems={payments.length} pageSize={PAGE_SIZE} onPage={setPage} />
+          <Pagination page={page} totalPages={totalPages} totalItems={searched.length} pageSize={PAGE_SIZE} onPage={setPage} />
         </div>
       </div>
     </div>

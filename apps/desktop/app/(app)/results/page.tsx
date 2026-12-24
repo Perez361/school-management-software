@@ -2,28 +2,12 @@
 import { useState, useEffect } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { Trophy, BarChart2 } from 'lucide-react'
+import { averageOf, ordinal, rankClass } from '@sms/shared/gradebook'
 import RankBadge from '@/components/RankBadge'
 import { api, Class, Result } from '@/lib/api'
-import { toTitleCase } from '@/lib/utils'
+import { tidyName } from '@/lib/utils'
 import { useLoad } from '@/lib/use-load'
 import { TermSelect, useSelectedTerm, useTerms } from '@/lib/terms'
-
-// Ties share a position (1, 2, 2, 4), the same as on report cards.
-function rankStudents(results: Result[]) {
-  const map: Record<string, { studentId: string; name: string; total: number; count: number }> = {}
-  for (const r of results) {
-    if (!map[r.studentId]) map[r.studentId] = { studentId: r.studentId, name: toTitleCase(r.studentName), total: 0, count: 0 }
-    map[r.studentId].total += r.total; map[r.studentId].count++
-  }
-  const arr = Object.values(map).map(s => ({ ...s, avg: s.count > 0 ? s.total / s.count : 0 }))
-  arr.sort((a, b) => b.avg - a.avg)
-  let position = 0
-  return arr.map((s, i) => {
-    if (i === 0 || Math.round(s.avg * 100) !== Math.round(arr[i - 1].avg * 100)) position = i + 1
-    return { ...s, position }
-  })
-}
-function getPositionSuffix(n: number) { const s = ['th','st','nd','rd']; const v = n % 100; return n + (s[(v-20)%10] || s[v] || s[0]) }
 
 const selStyle: React.CSSProperties = { padding: '9px 13px', background: 'var(--surface-2)', border: '1.5px solid var(--border)', borderRadius: 9, fontFamily: 'var(--font-body)', fontSize: 13, color: 'var(--text-primary)', outline: 'none', width: '100%' }
 
@@ -47,9 +31,10 @@ export default function ResultsPage() {
   }, [classId, termId], { live: true })
   const loading = loaded.loading && !!classId && !!termId
 
-  const rankings = rankStudents(results)
+  const names = new Map(results.map(r => [r.studentId, tidyName(r.studentName)]))
+  const rankings = rankClass(results).map(s => ({ ...s, name: names.get(s.studentId) ?? '' }))
   const gradeDistribution = results.reduce((acc, r) => { acc[r.grade] = (acc[r.grade] || 0) + 1; return acc }, {} as Record<string, number>)
-  const avgScore = results.length > 0 ? results.reduce((s, r) => s + r.total, 0) / results.length : 0
+  const avgScore = averageOf(results.map(r => r.total)) ?? 0
 
   function handleFilter(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault()
@@ -127,17 +112,17 @@ export default function ResultsPage() {
                   </div>
                 </div>
                 {rankings.map((r, i) => {
-                  const scoreColor = r.avg >= 80 ? '#15803d' : r.avg >= 60 ? '#C9A84C' : r.avg >= 40 ? '#d97706' : '#b91c1c'
+                  const scoreColor = r.average >= 80 ? '#15803d' : r.average >= 60 ? '#C9A84C' : r.average >= 40 ? '#d97706' : '#b91c1c'
                   return (
                     <div key={r.studentId} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 18px', borderBottom: i < rankings.length - 1 ? '1px solid var(--border-soft)' : 'none', background: r.position === 1 ? 'rgba(201,168,76,0.04)' : 'transparent' }}>
                       <RankBadge position={r.position} />
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <div style={{ fontFamily: 'var(--font-body)', fontSize: 12, fontWeight: 600, color: 'var(--navy)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.name}</div>
-                        <div style={{ fontFamily: 'var(--font-body)', fontSize: 10, color: 'var(--text-muted)' }}>{r.count} subject{r.count !== 1 ? 's' : ''}</div>
+                        <div style={{ fontFamily: 'var(--font-body)', fontSize: 10, color: 'var(--text-muted)' }}>{r.subjects} subject{r.subjects !== 1 ? 's' : ''}</div>
                       </div>
                       <div style={{ textAlign: 'right', flexShrink: 0 }}>
-                        <div style={{ fontFamily: 'var(--font-heading)', fontSize: 14, fontWeight: 700, color: scoreColor }}>{r.avg.toFixed(1)}%</div>
-                        <div style={{ fontFamily: 'var(--font-body)', fontSize: 10, color: 'var(--text-muted)' }}>{getPositionSuffix(r.position)}</div>
+                        <div style={{ fontFamily: 'var(--font-heading)', fontSize: 14, fontWeight: 700, color: scoreColor }}>{r.average.toFixed(1)}%</div>
+                        <div style={{ fontFamily: 'var(--font-body)', fontSize: 10, color: 'var(--text-muted)' }}>{ordinal(r.position)}</div>
                       </div>
                     </div>
                   )
@@ -168,11 +153,11 @@ export default function ResultsPage() {
                         const g = gm[r.grade] || gm['F']
                         return (
                           <tr key={r.id} style={{ borderBottom: i < results.length - 1 ? '1px solid var(--border-soft)' : 'none' }}>
-                            <td style={{ padding: '10px 14px', fontSize: 13, fontWeight: 600, color: 'var(--navy)', whiteSpace: 'nowrap' }}>{toTitleCase(r.studentName)}</td>
+                            <td style={{ padding: '10px 14px', fontSize: 13, fontWeight: 600, color: 'var(--navy)', whiteSpace: 'nowrap' }}>{tidyName(r.studentName)}</td>
                             <td style={{ padding: '10px 14px', fontSize: 12, color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>{r.subjectName}</td>
                             <td style={{ padding: '10px 14px', fontSize: 13, color: 'var(--navy)' }}>{r.ca}</td>
                             <td style={{ padding: '10px 14px', fontSize: 13, color: 'var(--navy)' }}>{r.exam}</td>
-                            <td style={{ padding: '10px 14px' }}><span style={{ fontFamily: 'var(--font-heading)', fontSize: 14, fontWeight: 700, color: r.total >= 60 ? '#15803d' : '#b91c1c' }}>{r.total}</span></td>
+                            <td style={{ padding: '10px 14px' }}><span style={{ fontFamily: 'var(--font-heading)', fontSize: 14, fontWeight: 700, color: r.total >= 60 ? '#15803d' : '#b91c1c' }}>{r.total.toFixed(1)}</span></td>
                             <td style={{ padding: '10px 14px' }}><span style={{ background: g.bg, color: g.color, fontSize: 11, fontWeight: 700, padding: '3px 10px', borderRadius: 20 }}>{r.grade}</span></td>
                           </tr>
                         )

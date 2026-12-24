@@ -25,6 +25,7 @@
 // the pupils, and a refusal is not stored: they can correct it, or the same
 // change can still be sent as one that waited.
 import type { Database, Tx } from '@sms/db'
+import type { LeftOut } from '@sms/shared/answers'
 import { can, type Feature } from '@sms/shared/permissions'
 import type { FastifyRequest } from 'fastify'
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod'
@@ -33,7 +34,7 @@ import { z } from 'zod'
 import { writeAudit, type Actor } from '../lib/actor.js'
 import { AppError, asRefusal, badRequest, forbidden, notFound } from '../lib/errors.js'
 import { notifyPaymentReceived, type Push } from '../lib/push.js'
-import type { LeftOut } from '../lib/queries.js'
+import { mustExist } from '../lib/queries.js'
 import { addCAEntries, caEntriesInput, resultsInput, saveResults } from './assessment.js'
 import { attendanceInput, saveAttendance } from './attendance.js'
 import { billStudent, invoiceInput, paymentInput, recordPayment } from './fees.js'
@@ -194,6 +195,22 @@ const KINDS = {
     }),
     async apply(tx, actor, { studentId, ...data }) {
       await writeAudit(tx, actor, { action: 'payment.cash_handed_back', entity: 'students', entityId: studentId, data })
+      return applied({ recorded: true })
+    },
+  }),
+  /** A refused payment that was the same money as one already recorded: also accounted for. */
+  'payment.alreadyRecorded': kind({
+    feature: 'billing',
+    input: z.object({
+      /** The payment that was already recorded. */
+      paymentId: z.uuid(),
+      amountMinor: z.number().int().positive(),
+      /** The refused payment's change. */
+      refusedOpId: z.uuid().optional(),
+    }),
+    async apply(tx, actor, { paymentId, ...data }) {
+      await mustExist(tx, 'payments', paymentId, 'Payment')
+      await writeAudit(tx, actor, { action: 'payment.already_recorded', entity: 'payments', entityId: paymentId, data })
       return applied({ recorded: true })
     },
   }),

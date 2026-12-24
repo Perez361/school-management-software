@@ -70,6 +70,12 @@ export function can(role: string | undefined | null, feature: Feature): boolean 
   return appRole ? PERMISSIONS[appRole].includes(feature) : false
 }
 
+/** Everything `role` may use, for telling an app at sign-in. */
+export function featuresOf(role: string | undefined | null): Feature[] {
+  const appRole = toAppRole(role)
+  return appRole ? [...PERMISSIONS[appRole]] : []
+}
+
 /** Nav items visible to a given role. */
 export function allowedRoutes(role: string | undefined | null): Set<string> {
   const appRole = toAppRole(role)

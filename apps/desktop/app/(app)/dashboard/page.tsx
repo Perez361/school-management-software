@@ -7,6 +7,7 @@ import { useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { ArrowDown, ArrowUp, ArrowUpRight, ChevronRight } from 'lucide-react'
+import { addBills, collectionRate } from '@sms/shared/fees'
 import RankBadge from '@/components/RankBadge'
 import { api, type Dashboard, type Payment } from '@/lib/api'
 import { useAuth } from '@/lib/auth-context'
@@ -51,8 +52,6 @@ function schoolOrder(name: string): number {
   return 5
 }
 
-const rateOf = (collected: number, owed: number) => (collected + owed > 0 ? Math.round((collected / (collected + owed)) * 100) : null)
-
 export default function DashboardPage() {
   const router = useRouter()
   const { user, can } = useAuth()
@@ -76,7 +75,7 @@ export default function DashboardPage() {
     const fees = dashboard?.feesByClass.find((f) => f.classId === c.classId)
     const collected = fees?.collectedMinor ?? 0
     const owed = fees?.outstandingMinor ?? 0
-    return { id: c.classId, name: c.className, students: c.students, collected, owed, rate: rateOf(collected, owed) }
+    return { id: c.classId, name: c.className, students: c.students, collected, owed, rate: fees ? collectionRate(fees) : null }
   })
   const value = (r: ClassRow): number | string => {
     switch (sort.key) {
@@ -101,10 +100,9 @@ export default function DashboardPage() {
     </th>
   )
 
-  const collected = dashboard?.fees.collectedMinor ?? 0
-  const outstanding = dashboard?.fees.outstandingMinor ?? 0
-  const rate = rateOf(collected, outstanding) ?? 0
-  const totals = rows.reduce((t, r) => ({ students: t.students + r.students, collected: t.collected + r.collected, owed: t.owed + r.owed }), { students: 0, collected: 0, owed: 0 })
+  const fees = dashboard?.fees ?? addBills([])
+  const rate = collectionRate(fees)
+  const paidOver = fees.overpaidMinor > 0 ? ` · incl. ${formatAmount(fees.overpaidMinor)} paid over` : ''
   const classLink = (id: string) => (billing ? `/billing?classId=${id}` : `/results?classId=${id}`)
   const termLabel = currentTerm?.label ?? 'No current term'
 
@@ -114,8 +112,8 @@ export default function DashboardPage() {
     { label: 'Classes', value: dashboard ? String(dashboard.totals.classes) : '—', note: 'running', href: '/classes' },
     { label: 'Parents', value: dashboard ? dashboard.totals.parents.toLocaleString() : '—', note: 'registered', href: '/parents' },
     ...(billing ? [
-      { label: 'Fees Collected', value: formatAmount(collected), note: `GH₵ · ${rate}% of billed`, href: '/billing', bar: rate },
-      { label: 'Outstanding', value: formatAmount(outstanding), note: 'GH₵ · view unpaid', href: '/billing?status=owing' },
+      { label: 'Fees Collected', value: dashboard ? formatAmount(fees.collectedMinor) : '—', note: rate !== null ? `GH₵ · ${rate}% of billed${paidOver}` : dashboard ? 'nothing billed' : 'GH₵', href: '/billing', bar: rate ?? 0 },
+      { label: 'Outstanding', value: dashboard ? formatAmount(fees.outstandingMinor) : '—', note: 'GH₵ · view unpaid', href: '/billing?status=owing' },
     ] : []),
   ]
 
@@ -210,10 +208,10 @@ export default function DashboardPage() {
               <tfoot>
                 <tr>
                   <td style={foot}>All classes</td>
-                  <td style={{ ...foot, ...num }}>{totals.students}</td>
-                  {billing && <td style={{ ...foot, ...num }}>{formatAmount(totals.collected)}</td>}
-                  {billing && <td style={{ ...foot, ...num }}>{formatAmount(totals.owed)}</td>}
-                  {billing && <td style={foot}>{rate}%</td>}
+                  <td style={{ ...foot, ...num }}>{rows.reduce((n, r) => n + r.students, 0)}</td>
+                  {billing && <td style={{ ...foot, ...num }}>{formatAmount(fees.collectedMinor)}</td>}
+                  {billing && <td style={{ ...foot, ...num }}>{formatAmount(fees.outstandingMinor)}</td>}
+                  {billing && <td style={foot}>{rate === null ? '—' : `${rate}%`}</td>}
                   <td style={foot} />
                 </tr>
               </tfoot>

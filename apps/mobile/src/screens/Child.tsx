@@ -3,6 +3,8 @@
 import * as WebBrowser from 'expo-web-browser'
 import { useCallback, useEffect, useState } from 'react'
 import { Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { owedOn, paidOver } from '../../../../packages/shared/src/fees'
+import { leftMark } from '../../../../packages/shared/src/people'
 import { api, isOffline, type Attendance, type ChildOverview, type Fees, type TermResults } from '../api'
 import { APP_SCHEME } from '../config'
 import { cedis, day, firstName, ordinal } from '../format'
@@ -72,6 +74,7 @@ function Overview({ id, name, onTab }: { id: string; name: string; onTab: (t: Ch
   const { data, saved, error, control } = useLoad<ChildOverview>(fetcher)
   if (!data && !error) return <Loading />
   const att = data?.attendance
+  const left = leftMark(data?.status ?? 'active')
   const rate = att && att.totalDays > 0 ? Math.round((att.present / att.totalDays) * 100) : null
   return (
     <Page control={control} saved={saved} error={error}>
@@ -79,7 +82,11 @@ function Overview({ id, name, onTab }: { id: string; name: string; onTab: (t: Ch
         <>
           <Card>
             <Text style={local.big}>{name}</Text>
-            <Text style={ui.muted}>{data.currentTerm ? `${data.currentTerm.name} · ${data.currentTerm.academicYear}` : 'No current term'}</Text>
+            <Text style={ui.muted}>
+              {left ? `${left} · ${data.leftOn ? `last day ${day(data.leftOn)}` : 'no longer at the school'}`
+                : data.currentTerm ? `${data.currentTerm.name} · ${data.currentTerm.academicYear}` : 'No current term'}
+            </Text>
+            {left && <Text style={[ui.muted, { marginTop: 6 }]}>Their results and fees stay here. You won’t get school notices for them.</Text>}
           </Card>
           <Card>
             <SectionTitle>Fees</SectionTitle>
@@ -89,16 +96,19 @@ function Overview({ id, name, onTab }: { id: string; name: string; onTab: (t: Ch
                 <View style={{ marginTop: 10 }}><Button title="See fees and pay" onPress={() => onTab('fees')} /></View>
               </>
             ) : <Text style={[local.amount, { color: colors.green }]}>Nothing owed</Text>}
+            {data.creditMinor > 0 && <Text style={[ui.muted, { marginTop: 8 }]}>Credit with the school: {cedis(data.creditMinor)}</Text>}
           </Card>
-          <Card>
-            <SectionTitle>Attendance this term</SectionTitle>
-            {att && att.totalDays > 0 ? (
-              <>
-                <Text style={local.amount}>{rate}% present</Text>
-                <Text style={ui.muted}>{att.present} of {att.totalDays} days · {att.absent} absent · {att.late} late</Text>
-              </>
-            ) : <Text style={ui.muted}>No attendance recorded yet this term.</Text>}
-          </Card>
+          {(!left || (att && att.totalDays > 0)) && (
+            <Card>
+              <SectionTitle>Attendance this term</SectionTitle>
+              {att && att.totalDays > 0 ? (
+                <>
+                  <Text style={local.amount}>{rate}% present</Text>
+                  <Text style={ui.muted}>{att.present} of {att.totalDays} days · {att.absent} absent · {att.late} late</Text>
+                </>
+              ) : <Text style={ui.muted}>No attendance recorded yet this term.</Text>}
+            </Card>
+          )}
           <Card>
             <SectionTitle>Results</SectionTitle>
             {data.latestResults ? (
@@ -245,6 +255,26 @@ function FeesTab({ id, name }: { id: string; name: string }) {
   return (
     <Page control={control} saved={saved} error={error}>
       {data?.invoices.length === 0 && <Card><Text style={ui.muted}>No fees billed yet.</Text></Card>}
+      {data && data.creditMinor > 0 && (
+        <Card>
+          <Text style={local.cardTitle}>Credit with the school: {cedis(data.creditMinor)}</Text>
+          <Text style={[ui.muted, { marginBottom: 6 }]}>Money your bills didn’t need. The school is keeping it for you. Ask them to use it on another bill or to give it back.</Text>
+          {data.credits.map((c, i) => (
+            <Row key={i} value={cedis(c.amountMinor)}
+              label={c.invoiceNo ? `Paid over on ${c.invoiceNo}` : [c.receiptNo ?? 'Payment', c.paidAt && day(c.paidAt)].filter(Boolean).join(' · ')} />
+          ))}
+        </Card>
+      )}
+      {!!data?.givenBack?.length && (
+        <Card>
+          <Text style={local.cardTitle}>Given back to you</Text>
+          <Text style={[ui.muted, { marginBottom: 6 }]}>The school recorded giving you this money. If you did not receive it, contact them.</Text>
+          {data.givenBack.map((g, i) => (
+            <Row key={i} value={cedis(g.amountMinor)}
+              label={[day(g.givenOn), g.method.replace('_', ' '), g.receiptNo && `from ${g.receiptNo}`].filter(Boolean).join(' · ')} />
+          ))}
+        </Card>
+      )}
       {data?.invoices.map((inv) => (
         <Card key={inv.id}>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' }}>
@@ -255,19 +285,27 @@ function FeesTab({ id, name }: { id: string; name: string }) {
           <View style={local.divider} />
           <Row label="Billed" value={cedis(inv.totalMinor)} />
           <Row label="Paid" value={cedis(inv.paidMinor)} />
-          <Row label="Balance" value={cedis(inv.balanceMinor)} strong />
-          {inv.payments.length > 0 && (
+          <Row label="Balance" value={cedis(owedOn(inv))} strong />
+          {paidOver(inv) > 0 && <Row label="Paid over, kept as credit" value={cedis(paidOver(inv))} />}
+          {inv.payments.length + (inv.credits?.length ?? 0) > 0 && (
             <View style={{ marginTop: 8 }}>
               {inv.payments.map((p, i) => (
-                <Text key={i} style={ui.muted}>{day(p.paidAt)} · {cedis(p.amountMinor)} · {p.online ? 'online' : p.method.replace('_', ' ')}{p.receiptNo ? ` · ${p.receiptNo}` : ''}</Text>
+                <Text key={i} style={ui.muted}>
+                  {day(p.paidAt)} · {cedis(p.amountMinor)} · {p.online ? 'online' : p.method.replace('_', ' ')}{p.receiptNo ? ` · ${p.receiptNo}` : ''}
+                  {p.usedOn?.map((u) => `\n   ${cedis(u.amountMinor)} of it used on ${u.invoiceNo}`)}
+                  {p.givenBack?.map((g) => `\n   ${cedis(g.amountMinor)} of it given back on ${day(g.givenOn)}`)}
+                </Text>
+              ))}
+              {inv.credits?.map((c, i) => (
+                <Text key={`credit-${i}`} style={ui.muted}>{day(c.usedAt)} · {cedis(c.amountMinor)} · from credit{c.receiptNo ? ` · ${c.receiptNo}` : ''}</Text>
               ))}
             </View>
           )}
-          {inv.balanceMinor > 0 && (
+          {owedOn(inv) > 0 && (
             <View style={{ marginTop: 12 }}>
               {data.onlinePayments
                 ? <Button
-                    title={paying === inv.id ? 'Starting…' : checkingInvoice === inv.id ? 'Checking the payment…' : `Pay ${cedis(inv.balanceMinor)}`}
+                    title={paying === inv.id ? 'Starting…' : checkingInvoice === inv.id ? 'Checking the payment…' : `Pay ${cedis(owedOn(inv))}`}
                     onPress={() => pay(inv.id)} disabled={!!paying || saved || checkingInvoice !== null} />
                 : <Text style={ui.muted}>Pay at the school. Online payment isn’t set up for this school yet.</Text>}
             </View>

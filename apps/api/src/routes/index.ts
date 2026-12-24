@@ -21,6 +21,7 @@ import { subjectRoutes } from './subjects.js'
 import { syncRoutes } from './sync.js'
 import { userRoutes } from './users.js'
 import type { SchoolAccess } from '../lib/billing.js'
+import { onlineFeePayments } from '../lib/fee-payments.js'
 import type { Paystack } from '../lib/paystack.js'
 import type { Push } from '../lib/push.js'
 import type { Sms } from '../lib/sms.js'
@@ -39,6 +40,7 @@ export const routes: FastifyPluginAsyncZod<RouteOptions> = async (app, { db, tok
   // Pass only these options on: the incoming ones also carry `prefix`, which
   // would be applied a second time (/v1/v1/…).
   const options = { db, tokens, config, authRateLimit }
+  const feePayments = onlineFeePayments({ db, paystack, push, log: app.log })
   await app.register(authRoutes, options)
   await app.register(userRoutes, { db: options.db })
   await app.register(schoolRoutes)
@@ -49,15 +51,15 @@ export const routes: FastifyPluginAsyncZod<RouteOptions> = async (app, { db, tok
   await app.register(studentRoutes)
   await app.register(assessmentRoutes)
   await app.register(attendanceRoutes)
-  await app.register(feeRoutes)
-  await app.register(feePaymentRoutes, { db, paystack, push, publicUrl: config.API_PUBLIC_URL ?? null })
+  await app.register(feeRoutes, { db, push })
+  await app.register(feePaymentRoutes, { db, paystack, feePayments, publicUrl: config.API_PUBLIC_URL ?? null })
   await app.register(noticeRoutes, { db, push, sms })
   await app.register(parentAuthRoutes, { db, tokens, config, sms, authRateLimit })
-  await app.register(parentAppRoutes, { db, paystack, storage, push, publicUrl: config.API_PUBLIC_URL ?? null, linkSecret: config.JWT_ACCESS_SECRET })
+  await app.register(parentAppRoutes, { db, feePayments, storage, publicUrl: config.API_PUBLIC_URL ?? null, linkSecret: config.JWT_ACCESS_SECRET })
   await app.register(promotionRoutes)
   await app.register(reportRoutes)
   await app.register(reportJobRoutes, { db, storage, onQueued: onReportQueued })
   await app.register(dashboardRoutes)
   await app.register(syncRoutes, { db, push })
-  await app.register(billingRoutes, { db, schoolAccess, paystack, push, webhookSecret: config.PAYSTACK_SECRET_KEY ?? null, publicUrl: config.API_PUBLIC_URL ?? null })
+  await app.register(billingRoutes, { db, schoolAccess, paystack, feePayments, webhookSecret: config.PAYSTACK_SECRET_KEY ?? null, publicUrl: config.API_PUBLIC_URL ?? null })
 }

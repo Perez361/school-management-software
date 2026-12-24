@@ -1,9 +1,4 @@
-export function toTitleCase(str: string): string {
-  return str
-    .trim()
-    .toLowerCase()
-    .replace(/\b\w/g, c => c.toUpperCase())
-}
+export { tidyName } from '@sms/shared/people'
 
 /** The text to show for a caught error. */
 export function errorMessage(e: unknown): string {

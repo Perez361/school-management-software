@@ -1,32 +1,34 @@
 // Teachers' and headteachers' remarks on report cards, chosen from the
 // student's average. The same student always gets the same wording.
 import { stableIndex } from '@sms/reports/text'
+import { gradeOf } from '@sms/shared/gradebook'
 
 const pick = (pool: string[], studentId: string) => pool[stableIndex(studentId, pool.length)]
 
 export function teacherRemark(avg: number, studentId: string): string {
-  if (avg >= 80) return pick([
+  const { grade } = gradeOf(avg)
+  if (grade === 'A') return pick([
     'Excellent performance this term. Keep it up!',
     'Outstanding work this term. You are a model student.',
     'Brilliant effort! Your dedication is truly commendable.',
     'Superb results! Continue to set the standard for others.',
     'Exceptional performance. We are very proud of your achievement.',
   ], studentId)
-  if (avg >= 70) return pick([
+  if (grade === 'B') return pick([
     'Very good performance. Continue to put in your best.',
     'Impressive work this term. A little more effort and you will be at the top.',
     'You have done well this term. Keep pushing yourself higher.',
     'Very commendable performance. Stay focused and keep it up.',
     'Good job this term. Your hard work is clearly paying off.',
   ], studentId)
-  if (avg >= 60) return pick([
+  if (grade === 'C') return pick([
     'Good performance. There is room for improvement.',
     'A decent term overall. With more effort you can achieve much more.',
     'You are on the right track. Keep working hard next term.',
     'Satisfactory performance. Aim higher and you will get there.',
     'Good effort this term. Focus more and results will improve.',
   ], studentId)
-  if (avg >= 50) return pick([
+  if (grade === 'D') return pick([
     'Average performance. More effort is needed next term.',
     'You can do better. Please spend more time on your studies.',
     'Fair performance. Set higher targets and work towards them.',
@@ -43,7 +45,8 @@ export function teacherRemark(avg: number, studentId: string): string {
 }
 
 export function headRemark(avg: number, studentId: string, isFinalTerm: boolean): string {
-  if (avg >= 80) return pick(isFinalTerm ? [
+  const { grade } = gradeOf(avg)
+  if (grade === 'A') return pick(isFinalTerm ? [
     'Outstanding student. Promoted with distinction.',
     'Excellent results. Promoted to the next class with honours.',
     'Remarkable achievement. Moves on with the highest commendation.',
@@ -56,7 +59,7 @@ export function headRemark(avg: number, studentId: string, isFinalTerm: boolean)
     'Superb effort this term. Continue to lead by example.',
     'Remarkable performance. The school is proud of you.',
   ], studentId)
-  if (avg >= 70) return pick(isFinalTerm ? [
+  if (grade === 'B') return pick(isFinalTerm ? [
     'Good student. Promoted to the next class.',
     'Very good performance. Continue to work hard.',
     'Commendable results. Moves on to the next level.',
@@ -69,7 +72,7 @@ export function headRemark(avg: number, studentId: string, isFinalTerm: boolean)
     'Well done this term. Aim for the top.',
     'Good performance. Keep the momentum going.',
   ], studentId)
-  if (avg >= 60) return pick(isFinalTerm ? [
+  if (grade === 'C') return pick(isFinalTerm ? [
     'Satisfactory performance. Promoted to the next class.',
     'Acceptable results. Continue to improve next year.',
     'Passes on to the next class. More effort is expected.',
@@ -82,7 +85,7 @@ export function headRemark(avg: number, studentId: string, isFinalTerm: boolean)
     'Acceptable results. Raise your targets next term.',
     'Satisfactory. Stay consistent and aim higher.',
   ], studentId)
-  if (avg >= 50) return pick(isFinalTerm ? [
+  if (grade === 'D') return pick(isFinalTerm ? [
     'Borderline performance. Promoted — significant improvement expected.',
     'Marginal pass. Must work much harder next year.',
     'Just qualifies for promotion. Do not rest on this.',

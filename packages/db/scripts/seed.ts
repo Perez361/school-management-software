@@ -16,7 +16,7 @@ import { randomBytes } from 'node:crypto'
 import { writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { hash } from '@node-rs/argon2'
-import { getGrade } from '@sms/shared/grades'
+import { caFromScores, resultOf } from '@sms/shared/gradebook'
 import { GES_SUBJECTS } from '@sms/shared/subjects'
 import { createDb, type Database, type Tx } from '../src/index.js'
 import { purgeSchool } from '../src/admin.js'
@@ -229,23 +229,17 @@ async function seedSchool(tx: Tx, def: (typeof DEMO_SCHOOLS)[number], index: num
   const ability = new Map(students.map((s) => [s.id, 0.35 + rnd.next() * 0.6]))
   const mark = (studentId: string) => clamp(ability.get(studentId)! + (rnd.next() - 0.5) * 0.25, 0.05, 1)
 
-  await tx.insertInto('caScoreEntries')
-    .values(students.flatMap((st) => core.flatMap((subjectId) => [
-      { schoolId, studentId: st.id, subjectId, termId: term1, assessmentType: 'Class Test', score: Math.round(mark(st.id) * 20), maxScore: 20 },
-      { schoolId, studentId: st.id, subjectId, termId: term1, assessmentType: 'Homework', score: Math.round(mark(st.id) * 10), maxScore: 10 },
-    ])))
-    .execute()
-
-  // As the app grades (apps/api/src/routes/assessment.ts): CA out of 50, the
-  // exam entered out of 100 and counted at half, total out of 100.
-  await tx.insertInto('results')
-    .values(students.flatMap((st) => core.map((subjectId) => {
-      const ca = Math.round(mark(st.id) * 50)
-      const exam = Math.round(mark(st.id) * 100)
-      const total = ca + exam / 2
-      return { schoolId, studentId: st.id, subjectId, termId: term1, classId: st.classId, ca, exam, total, grade: getGrade(total) }
-    })))
-    .execute()
+  const sheets = students.flatMap((st) => core.map((subjectId) => ({
+    pupil: { schoolId, studentId: st.id, subjectId, termId: term1 },
+    classId: st.classId,
+    scores: [
+      { assessmentType: 'Class Test', score: Math.round(mark(st.id) * 20), maxScore: 20 },
+      { assessmentType: 'Homework', score: Math.round(mark(st.id) * 10), maxScore: 10 },
+    ],
+    exam: Math.round(mark(st.id) * 100),
+  })))
+  await tx.insertInto('caScoreEntries').values(sheets.flatMap((s) => s.scores.map((score) => ({ ...s.pupil, ...score })))).execute()
+  await tx.insertInto('results').values(sheets.map((s) => ({ ...s.pupil, classId: s.classId, ...resultOf(caFromScores(s.scores)!, s.exam) }))).execute()
 
   // ── Attendance for the last two weeks of term ────────────────────────────
   const days = schoolDays(`${YEAR}-11-23`, `${YEAR}-12-04`)

@@ -29,10 +29,16 @@ export const subjectRoutes: FastifyPluginAsyncZod = async (app) => {
     schema: { params: idParams, body: subjectBody.partial() },
   }, async (request) =>
     request.withSchool(async (tx) => {
-      const row = await tx.updateTable('subjects').set(request.body)
-        .where('id', '=', request.params.id).where('deletedAt', 'is', null)
-        .returning(['id', 'name', 'code']).executeTakeFirst()
-      if (!row) throw notFound('Subject')
+      const before = await tx.selectFrom('subjects').select('name')
+        .where('id', '=', request.params.id).where('deletedAt', 'is', null).forUpdate().executeTakeFirst()
+      if (!before) throw notFound('Subject')
+      const row = await tx.updateTable('subjects').set(request.body).where('id', '=', request.params.id)
+        .returning(['id', 'name', 'code']).executeTakeFirstOrThrow()
+      // A staff member's subject is kept by name, so whoever teaches it follows.
+      if (row.name !== before.name) {
+        await tx.updateTable('staff').set({ subject: row.name })
+          .where('subject', '=', before.name).where('deletedAt', 'is', null).execute()
+      }
       await request.audit(tx, { action: 'subject.update', entity: 'subjects', entityId: row.id, data: request.body })
       return row
     }))

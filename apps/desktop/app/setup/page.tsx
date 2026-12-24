@@ -10,6 +10,7 @@ import { useAuth } from '@/lib/auth-context'
 import { ApiError } from '@/lib/api'
 import { useBilling } from '@/lib/billing'
 import { formatDate } from '@/lib/format'
+import { LIMITS } from '@sms/shared/people'
 import { PasswordToggle } from '@/components/PasswordToggle'
 
 export default function SetupPage() {
@@ -33,7 +34,7 @@ export default function SetupPage() {
     setError('')
     if (!schoolName || !schoolCode || !adminName || !email || !password) { setError('Please fill in all required fields.'); return }
     if (!/^[A-Z0-9]{2,12}$/.test(schoolCode)) { setError('The school code must be 2–12 letters or digits, e.g. ACS.'); return }
-    if (password.length < 8) { setError('The password must be at least 8 characters.'); return }
+    if (password.length < LIMITS.password.min) { setError(`The password must be at least ${LIMITS.password.min} characters.`); return }
     if (password !== confirm) { setError('The passwords do not match.'); return }
     setLoading(true)
     try {
@@ -125,7 +126,7 @@ export default function SetupPage() {
                 <div><label style={lbl}>Email Address *</label><input type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="you@yourschool.com" style={inp} /></div>
               </div>
               <div>
-                <label style={lbl}>Password * <span style={hint}>(min. 8 characters)</span></label>
+                <label style={lbl}>Password * <span style={hint}>(min. {LIMITS.password.min} characters)</span></label>
                 <div style={{ position:'relative' }}>
                   <input type={showPass ? 'text' : 'password'} value={password} onChange={e => setPassword(e.target.value)} placeholder="••••••••" style={{ ...inp, paddingRight:46 }} />
                   <PasswordToggle shown={showPass} onToggle={() => setShowPass(p => !p)} color="#B08080" />

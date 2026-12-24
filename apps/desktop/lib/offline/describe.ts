@@ -1,4 +1,5 @@
 /** Waiting changes and what the server said about them, in words. */
+import type { RecordedPayment } from '../api'
 import { ApiError } from '../http'
 import type { LeftOut, Review } from './outbox'
 
@@ -8,9 +9,15 @@ const NOT_ON_RECORDS = 'not on the school’s records'
 export function leftOutText(leftOut: LeftOut[], names: ReadonlyMap<string, string> = new Map()): string {
   return leftOut.map((p) => {
     const name = p.name ?? names.get(p.studentId)
+    if (p.reason === 'left') return `${name ?? 'a pupil'} (left the school)`
     if (p.reason === 'moved') return `${name ?? 'a pupil'} (now in ${p.className ?? 'another class'})`
     return name ? `${name} (${NOT_ON_RECORDS})` : `a pupil ${NOT_ON_RECORDS}`
   }).join(', ')
+}
+
+/** The payment that a refused one may repeat, if one was named (see lib/duplicates.ts). */
+export function possibleDuplicateIn(error: { details?: unknown } | null | undefined): RecordedPayment | null {
+  return (error?.details as { possibleDuplicate?: RecordedPayment } | undefined)?.possibleDuplicate ?? null
 }
 
 /** Why a change needs review, in a few words after its label. */

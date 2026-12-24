@@ -46,7 +46,7 @@ describe.skipIf(!hasDatabase)('role permissions', () => {
 
   it('lets teachers record scores and attendance, but not fees', async () => {
     await teacher.save('ca.add', { subjectId, assessmentType: 'Test', maxScore: 10, entries: [{ studentId, score: 7 }] })
-    await teacher.save('result.save', { subjectId, entries: [{ studentId, ca: 30, exam: 60 }] })
+    await teacher.save('result.save', { subjectId, entries: [{ studentId, exam: 60 }] })
     await teacher.save('attendance.save', { classId, date: '2026-09-08', records: [{ studentId, status: 'present' }] })
     expect((await teacher.get('/invoices')).status).toBe(403)
     expect(await teacher.trySave('payment.record', { studentId, amountMinor: 100, method: 'cash' })).toMatchObject(refused('forbidden'))
@@ -57,7 +57,7 @@ describe.skipIf(!hasDatabase)('role permissions', () => {
     expect((await accountant.get('/invoices')).status).toBe(200)
     expect((await accountant.get('/fees/summary')).status).toBe(200)
     await accountant.save('payment.record', { studentId, amountMinor: 100, method: 'cash' })
-    expect(await accountant.trySave('result.save', { subjectId, entries: [{ studentId, ca: 30, exam: 60 }] })).toMatchObject(refused('forbidden'))
+    expect(await accountant.trySave('result.save', { subjectId, entries: [{ studentId, exam: 60 }] })).toMatchObject(refused('forbidden'))
     expect((await accountant.get('/ca-entries')).status).toBe(403)
     expect(await accountant.trySave('ca.add', { subjectId, assessmentType: 'Test', maxScore: 10, entries: [{ studentId, score: 7 }] })).toMatchObject(refused('forbidden'))
     expect(await accountant.trySave('attendance.save', { classId, date: '2026-09-08', records: [{ studentId, status: 'absent' }] })).toMatchObject(refused('forbidden'))

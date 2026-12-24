@@ -1,8 +1,9 @@
 'use client'
 import { useState, useEffect } from 'react'
 import { CheckCircle2, Download, Loader, XCircle } from 'lucide-react'
+import { averageOf, gradeOf } from '@sms/shared/gradebook'
 import { api, Class, Student } from '@/lib/api'
-import { toTitleCase } from '@/lib/utils'
+import { tidyName } from '@/lib/utils'
 import { TermSelect, useSelectedTerm, useTerms } from '@/lib/terms'
 import { formatDate, titleCase } from '@/lib/format'
 
@@ -61,9 +62,9 @@ export default function ReportActions({ type, classes, schoolName }: Props) {
   async function generateClassList(classId: string) {
     const students = await api.getStudents({ classId })
     const cls = classes.find(c => c.id === classId)
-    const { jsPDF } = await import('jspdf')
+    const { newPdf } = await import('@sms/reports/pdf')
     const autoTable = (await import('jspdf-autotable')).default
-    const doc = new jsPDF()
+    const doc = newPdf()
     const pw = doc.internal.pageSize.getWidth()
     doc.setFillColor(92, 15, 15)
     doc.rect(0, 0, pw, 28, 'F')
@@ -81,7 +82,7 @@ export default function ReportActions({ type, classes, schoolName }: Props) {
     autoTable(doc, {
       startY: 44,
       head: [['#', 'Student ID', 'Full Name', 'Gender', 'Class', 'Parent/Guardian']],
-      body: students.map((s, i) => [i + 1, s.studentNo, toTitleCase(s.name), titleCase(s.gender), s.className, s.parentName ? toTitleCase(s.parentName) : '—']),
+      body: students.map((s, i) => [i + 1, s.studentNo, tidyName(s.name), titleCase(s.gender), s.className, s.parentName ? tidyName(s.parentName) : '—']),
       theme: 'grid',
       headStyles: { fillColor: [92, 15, 15], textColor: [201, 168, 76], fontSize: 9 },
       bodyStyles: { fontSize: 9, textColor: [44, 10, 10] },
@@ -109,7 +110,8 @@ export default function ReportActions({ type, classes, schoolName }: Props) {
     const { feeStatementsPdf } = await import('@sms/reports/fee-statements')
     const statements = details.map((inv) => ({
       invoiceNo: inv.invoiceNo, studentName: inv.studentName, studentNo: inv.studentNo, className: cls?.name ?? inv.className,
-      termName: term, academicYear: year, lines: inv.lines, totalMinor: inv.totalMinor, paidMinor: inv.paidMinor, balanceMinor: inv.balanceMinor,
+      termName: term, academicYear: year, lines: inv.lines, totalMinor: inv.totalMinor, paidMinor: inv.paidMinor,
+      creditUsedMinor: (inv.credits ?? []).reduce((n, c) => n + c.amountMinor, 0),
     }))
     savePdf(feeStatementsPdf(schoolName, statements), `fee-invoices-${cls?.name || classId}-${term}-${year}.pdf`)
   }
@@ -117,9 +119,9 @@ export default function ReportActions({ type, classes, schoolName }: Props) {
   async function generateTranscript(studentId: string) {
     const allResults = await api.getResults({ studentId, allTerms: true })
     if (allResults.length === 0) throw new Error('No results found for this student')
-    const { jsPDF } = await import('jspdf')
+    const { newPdf } = await import('@sms/reports/pdf')
     const autoTable = (await import('jspdf-autotable')).default
-    const doc = new jsPDF()
+    const doc = newPdf()
     const pw = doc.internal.pageSize.getWidth()
 
     const CRIMSON:     [number, number, number] = [92,  15,  15]
@@ -150,7 +152,7 @@ export default function ReportActions({ type, classes, schoolName }: Props) {
     doc.rect(M, 36, pw - M * 2, 22, 'S')
     doc.setFontSize(8)
     const infoL: [string, string][] = [
-      ['Full Name:', toTitleCase(student.name)],
+      ['Full Name:', tidyName(student.name)],
       ['Student ID:', student.studentNo],
       ['Class:', student.className],
     ]
@@ -191,8 +193,8 @@ export default function ReportActions({ type, classes, schoolName }: Props) {
       const sortedTerms = TERM_ORDER.filter(t => grouped[yr][t])
       for (const trm of sortedTerms) {
         const rows = grouped[yr][trm]
-        const avg = rows.reduce((s, r) => s + r.total, 0) / rows.length
-        const overallGrade = avg >= 80 ? 'A' : avg >= 70 ? 'B' : avg >= 60 ? 'C' : avg >= 50 ? 'D' : 'F'
+        const avg = averageOf(rows.map(r => r.total)) ?? 0
+        const overallGrade = gradeOf(avg).grade
 
         // Term sub-heading
         if (curY > 260) { doc.addPage(); curY = 14 }
@@ -252,11 +254,11 @@ export default function ReportActions({ type, classes, schoolName }: Props) {
     for (let p = 1; p <= pages; p++) {
       doc.setPage(p)
       doc.setFontSize(6.5); doc.setTextColor(160, 100, 100); doc.setFont('helvetica', 'italic')
-      doc.text(`${schoolName} — Official Academic Transcript — ${toTitleCase(student.name)}`, pw / 2, ph - 6, { align: 'center' })
+      doc.text(`${schoolName} — Official Academic Transcript — ${tidyName(student.name)}`, pw / 2, ph - 6, { align: 'center' })
       doc.text(`Page ${p} of ${pages}`, pw - M, ph - 6, { align: 'right' })
     }
 
-    doc.save(`transcript-${toTitleCase(student.name).replace(/\s+/g, '-')}-${student.studentNo}.pdf`)
+    doc.save(`transcript-${tidyName(student.name).replace(/\s+/g, '-')}-${student.studentNo}.pdf`)
   }
 
   const labelStyle: React.CSSProperties = { display: 'block', fontFamily: 'var(--font-body)', fontSize: 11, fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 5, letterSpacing: '0.04em' }

@@ -1,16 +1,11 @@
 // Small text helpers shared by the PDF templates.
 
-/** "KOFI mensah" -> "Kofi Mensah" */
-export function toTitleCase(str: string): string {
-  return str.trim().toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase())
-}
-
 /** "male" -> "Male" */
 export function capitalise(s: string | null | undefined): string {
   return s ? s.charAt(0).toUpperCase() + s.slice(1) : ''
 }
 
-/** 150000 -> "1,500.00" (pesewas to cedis, no currency sign: PDF fonts have no ₵). */
+/** 150000 -> "1,500.00" (pesewas to cedis, no currency sign: the PDFs write GHS). */
 export function formatAmount(minor: number): string {
   return (minor / 100).toLocaleString('en-GH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 }

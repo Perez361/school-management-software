@@ -1,12 +1,17 @@
 // Fees: fee items -> invoices (what a student owes for a term) -> payments.
 // All amounts are whole pesewas (GHS 1,500.00 = 150000). Balances are always
 // calculated from invoice lines and successful payments, never stored.
-import type { Tx } from '@sms/db'
+import type { Database, Tx } from '@sms/db'
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod'
 import { sql } from 'kysely'
 import { z } from 'zod'
 import { writeAudit, type Actor } from '../lib/actor.js'
+import { refuseIfPaidByCredit, takeBackCredit, useCredit } from '../lib/credit.js'
+import { findPossibleDuplicate, unsettledDuplicates } from '../lib/duplicates.js'
 import { badRequest, conflict, notFound } from '../lib/errors.js'
+import { creditOnBills, lockBill, pupilFees, termFees, whereItWent } from '../lib/fee-accounts.js'
+import { GIVE_BACK_METHODS, giveBack, refuseUnlessWhole, undoGiveBack } from '../lib/give-back.js'
+import { notifyCreditMoved, notifyGivenBack, type Push } from '../lib/push.js'
 import { idParams, isoDate, mustExist, optionalText, resolveTermId, softDelete } from '../lib/queries.js'
 import { nextNumber, pad } from '../lib/school-setup.js'
 
@@ -74,6 +79,8 @@ export const paymentInput = z.object({
   method: z.enum(['cash', 'mobile_money', 'bank_transfer', 'cheque', 'other']),
   paidAt: z.iso.datetime({ offset: true }).optional(),
   notes: optionalText(),
+  /** Payments that looked like this one, which the person says are different money. */
+  notDuplicateOf: z.array(z.uuid()).max(20).optional(),
 })
 
 /**
@@ -81,39 +88,53 @@ export const paymentInput = z.object({
  * The desktop chooses the `id`, so sending it twice can't record it twice.
  * `isProvisional`: it waited on the computer, so the payer left with a
  * provisional receipt.
+ *
+ * One that looks like a payment already recorded (lib/duplicates.ts) is
+ * refused while someone is at the form to ask, unless they already answered
+ * with `notDuplicateOf`. One that waited is saved, and listed to be settled.
  */
 export async function recordPayment(
   tx: Tx, actor: Actor,
   input: z.infer<typeof paymentInput> & { id: string; isProvisional: boolean },
 ) {
-  const { studentId, invoiceId, amountMinor, method, paidAt, notes, id, isProvisional } = input
+  const { studentId, invoiceId, amountMinor, method, notes, notDuplicateOf, id, isProvisional } = input
+  const paidAt = input.paidAt ? new Date(input.paidAt) : new Date()
   await mustExist(tx, 'students', studentId, 'Student')
+  const possibleDuplicate = await findPossibleDuplicate(tx, { studentId, amountMinor, paidAt }, notDuplicateOf)
+  // Sent with every refusal: a bill is often full because the same money is already on it.
+  const details = possibleDuplicate ? { possibleDuplicate } : {}
   if (invoiceId) {
-    // Lock the invoice so two payments recorded at once can't both pass the balance check.
-    const invoice = await tx.selectFrom('studentInvoices').select(['studentId', 'status'])
-      .where('id', '=', invoiceId).where('deletedAt', 'is', null)
-      .forUpdate().executeTakeFirst()
+    const invoice = await lockBill(tx, invoiceId)
     if (!invoice) throw notFound('Invoice')
     if (invoice.studentId !== studentId) throw badRequest('That invoice belongs to another student')
-    if (invoice.status === 'void') throw conflict('That invoice has been voided')
-    const { balanceMinor } = await tx.selectFrom('invoiceBalances')
-      .select(sql<number>`coalesce(balance_minor, 0)::int8`.as('balanceMinor'))
-      .where('invoiceId', '=', invoiceId).executeTakeFirstOrThrow()
+    if (invoice.status === 'void') throw conflict('That invoice has been voided', details)
+    const balanceMinor = invoice.owedMinor
     if (amountMinor > balanceMinor) {
-      throw conflict(`The payment is more than the balance owed (${balanceMinor} pesewas)`, { balanceMinor })
+      throw conflict(`The payment is more than the balance owed (${balanceMinor} pesewas)`, { ...details, balanceMinor })
     }
+  }
+  if (possibleDuplicate && !isProvisional) {
+    throw conflict('The same amount was already recorded for this pupil on the same day', details)
   }
   const receiptNo = `RCT-${pad(await nextNumber(tx, actor.schoolId, 'receipt'), 6)}`
   const row = await tx.insertInto('payments').values({
     id, schoolId: actor.schoolId, studentId, invoiceId: invoiceId ?? null, amountMinor, method, status: 'success',
-    isProvisional, receiptNo, recordedByUserId: actor.userId, paidAt: paidAt ? new Date(paidAt) : new Date(), notes: notes ?? null,
+    isProvisional, receiptNo, recordedByUserId: actor.userId, paidAt, notes: notes ?? null,
+    possibleDuplicateOf: possibleDuplicate?.id ?? null,
   }).returning(['id', 'receiptNo', 'studentId', 'invoiceId', 'amountMinor', 'currency', 'method', 'status', 'isProvisional', 'paidAt', 'notes'])
     .executeTakeFirstOrThrow()
-  await writeAudit(tx, actor, { action: 'payment.create', entity: 'payments', entityId: row.id, data: { amountMinor, method, invoiceId, offline: isProvisional } })
+  await writeAudit(tx, actor, { action: 'payment.create', entity: 'payments', entityId: row.id, data: {
+    amountMinor, method, invoiceId, offline: isProvisional, possibleDuplicateOf: possibleDuplicate?.id, notDuplicateOf,
+  } })
   return row
 }
 
-export const feeRoutes: FastifyPluginAsyncZod = async (app) => {
+export interface FeeRouteOptions {
+  db: Database
+  push: Push
+}
+
+export const feeRoutes: FastifyPluginAsyncZod<FeeRouteOptions> = async (app, { db, push }) => {
   const billing = { access: 'billing' as const }
 
   // ── Fee items ────────────────────────────────────────────────────────────
@@ -207,9 +228,11 @@ export const feeRoutes: FastifyPluginAsyncZod = async (app) => {
       const lines = await tx.selectFrom('invoiceLines').select(['id', 'feeItemId', 'description', 'amountMinor'])
         .where('invoiceId', '=', invoice.id).where('deletedAt', 'is', null).orderBy('createdAt').execute()
       const payments = await tx.selectFrom('payments')
-        .select(['id', 'receiptNo', 'amountMinor', 'method', 'status', 'isProvisional', 'paidAt', 'notes', 'paystackReference'])
+        .select(['id', 'receiptNo', 'invoiceId', 'amountMinor', 'method', 'status', 'isProvisional', 'paidAt', 'notes', 'paystackReference'])
         .where('invoiceId', '=', invoice.id).where('deletedAt', 'is', null).orderBy('paidAt').execute()
-      return { ...invoice, lines, payments }
+      const credits = (await creditOnBills(tx, [invoice.id])).map(({ invoiceId: _i, ...credit }) => credit)
+      const { creditMinor: pupilCreditMinor } = await pupilFees(tx, invoice.studentId)
+      return { ...invoice, lines, payments: await whereItWent(tx, payments), credits, pupilCreditMinor }
     }))
 
   // One student is billed through routes/sync.ts.
@@ -254,10 +277,11 @@ export const feeRoutes: FastifyPluginAsyncZod = async (app) => {
     schema: { params: idParams, body: z.object({ reason: z.string().trim().min(3).max(500) }) },
   }, async (request) =>
     request.withSchool(async (tx) => {
-      const paid = await tx.selectFrom('payments').select(sql<number>`count(*)::int`.as('n'))
-        .where('invoiceId', '=', request.params.id).where('status', '=', 'success').where('deletedAt', 'is', null)
-        .executeTakeFirstOrThrow()
-      if (paid.n > 0) throw conflict('This invoice has payments. Reverse them before voiding it.')
+      if (!await lockBill(tx, request.params.id)) throw notFound('Invoice')
+      await refuseIfPaidByCredit(tx, request.params.id)
+      const paid = await tx.selectFrom('paymentsKept').select(sql<number>`count(*)::int`.as('n'))
+        .where('invoiceId', '=', request.params.id).where('keptMinor', '>', 0).executeTakeFirstOrThrow()
+      if (paid.n > 0) throw conflict('This invoice has payments. Reverse them, or give the money back, before voiding it.')
       const row = await tx.updateTable('studentInvoices').set({ status: 'void' })
         .where('id', '=', request.params.id).where('deletedAt', 'is', null).where('status', '<>', 'void')
         .returning('id').executeTakeFirst()
@@ -265,6 +289,35 @@ export const feeRoutes: FastifyPluginAsyncZod = async (app) => {
       await request.audit(tx, { action: 'invoice.void', entity: 'student_invoices', entityId: row.id, data: request.body })
       return selectInvoices(tx).where('i.id', '=', row.id).executeTakeFirstOrThrow()
     }))
+
+  // ── Credit ───────────────────────────────────────────────────────────────
+  // Needs a connection: two computers offline could both use the same credit.
+
+  // Pays the bill, or part of it, with its pupil's credit.
+  app.post('/invoices/:id/credit', {
+    config: billing,
+    schema: { params: idParams, body: z.object({ id: z.uuid(), amountMinor: positiveMoney }) },
+  }, async (request) => {
+    const { move, bill } = await request.withSchool(async (tx) => ({
+      move: await useCredit(tx, request.staff(), { ...request.body, invoiceId: request.params.id }),
+      bill: await selectInvoices(tx).where('i.id', '=', request.params.id).executeTakeFirstOrThrow(),
+    }))
+    if (move) void notifyCreditMoved(db, push, move)
+    return bill
+  })
+
+  // Takes credit off a bill again; `id` is one of the bill's `credits`.
+  app.post('/credit-uses/:id/take-back', {
+    config: billing,
+    schema: { params: idParams, body: z.object({ reason: z.string().trim().min(3).max(500) }) },
+  }, async (request) => {
+    const { move, bill } = await request.withSchool(async (tx) => {
+      const move = await takeBackCredit(tx, request.staff(), request.params.id, request.body.reason)
+      return { move, bill: await selectInvoices(tx).where('i.id', '=', move.invoiceId).executeTakeFirstOrThrow() }
+    })
+    void notifyCreditMoved(db, push, move)
+    return bill
+  })
 
   // ── Payments ─────────────────────────────────────────────────────────────
   // Those taken at the school are recorded through routes/sync.ts; online
@@ -285,19 +338,67 @@ export const feeRoutes: FastifyPluginAsyncZod = async (app) => {
       if (studentId) query = query.where('p.studentId', '=', studentId)
       if (invoiceId) query = query.where('p.invoiceId', '=', invoiceId)
       if (termId) query = query.where('i.termId', '=', termId)
-      return query.orderBy('p.paidAt', 'desc').limit(1000).execute()
+      return whereItWent(tx, await query.orderBy('p.paidAt', 'desc').limit(1000).execute())
     }))
 
-  // Mistakes are corrected by reversing, never by editing or deleting.
+  // Payments that may be the same money entered twice, until someone settles them:
+  // reversed below, or said to be different payments here.
+  app.get('/payments/duplicates', { config: billing }, async (request) =>
+    request.withSchool((tx) => unsettledDuplicates(tx)))
+
+  app.post('/payments/:id/not-duplicate', { config: billing, schema: { params: idParams } }, async (request, reply) => {
+    await request.withSchool(async (tx) => {
+      const { id } = request.params
+      const row = await tx.selectFrom('payments').select('possibleDuplicateOf')
+        .where('id', '=', id).where('possibleDuplicateOf', 'is not', null).where('deletedAt', 'is', null)
+        .forUpdate().executeTakeFirst()
+      if (!row) throw notFound('Possible duplicate')
+      await tx.updateTable('payments').set({ possibleDuplicateOf: null }).where('id', '=', id).execute()
+      await request.audit(tx, { action: 'payment.not_duplicate', entity: 'payments', entityId: id, data: { of: row.possibleDuplicateOf } })
+    })
+    return reply.status(204).send()
+  })
+
+  // The school gave the parent money back, in cash or by mobile money, and
+  // records it on the payment it came from. Money leaves the school: administrators only.
+  app.post('/payments/:id/give-back', {
+    config: { access: 'settings' },
+    schema: {
+      params: idParams,
+      body: z.object({
+        id: z.uuid(), amountMinor: positiveMoney, method: z.enum(GIVE_BACK_METHODS),
+        /** Defaults to today. */
+        givenOn: isoDate.optional(),
+        reason: z.string().trim().min(3).max(500),
+      }),
+    },
+  }, async (request, reply) => {
+    const move = await request.withSchool((tx) => giveBack(tx, request.staff(), { ...request.body, paymentId: request.params.id }))
+    if (move) void notifyGivenBack(db, push, move)
+    return reply.status(204).send()
+  })
+
+  // It was recorded by mistake: the school still has the money.
+  app.post('/give-backs/:id/undo', {
+    config: { access: 'settings' },
+    schema: { params: idParams, body: z.object({ reason: z.string().trim().min(3).max(500) }) },
+  }, async (request, reply) => {
+    const move = await request.withSchool((tx) => undoGiveBack(tx, request.staff(), request.params.id, request.body.reason))
+    void notifyGivenBack(db, push, move)
+    return reply.status(204).send()
+  })
+
+  // A payment entered by mistake is reversed, never edited or deleted.
   app.post('/payments/:id/reverse', {
     config: billing,
     schema: { params: idParams, body: z.object({ reason: z.string().trim().min(3).max(500) }) },
   }, async (request) =>
     request.withSchool(async (tx) => {
       const online = await tx.selectFrom('payments').select('paystackReference')
-        .where('id', '=', request.params.id).where('deletedAt', 'is', null).executeTakeFirst()
+        .where('id', '=', request.params.id).where('deletedAt', 'is', null).forUpdate().executeTakeFirst()
       // Reversing an online payment here would leave the parent's money with the school.
-      if (online?.paystackReference) throw conflict('This was paid online. Refund it through Paystack instead, so the parent gets the money back.')
+      if (online?.paystackReference) throw conflict('This was paid online, so the school has the money. If you gave it back to the parent, record that with “Give back”.')
+      await refuseUnlessWhole(tx, request.params.id)
       const row = await tx.updateTable('payments').set({ status: 'reversed' })
         .where('id', '=', request.params.id).where('status', '=', 'success').where('deletedAt', 'is', null)
         .returning(['id', 'receiptNo', 'amountMinor', 'status']).executeTakeFirst()
@@ -313,16 +414,6 @@ export const feeRoutes: FastifyPluginAsyncZod = async (app) => {
   }, async (request) =>
     request.withSchool(async (tx) => {
       const termId = await resolveTermId(tx, request.query.termId)
-      let query = tx.selectFrom('invoiceBalances as b')
-        .innerJoin('students as s', 's.id', 'b.studentId')
-        .select([
-          sql<number>`coalesce(sum(b.total_minor), 0)::int8`.as('totalMinor'),
-          sql<number>`coalesce(sum(b.paid_minor), 0)::int8`.as('collectedMinor'),
-          sql<number>`coalesce(sum(greatest(b.balance_minor, 0)), 0)::int8`.as('outstandingMinor'),
-          sql<number>`count(*)::int`.as('invoiceCount'),
-        ])
-        .where('b.termId', '=', termId)
-      if (request.query.classId) query = query.where('s.classId', '=', request.query.classId)
-      return { termId, ...(await query.executeTakeFirstOrThrow()) }
+      return { termId, ...(await termFees(tx, termId, request.query.classId)) }
     }))
 }

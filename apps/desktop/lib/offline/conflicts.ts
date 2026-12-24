@@ -4,7 +4,7 @@
  * meanwhile, and answers with the rest: the conflicts (mergeEdit in the API's
  * sync.ts, and saveResults).
  */
-export interface Score { ca: number; exam: number }
+export interface Score { exam: number }
 
 export interface FieldConflict { field: string; before?: unknown; server?: unknown; mine: unknown }
 export interface ScoreConflict { studentId: string; base?: Score | null; server: Score | null; mine: Score }

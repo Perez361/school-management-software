@@ -1,11 +1,12 @@
 'use client'
 import { useState, useEffect } from 'react'
 import { Save, CheckCircle, BookOpen, Users, ClipboardList } from 'lucide-react'
+import { resultOf } from '@sms/shared/gradebook'
 import { api, Student, Subject, Class } from '@/lib/api'
 import type { Score } from '@/lib/offline/conflicts'
 import { refusedPupils, withoutPupils } from '@/lib/offline/describe'
 import { TermSelect, useSelectedTerm } from '@/lib/terms'
-import { toTitleCase } from '@/lib/utils'
+import { tidyName } from '@/lib/utils'
 import { useLiveData } from '@/lib/live-data'
 import { useAuth } from '@/lib/auth-context'
 import { useRouter } from 'next/navigation'
@@ -69,7 +70,7 @@ export default function ExamRecordsPage() {
 
       // Pre-fill existing exam scores (stored at 100-point scale)
       setScores(Object.fromEntries(resultRows.map(r => [r.studentId, String(r.exam)])))
-      setShown(Object.fromEntries(resultRows.map(r => [r.studentId, { ca: r.ca, exam: r.exam }])))
+      setShown(Object.fromEntries(resultRows.map(r => [r.studentId, { exam: r.exam }])))
     }).catch(() => {}).finally(() => { if (!left) setReady(true) })
     // Another class, subject or term was chosen: these scores must not be saved under that one.
     return () => { left = true; setReady(false); setScores({}); setShown({}); setCAScores({}) }
@@ -86,13 +87,12 @@ export default function ExamRecordsPage() {
       if (filled.length === 0) return
       const entries = filled.map(({ id }) => ({
         studentId: id,
-        ca: caScores[id] ?? 0,
         exam: (scores[id] ?? '').trim() !== '' ? parseFloat(scores[id]) : 0,
         base: shown[id] ?? null,
       }))
       const theirs = await api.saveResults({ subjectId, termId, entries })
       // The next correction starts from what is saved now, and the sheet shows it.
-      const savedNow = { ...shown, ...Object.fromEntries(entries.map(({ studentId, ca, exam }) => [studentId, { ca, exam }])) }
+      const savedNow = { ...shown, ...Object.fromEntries(entries.map(({ studentId, exam }) => [studentId, { exam }])) }
       for (const { studentId, server } of theirs) {
         if (server) savedNow[studentId] = server
         else delete savedNow[studentId]
@@ -199,18 +199,15 @@ export default function ExamRecordsPage() {
                   const examStr = scores[s.id] ?? ''
                   const ca      = caScores[s.id] ?? null
                   const exam    = parseFloat(examStr)
-                  // Total = CA (0–50) + Exam/2 (0–50)
-                  const caVal   = ca ?? 0
-                  const examVal = !isNaN(exam) ? exam : 0
                   // Show total if exam entered OR if student has a CA (absent = exam 0)
-                  const total   = (!isNaN(exam) || ca !== null) ? Math.round((caVal + examVal / 2) * 100) / 100 : null
+                  const total   = (!isNaN(exam) || ca !== null) ? resultOf(ca ?? 0, isNaN(exam) ? 0 : exam).total : null
                   const totalColor = total === null ? 'var(--text-muted)' : total >= 80 ? '#15803d' : total >= 60 ? '#C9A84C' : total >= 40 ? '#d97706' : '#b91c1c'
                   const totalBg    = total === null ? 'var(--surface-2)' : total >= 80 ? 'rgba(22,163,74,0.08)' : total >= 60 ? 'rgba(139,26,26,0.07)' : total >= 40 ? 'rgba(217,119,6,0.07)' : 'rgba(185,28,28,0.07)'
 
                   return (
                     <div key={s.id} style={{ display: 'grid', gridTemplateColumns: '36px 1fr 110px 110px 130px 80px', gap: 10, padding: '10px 20px', alignItems: 'center', borderBottom: i < students.length - 1 ? '1px solid var(--border-soft)' : 'none' }}>
                       <div style={{ fontFamily: 'var(--font-body)', fontSize: 12, color: 'var(--text-muted)', fontWeight: 500 }}>{i + 1}</div>
-                      <div style={{ fontFamily: 'var(--font-body)', fontSize: 13, fontWeight: 600, color: 'var(--navy)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{toTitleCase(s.name)}</div>
+                      <div style={{ fontFamily: 'var(--font-body)', fontSize: 13, fontWeight: 600, color: 'var(--navy)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{tidyName(s.name)}</div>
                       <div style={{ fontFamily: 'monospace', fontSize: 11, color: 'var(--text-muted)', background: 'var(--surface-2)', padding: '2px 8px', borderRadius: 5, width: 'fit-content' }}>{s.studentNo}</div>
 
                       {/* CA — read-only */}

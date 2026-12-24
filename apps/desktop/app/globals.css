@@ -232,6 +232,14 @@ body {
   font-family: var(--font-body); font-size: 10px;
   color: var(--on-crimson-faint); text-transform: uppercase; letter-spacing: 0.05em;
 }
+.sidebar-password {
+  background: rgba(201,168,76,0.08); border: 1px solid rgba(201,168,76,0.2);
+  border-radius: 8px; color: rgba(201,168,76,0.75);
+  padding: 6px 7px; display: flex; align-items: center; transition: all 0.15s; flex-shrink: 0;
+}
+.sidebar-password:hover {
+  background: rgba(201,168,76,0.18); color: #c9a84c; border-color: rgba(201,168,76,0.4);
+}
 .sidebar-logout {
   background: rgba(239,68,68,0.08); border: 1px solid rgba(239,68,68,0.15);
   border-radius: 8px; cursor: pointer; color: rgba(239,68,68,0.5);

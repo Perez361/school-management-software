@@ -157,7 +157,7 @@ describe('exam records', () => {
 
   it('says what the sheet showed, and shows the other score where that one stays', async () => {
     api.getResults.mockResolvedValue([{ studentId: 'st1', ca: 0, exam: 70 }, { studentId: 'st2', ca: 0, exam: 60 }])
-    api.saveResults.mockResolvedValueOnce([{ studentId: 'st2', base: { ca: 0, exam: 60 }, server: { ca: 0, exam: 65 }, mine: { ca: 0, exam: 66 } }]).mockResolvedValue([])
+    api.saveResults.mockResolvedValueOnce([{ studentId: 'st2', base: { exam: 60 }, server: { exam: 65 }, mine: { exam: 66 } }]).mockResolvedValue([])
     await open()
     await waitFor(() => expect(marks()).toEqual(['70', '60']))
     const [kofi, esi] = screen.getAllByPlaceholderText('0 – 100')
@@ -165,13 +165,13 @@ describe('exam records', () => {
     fireEvent.click(screen.getByRole('button', { name: /Save 2 Records/ }))
     await waitFor(() => expect(marks()).toEqual(['80', '65']))
     expect(api.saveResults.mock.calls[0][0].entries).toEqual([
-      { studentId: 'st1', ca: 0, exam: 80, base: { ca: 0, exam: 70 } }, { studentId: 'st2', ca: 0, exam: 66, base: { ca: 0, exam: 60 } },
+      { studentId: 'st1', exam: 80, base: { exam: 70 } }, { studentId: 'st2', exam: 66, base: { exam: 60 } },
     ])
     // The next correction is compared with what is saved now.
     await waitFor(() => expect(screen.getByRole('button', { name: /Save 2 Records/ })).toBeEnabled())
     fireEvent.click(screen.getByRole('button', { name: /Save 2 Records/ }))
     await waitFor(() => expect(api.saveResults).toHaveBeenCalledTimes(2))
-    expect(api.saveResults.mock.calls[1][0].entries.map((e: { base: object }) => e.base)).toEqual([{ ca: 0, exam: 80 }, { ca: 0, exam: 65 }])
+    expect(api.saveResults.mock.calls[1][0].entries.map((e: { base: object }) => e.base)).toEqual([{ exam: 80 }, { exam: 65 }])
   })
 
   it('keeps what was typed for everyone else when a pupil turns out to have moved', async () => {
@@ -188,7 +188,7 @@ describe('exam records', () => {
     expect(marks()).toEqual(['66'])
     fireEvent.click(screen.getByRole('button', { name: /Save 1 Record/ }))
     await waitFor(() => expect(api.saveResults).toHaveBeenCalledTimes(2))
-    expect(api.saveResults.mock.calls[1][0].entries).toEqual([{ studentId: 'st2', ca: 0, exam: 66, base: null }])
+    expect(api.saveResults.mock.calls[1][0].entries).toEqual([{ studentId: 'st2', exam: 66, base: null }])
   })
 
   it('waits for the scores that are there already before any can be typed, and counts a pupil with only a CA as absent', async () => {
@@ -204,7 +204,7 @@ describe('exam records', () => {
     expect(marks()).toEqual(['70', ''])
     fireEvent.click(screen.getByRole('button', { name: /Save 2 Records/ }))
     await waitFor(() => expect(api.saveResults.mock.calls[0]?.[0].entries).toEqual([
-      { studentId: 'st1', ca: 0, exam: 70, base: { ca: 0, exam: 70 } }, { studentId: 'st2', ca: 30, exam: 0, base: null },
+      { studentId: 'st1', exam: 70, base: { exam: 70 } }, { studentId: 'st2', exam: 0, base: null },
     ]))
   })
 
@@ -270,7 +270,7 @@ describe('taking attendance', () => {
 
 describe('editing a parent', () => {
   it('hands over what the form showed, can empty a field, and leaves an untouched name as it was written', async () => {
-    const shown: Parent = { id: 'p1', name: 'YAA MENSAH-Osei', phone: '024', email: 'yaa@home.test', address: 'Accra', photoUrl: null, studentCount: 1 }
+    const shown: Parent = { id: 'p1', name: 'YAA MENSAH-Osei', phone: '0244000001', email: 'yaa@home.test', address: 'Accra', photoUrl: null, studentCount: 1 }
     search = 'id=p1'
     api.getParents.mockResolvedValue([shown])
     api.updateParent.mockResolvedValue(shown)
@@ -279,7 +279,7 @@ describe('editing a parent', () => {
     fireEvent.change(await screen.findByPlaceholderText('parent@email.com'), { target: { value: '' } })
     fireEvent.click(screen.getByRole('button', { name: /Save Changes/ }))
     await waitFor(() => expect(push).toHaveBeenCalledWith('/parents'))
-    expect(api.updateParent).toHaveBeenCalledWith(shown, { name: 'YAA MENSAH-Osei', phone: '024', email: null, address: 'Accra', photoUrl: null })
+    expect(api.updateParent).toHaveBeenCalledWith(shown, { name: 'YAA MENSAH-Osei', phone: '0244000001', email: null, address: 'Accra', photoUrl: null })
   })
 })
 
@@ -302,7 +302,7 @@ describe('the printed bill', () => {
   vi.doMock('jspdf-autotable', () => ({ default: (doc: { lastAutoTable: object }, table: { body: unknown[][] }) => { tables.push(table); doc.lastAutoTable = { finalY: 10 } } }))
   vi.doMock('jspdf', () => ({ jsPDF: class {
     internal = { pageSize: { getWidth: () => 200 } }
-    setFillColor() {} rect() {} setTextColor() {} setFontSize() {} setFont() {} text() {} save() {}
+    setFillColor() {} rect() {} setTextColor() {} setFontSize() {} setFont() {} getFont() { return { fontName: 'helvetica', fontStyle: 'normal' } } getStringUnitWidth() {} text() {} save() {}
   } }))
   const bill = {
     id: 'i1', invoiceNo: 'INV-1', status: 'issued', studentId: 'st1', studentName: 'Kofi', studentNo: 'ACS-1', className: 'Basic 7', termName: 'Term 1', issuedAt: '2026-09-08T10:00:00.000Z',

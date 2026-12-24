@@ -5,12 +5,14 @@ import {
   type CheckoutAnswer,
 } from '../src/checkout'
 
-const pending = (paystackStatus: string | null = null): CheckoutAnswer => ({ status: 'pending', receiptNo: null, paystackStatus })
+/** What the server says while nothing has happened yet. */
+const answer: CheckoutAnswer = { status: 'pending', receiptNo: null, paystackStatus: null, creditMinor: 0 }
+const pending = (paystackStatus: string | null = null): CheckoutAnswer => ({ ...answer, paystackStatus })
 const money = (minor: number) => `GH₵ ${(minor / 100).toFixed(2)}`
 
 describe('reading answers', () => {
   it('shows the receipt once paid, with any part the bill no longer needed', () => {
-    const w = afterCheck(startWatch(0, { payerBack: true }), { status: 'success', receiptNo: 'RCT-000431', creditMinor: 50_000 }, 1_000)
+    const w = afterCheck(startWatch(0, { payerBack: true }), { ...answer, status: 'success', receiptNo: 'RCT-000431', creditMinor: 50_000 }, 1_000)
     expect(w.state).toEqual({ kind: 'paid', receiptNo: 'RCT-000431', creditMinor: 50_000 })
     expect(isSettled(w.state)).toBe(true)
     expect(nextCheckIn(w, 1_000)).toBeNull()
@@ -18,8 +20,8 @@ describe('reading answers', () => {
   })
 
   it('tells a declined payment and one the daily check closed apart', () => {
-    expect(afterCheck(startWatch(0), { status: 'failed', receiptNo: null }, 1).state.kind).toBe('failed')
-    expect(afterCheck(startWatch(0), { status: 'abandoned', receiptNo: null }, 1).state.kind).toBe('notPaid')
+    expect(afterCheck(startWatch(0), { ...answer, status: 'failed' }, 1).state.kind).toBe('failed')
+    expect(afterCheck(startWatch(0), { ...answer, status: 'abandoned' }, 1).state.kind).toBe('notPaid')
   })
 
   it('waits for the payer to approve a mobile money prompt', () => {

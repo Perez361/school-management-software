@@ -77,7 +77,7 @@ export const schoolRoutes: FastifyPluginAsyncZod = async (app) => {
         .values(Array.from({ length: termCount }, (_, i) => ({
           schoolId, academicYearId: row.id, name: `Term ${i + 1}`, sequence: i + 1,
         })))
-        .returning(['id', 'name', 'sequence', 'startsOn', 'endsOn', 'isCurrent']).execute()
+        .returning(['id', 'academicYearId', 'name', 'sequence', 'startsOn', 'endsOn', 'isCurrent']).execute()
       await request.audit(tx, { action: 'academic_year.create', entity: 'academic_years', entityId: row.id, data: request.body })
       return { ...row, terms }
     })

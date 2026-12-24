@@ -1,10 +1,11 @@
 // The parent's children (in every school) and the latest notices.
 import { useCallback, useEffect, useState } from 'react'
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { leftMark } from '../../../../packages/shared/src/people'
 import { api, isOffline, type Me, type Notice } from '../api'
 import { day } from '../format'
 import { colors, serif } from '../theme'
-import { Card, Chevron, Loading, Problem, SavedNotice, SectionTitle, styles as ui } from '../ui'
+import { Card, Chevron, Loading, Pill, Problem, SavedNotice, SectionTitle, styles as ui } from '../ui'
 import { NoticeItem } from './Notices'
 
 export default function Home({ onOpenChild, onOpenNotices, onSignOut }: {
@@ -58,6 +59,7 @@ export default function Home({ onOpenChild, onOpenNotices, onSignOut }: {
                 <Text style={local.childName}>{c.name}</Text>
                 <Text style={ui.muted}>{c.className} · {c.schoolName}</Text>
               </View>
+              {leftMark(c.status ?? 'active') && <Pill text={leftMark(c.status ?? 'active')!} color={colors.crimson} bg={colors.goldPale} />}
               <Chevron />
             </Card>
           )}

@@ -142,6 +142,17 @@ describe.skipIf(!hasDatabase)('background reports', () => {
     await run()
     expect((await admin.get(`/terms/${termId}/publication`)).body.reportCards).toBe(3)
 
+    // The page says how many marks parents don't have yet, until it is published again.
+    const changed = async () => (await admin.get(`/terms/${termId}/publication`)).body.changedMarks
+    expect(await changed()).toBe(0)
+    const [first, second] = (await admin.get(`/results?classId=${jhs1}`)).body as { id: string; subjectId: string; studentId: string }[]
+    await teacher.save('result.save', { subjectId: first.subjectId, entries: [{ studentId: first.studentId, exam: 33 }] })
+    await admin.delete(`/results/${second.id}`)
+    expect(await changed()).toBe(2)
+    await admin.post(`/terms/${termId}/publish-results`)
+    await run()
+    expect(await changed()).toBe(0)
+
     expect((await admin.post(`/terms/${termId}/unpublish-results`)).body.publishedAt).toBeNull()
     expect((await admin.get(`/terms/${termId}/publication`)).body.publishedAt).toBeNull()
   })

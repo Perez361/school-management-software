@@ -4,11 +4,14 @@
  * - The access token (15 minutes) lives only in memory.
  * - The refresh token lives in the OS credential store (see platform.ts) and
  *   is swapped for a new pair when the access token expires or on startup.
- * - When the session can't be renewed, listeners are told (the app then shows
- *   the sign-in screen).
+ * - When the server refuses to renew the session, listeners are told (the app
+ *   then shows the sign-in screen). No answer is not a refusal: the user stays
+ *   signed in, offline, and it is asked again (@sms/shared/renewal).
  * - Offline: every GET response is kept on this computer and served when the
  *   server can't be reached, and the last session resumes without a network.
  */
+import type { SessionAnswer, SessionSchool, SessionUser } from '@sms/shared/answers'
+import { refreshTokenOf, renewSignIn, type SavedSignIn } from '@sms/shared/renewal'
 import { API_URL } from './config'
 import { readServerClock } from './offline/clock'
 import { markOffline, markOnline } from './offline/connection'
@@ -32,36 +35,16 @@ export class ApiError extends Error {
   }
 }
 
-export interface SessionUser {
-  id: string
-  name: string
-  email: string | null
-  role: string
-  appRole: 'admin' | 'teacher' | 'accountant' | null
-  features: string[]
-}
-
-export interface SessionSchool {
-  id: string
-  code: string
-  name: string
-  status: string
-}
+export type { SessionSchool, SessionUser } from '@sms/shared/answers'
 
 export interface Session {
   user: SessionUser
   school: SessionSchool
 }
 
-interface SessionResponse extends Session {
-  accessToken: string
-  accessTokenExpiresIn: number
-  refreshToken: string
-}
-
 let accessToken: string | null = null
 let current: Session | null = null
-let refreshing: Promise<boolean> | null = null
+let renewing: Promise<'renewed' | 'ended' | 'unknown'> | null = null
 const listeners = new Set<(s: Session | null) => void>()
 
 export function onSessionChange(fn: (s: Session | null) => void): () => void {
@@ -81,9 +64,20 @@ export function onSubscriptionProblem(fn: () => void): () => void {
   return () => subscriptionListeners.delete(fn)
 }
 
-async function adopt(res: SessionResponse): Promise<Session> {
+const savedSignIn: SavedSignIn = {
+  get: () => secureStore.get('refresh_token'),
+  set: (value) => secureStore.set('refresh_token', value),
+  delete: () => secureStore.delete('refresh_token'),
+}
+
+/** After signing in. */
+async function adopt(res: SessionAnswer): Promise<Session> {
+  await savedSignIn.set(res.refreshToken)
+  return begin(res)
+}
+
+function begin(res: SessionAnswer): Session {
   accessToken = res.accessToken
-  await secureStore.set('refresh_token', res.refreshToken)
   current = { user: res.user, school: res.school }
   if (typeof localStorage !== 'undefined') localStorage.setItem(PROFILE_KEY, JSON.stringify(current))
   listeners.forEach((fn) => fn(current))
@@ -93,7 +87,7 @@ async function adopt(res: SessionResponse): Promise<Session> {
 async function forget(): Promise<void> {
   accessToken = null
   current = null
-  await secureStore.delete('refresh_token').catch(() => {})
+  await savedSignIn.delete().catch(() => {})
   if (typeof localStorage !== 'undefined') localStorage.removeItem(PROFILE_KEY)
   listeners.forEach((fn) => fn(null))
 }
@@ -156,29 +150,37 @@ async function parse<T>(res: Response): Promise<T> {
 }
 
 /** Swaps the stored refresh token for a new session. One attempt at a time. */
-export function refreshSession(): Promise<boolean> {
-  refreshing ??= (async () => {
+function renew(): Promise<'renewed' | 'ended' | 'unknown'> {
+  renewing ??= (async () => {
     try {
-      const refreshToken = await secureStore.get('refresh_token')
-      if (!refreshToken) return false
-      let res: Response
-      try {
-        res = await send('POST', '/auth/refresh', { refreshToken })
-      } catch (err) {
-        if (err instanceof ApiError && err.status === 0) return resumeOffline()
-        throw err
-      }
-      if (res.status === 401 || res.status === 403) {
-        await forget()
-        return false
-      }
-      await adopt(await parse<SessionResponse>(res))
-      return true
+      const renewal = await renewSignIn<SessionAnswer>(savedSignIn, (body) => send('POST', '/auth/refresh', body))
+      if (renewal.outcome === 'renewed') begin(renewal.session)
+      if (renewal.outcome === 'ended') await forget()
+      if (renewal.outcome === 'unknown') markOffline() // until the server answers its health check
+      return renewal.outcome
     } finally {
-      refreshing = null
+      renewing = null
     }
   })()
-  return refreshing
+  return renewing
+}
+
+/** On startup: signs the last user in again, offline if need be. False: they have to sign in. */
+export async function refreshSession(): Promise<boolean> {
+  const outcome = await renew()
+  return outcome === 'renewed' || (outcome === 'unknown' && resumeOffline())
+}
+
+/** Sends as the signed-in user, renewing the session once if it has run out. */
+async function sendSignedIn(method: string, path: string, body?: unknown, timeoutMs?: number): Promise<Response> {
+  const res = await send(method, path, body, accessToken, timeoutMs)
+  if (res.status !== 401) return res
+  const outcome = await renew()
+  if (outcome === 'ended') return res
+  if (outcome === 'unknown') return unreachable()
+  const again = await send(method, path, body, accessToken, timeoutMs)
+  if (again.status === 401) await forget()
+  return again
 }
 
 /**
@@ -186,8 +188,7 @@ export function refreshSession(): Promise<boolean> {
  * are only available online. Returns the bytes and the server's file name.
  */
 export async function downloadFile(path: string): Promise<{ blob: Blob; fileName: string | null }> {
-  let res = await send('GET', path, undefined, accessToken)
-  if (res.status === 401 && await refreshSession()) res = await send('GET', path, undefined, accessToken)
+  const res = await sendSignedIn('GET', path)
   if (!res.ok) await parse(res) // throws the server's error
   const disposition = res.headers.get('content-disposition') ?? ''
   const fileName = /filename="([^"]+)"/.exec(disposition)?.[1] ?? null
@@ -197,26 +198,22 @@ export async function downloadFile(path: string): Promise<{ blob: Blob; fileName
 /**
  * Calls the API as the signed-in user, renewing the session once if needed.
  * GETs: the response is kept on this computer; when the server can't be
- * reached, the kept copy is returned instead. Waits as long as the server
- * takes, unless given `timeoutMs`.
+ * reached, the kept copy is returned instead, or with `keptCopy: false` it
+ * throws (status 0) for the caller to answer from something newer. Waits as
+ * long as the server takes, unless given `timeoutMs`.
  */
 export async function request<T>(
-  method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body?: unknown, { timeoutMs }: { timeoutMs?: number } = {},
+  method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body?: unknown, { timeoutMs, keptCopy = true }: { timeoutMs?: number; keptCopy?: boolean } = {},
 ): Promise<T> {
   try {
-    let res = await send(method, path, body, accessToken, timeoutMs)
-    if (res.status === 401 && await refreshSession()) {
-      res = await send(method, path, body, accessToken, timeoutMs)
-    }
-    if (res.status === 401) await forget()
-    const data = await parse<T>(res)
+    const data = await parse<T>(await sendSignedIn(method, path, body, timeoutMs))
     if (method === 'GET') {
       const key = cacheKey(path)
       if (key) void local.set('cache', key, data).catch(() => {})
     }
     return data
   } catch (err) {
-    if (method === 'GET' && err instanceof ApiError && err.status === 0) {
+    if (method === 'GET' && keptCopy && err instanceof ApiError && err.status === 0) {
       const kept = await cachedGet<T>(path)
       if (kept !== undefined) return kept
       throw new ApiError(0, 'offline', 'You are offline and this has not been opened on this computer yet. It will load when the connection returns.')
@@ -245,13 +242,13 @@ export function query(params: Record<string, string | number | boolean | null | 
 export async function signInWithEmail(email: string, password: string, schoolCode?: string, replaceDeviceId?: string): Promise<Session> {
   const device = await getDevice()
   const res = await send('POST', '/auth/login', { email, password, schoolCode: schoolCode || undefined, device, replaceDeviceId })
-  return adopt(await parse<SessionResponse>(res))
+  return adopt(await parse<SessionAnswer>(res))
 }
 
 export async function signInWithStaffId(schoolCode: string, staffNo: string, password: string, replaceDeviceId?: string): Promise<Session> {
   const device = await getDevice()
   const res = await send('POST', '/auth/login', { schoolCode, staffNo, password, device, replaceDeviceId })
-  return adopt(await parse<SessionResponse>(res))
+  return adopt(await parse<SessionAnswer>(res))
 }
 
 export interface SignUpInput {
@@ -262,11 +259,21 @@ export interface SignUpInput {
 export async function signUpSchool(input: SignUpInput): Promise<Session> {
   const device = await getDevice()
   const res = await send('POST', '/signup', { ...input, device })
-  return adopt(await parse<SessionResponse>(res))
+  return adopt(await parse<SessionAnswer>(res))
+}
+
+/**
+ * Changes the password of whoever is signed in. The server signs them out
+ * everywhere, and answers with a new session so this computer stays signed in.
+ * When the answer is lost, sending the same again is safe.
+ */
+export async function changeMyPassword(currentPassword: string, newPassword: string): Promise<Session> {
+  const device = await getDevice()
+  return adopt(await request<SessionAnswer>('PUT', '/me/password', { currentPassword, newPassword, device }))
 }
 
 export async function signOut(): Promise<void> {
-  const refreshToken = await secureStore.get('refresh_token').catch(() => null)
-  if (refreshToken) await send('POST', '/auth/logout', { refreshToken }).catch(() => {})
+  const saved = await savedSignIn.get().catch(() => null)
+  if (saved) await send('POST', '/auth/logout', { refreshToken: refreshTokenOf(saved) }).catch(() => {})
   await forget()
 }

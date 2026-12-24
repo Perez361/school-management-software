@@ -1,23 +1,18 @@
 import type { Database, Tx } from '@sms/db'
-import { can, toAppRole, type Feature } from '@sms/shared/permissions'
+import { featuresOf, toAppRole } from '@sms/shared/permissions'
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod'
 import { z } from 'zod'
 import type { Config } from '../config.js'
 import { limitError, room } from '../lib/billing.js'
+import { removeComputer } from '../lib/computers.js'
 import { AppError, badRequest, forbidden, unauthorized } from '../lib/errors.js'
-import { burnPasswordCheck, hashPassword, MIN_PASSWORD_LENGTH, verifyPassword } from '../lib/passwords.js'
+import { burnPasswordCheck, hashPassword, newPasswordInput, verifyPassword } from '../lib/passwords.js'
+import { issueRefreshToken, openRenewal, renewalInput, signOutEverywhere, signOutToken } from '../lib/refresh-tokens.js'
 import { setUpNewSchool } from '../lib/school-setup.js'
-import { hashRefreshToken, newRefreshToken, type TokenService } from '../lib/tokens.js'
+import type { TokenService } from '../lib/tokens.js'
 import { TRIAL } from '../plans.js'
 
 const STAFF_ROLES = ['school_admin', 'teacher', 'accountant'] as const
-const ALL_FEATURES: Feature[] = [
-  'dashboard', 'students', 'students:write', 'parents', 'staff', 'classes', 'subjects',
-  'ca-scores', 'exam-records', 'results', 'attendance', 'billing', 'reports',
-  'promotion', 'settings', 'users', 'subscription',
-]
-
-const password = z.string().min(MIN_PASSWORD_LENGTH, `Use at least ${MIN_PASSWORD_LENGTH} characters`).max(200)
 
 /** Sent by the desktop app so the school can see (and remove) its computers. */
 const deviceInfo = z.object({
@@ -89,19 +84,8 @@ export const authRoutes: FastifyPluginAsyncZod<AuthRouteOptions> = async (app, {
     if (!r.full) return
     const isAdmin = user.role === 'school_admin'
     if (isAdmin && replaceDeviceId) {
-      const old = await tx.updateTable('devices').set({ revokedAt: new Date() })
-        .where('id', '=', replaceDeviceId).where('schoolId', '=', user.schoolId)
-        .where('revokedAt', 'is', null).where('deletedAt', 'is', null)
-        .returning('id').executeTakeFirst()
-      if (old) {
-        await tx.updateTable('refreshTokens').set({ revokedAt: new Date() })
-          .where('deviceId', '=', old.id).where('revokedAt', 'is', null).execute()
-        await tx.insertInto('auditLog').values({
-          schoolId: user.schoolId, userId: user.id, action: 'device.revoke', entity: 'devices', entityId: old.id,
-          data: JSON.stringify({ reason: 'replaced by a new computer at sign-in' }),
-        }).execute()
-        return
-      }
+      const admin = { schoolId: user.schoolId, userId: user.id, role: user.role }
+      if (await removeComputer(tx, admin, replaceDeviceId, 'replaced by a new computer at sign-in')) return
     }
     const devices = isAdmin
       ? await tx.selectFrom('devices').select(['id', 'name', 'lastSeenAt'])
@@ -111,16 +95,14 @@ export const authRoutes: FastifyPluginAsyncZod<AuthRouteOptions> = async (app, {
     throw limitError('devices', r.limit!, r.used, { canReplace: isAdmin, ...(devices ? { devices } : {}) })
   }
 
-  /** Creates a refresh token row and returns the token pair plus profile. */
-  async function issueSession(tx: Tx, user: SignedInUser, device?: DeviceInfo, knownDeviceId?: string | null, replaceDeviceId?: string) {
-    const deviceId = knownDeviceId !== undefined ? knownDeviceId : await registerDevice(tx, user, device, replaceDeviceId)
-    const refreshToken = newRefreshToken()
-    await tx.insertInto('refreshTokens').values({
-      userId: user.id,
-      deviceId,
-      tokenHash: hashRefreshToken(refreshToken, config.JWT_REFRESH_SECRET),
-      expiresAt: new Date(Date.now() + config.refreshTokenTtlDays * 86_400_000),
-    }).execute()
+  /** Signs this user in on this computer. */
+  async function startSession(tx: Tx, user: SignedInUser, device?: DeviceInfo, replaceDeviceId?: string) {
+    const deviceId = await registerDevice(tx, user, device, replaceDeviceId)
+    return sessionWith(user, await issueRefreshToken(tx, config, { userId: user.id, deviceId }))
+  }
+
+  /** The token pair plus profile. */
+  async function sessionWith(user: SignedInUser, refreshToken: string) {
     const accessToken = await tokens.signAccess({ userId: user.id, schoolId: user.schoolId, role: user.role })
     return {
       accessToken,
@@ -138,7 +120,7 @@ export const authRoutes: FastifyPluginAsyncZod<AuthRouteOptions> = async (app, {
       email: user.email,
       role: user.role,
       appRole: toAppRole(user.role),
-      features: ALL_FEATURES.filter((f) => can(user.role, f)),
+      features: featuresOf(user.role),
     }
   }
 
@@ -175,7 +157,7 @@ export const authRoutes: FastifyPluginAsyncZod<AuthRouteOptions> = async (app, {
         admin: z.object({
           name: z.string().trim().min(2).max(200),
           email: z.email(),
-          password,
+          password: newPasswordInput,
         }),
         device: deviceInfo.optional(),
       }),
@@ -209,7 +191,7 @@ export const authRoutes: FastifyPluginAsyncZod<AuthRouteOptions> = async (app, {
       await tx.insertInto('auditLog').values({
         schoolId: created.id, userId: user.id, action: 'school.signup', entity: 'schools', entityId: created.id,
       }).execute()
-      return issueSession(tx, {
+      return startSession(tx, {
         ...user, schoolId: created.id, passwordHash, schoolCode: created.code,
         schoolName: created.name, schoolStatus: created.status,
       }, device)
@@ -266,53 +248,27 @@ export const authRoutes: FastifyPluginAsyncZod<AuthRouteOptions> = async (app, {
       await tx.insertInto('auditLog').values({
         schoolId: user.schoolId, userId: user.id, action: 'auth.login', entity: 'users', entityId: user.id,
       }).execute()
-      return issueSession(tx, user, device, undefined, replaceDeviceId)
+      return startSession(tx, user, device, replaceDeviceId)
     })
   })
 
-  // ── Swap a refresh token for a new pair (rotation) ───────────────────────
-  app.post('/auth/refresh', {
-    config: limited,
-    schema: { body: z.object({ refreshToken: z.string().min(20).max(200) }) },
-  }, async (request) => {
-    const tokenHash = hashRefreshToken(request.body.refreshToken, config.JWT_REFRESH_SECRET)
-    // The transaction returns an outcome instead of throwing, so revoking a
-    // reused token is saved even though the request then fails.
-    const outcome = await db.withBypass(async (tx) => {
-      const row = await tx.selectFrom('refreshTokens')
-        .select(['id', 'userId', 'deviceId', 'expiresAt', 'revokedAt'])
-        .where('tokenHash', '=', tokenHash)
-        .forUpdate()
-        .executeTakeFirst()
-      if (!row) return { kind: 'invalid' as const }
-      if (row.revokedAt) {
-        // A token that was already swapped is being used again: assume it was
-        // stolen and sign this user out everywhere.
-        await tx.updateTable('refreshTokens').set({ revokedAt: new Date() })
-          .where('userId', '=', row.userId).where('revokedAt', 'is', null).execute()
-        return { kind: 'reused' as const }
-      }
-      if (row.expiresAt.getTime() < Date.now()) return { kind: 'invalid' as const }
-
-      const user = await userColumns(tx).where('u.id', '=', row.userId).executeTakeFirst()
-      if (!user) return { kind: 'invalid' as const }
+  // ── Swap a refresh token for a new pair (lib/refresh-tokens.ts) ──────────
+  app.post('/auth/refresh', { config: limited, schema: { body: renewalInput } }, async (request) => {
+    const session = await db.withBypass(async (tx) => {
+      const renewal = await openRenewal(tx, config, request.body)
+      if (!renewal) return null
+      const user = await userColumns(tx).where('u.id', '=', renewal.userId).executeTakeFirst()
+      if (!user) return null
       assertCanSignIn(user)
-      if (row.deviceId) {
+      if (renewal.deviceId) {
         const device = await tx.updateTable('devices').set({ lastSeenAt: new Date() })
-          .where('id', '=', row.deviceId).returning('revokedAt').executeTakeFirst()
-        if (device?.revokedAt) return { kind: 'invalid' as const }
+          .where('id', '=', renewal.deviceId).returning('revokedAt').executeTakeFirst()
+        if (device?.revokedAt) return null
       }
-
-      const session = await issueSession(tx, user, undefined, row.deviceId)
-      const next = await tx.selectFrom('refreshTokens').select('id')
-        .where('tokenHash', '=', hashRefreshToken(session.refreshToken, config.JWT_REFRESH_SECRET))
-        .executeTakeFirstOrThrow()
-      await tx.updateTable('refreshTokens').set({ revokedAt: new Date(), replacedBy: next.id })
-        .where('id', '=', row.id).execute()
-      return { kind: 'ok' as const, session }
+      return sessionWith(user, await renewal.swap())
     })
-    if (outcome.kind !== 'ok') throw unauthorized('Session expired. Please sign in again.')
-    return outcome.session
+    if (!session) throw unauthorized('Session expired. Please sign in again.')
+    return session
   })
 
   // ── Sign out (this device) ───────────────────────────────────────────────
@@ -320,10 +276,7 @@ export const authRoutes: FastifyPluginAsyncZod<AuthRouteOptions> = async (app, {
     config: { access: 'public' },
     schema: { body: z.object({ refreshToken: z.string().min(20).max(200) }) },
   }, async (request, reply) => {
-    const tokenHash = hashRefreshToken(request.body.refreshToken, config.JWT_REFRESH_SECRET)
-    await db.withBypass((tx) =>
-      tx.updateTable('refreshTokens').set({ revokedAt: new Date() })
-        .where('tokenHash', '=', tokenHash).where('revokedAt', 'is', null).execute())
+    await db.withBypass((tx) => signOutToken(tx, config, request.body.refreshToken))
     return reply.status(204).send()
   })
 
@@ -343,31 +296,32 @@ export const authRoutes: FastifyPluginAsyncZod<AuthRouteOptions> = async (app, {
     })
   })
 
-  // ── Change my password (signs out other devices) ─────────────────────────
+  // ── Change my password ───────────────────────────────────────────────────
+  // Signs them out everywhere, and in again on this computer with the answer.
   app.put('/me/password', {
-    config: { lapsed: 'allow' },
-    schema: { body: z.object({ currentPassword: z.string().min(1).max(200), newPassword: password }) },
-  }, async (request, reply) => {
+    config: { lapsed: 'allow', rateLimit: limited.rateLimit },
+    schema: {
+      body: z.object({
+        currentPassword: z.string().min(1).max(200),
+        newPassword: newPasswordInput,
+        device: deviceInfo.optional(),
+      }).refine((b) => b.newPassword !== b.currentPassword, { path: ['newPassword'], message: 'This is the password you have now' }),
+    },
+  }, async (request) => {
     const auth = request.staff()
-    const { currentPassword, newPassword } = request.body
-    await request.withSchool(async (tx) => {
-      const user = await tx.selectFrom('users').select(['passwordHash'])
-        .where('id', '=', auth.userId).executeTakeFirst()
-      if (!user?.passwordHash || !await verifyPassword(user.passwordHash, currentPassword)) {
+    const { currentPassword, newPassword, device } = request.body
+    return db.withBypass(async (tx) => {
+      const user = await userColumns(tx).where('u.id', '=', auth.userId).executeTakeFirst()
+      if (!user?.passwordHash) throw unauthorized()
+      assertCanSignIn(user)
+      if (await verifyPassword(user.passwordHash, currentPassword)) {
+        await tx.updateTable('users').set({ passwordHash: await hashPassword(newPassword) }).where('id', '=', user.id).execute()
+        await request.audit(tx, { action: 'user.password_change', entity: 'users', entityId: user.id })
+      } else if (!await verifyPassword(user.passwordHash, newPassword)) {
         throw new AppError('validation', 'Your current password is not correct', [{ field: 'currentPassword', message: 'Not correct' }])
-      }
-      await tx.updateTable('users').set({ passwordHash: await hashPassword(newPassword) })
-        .where('id', '=', auth.userId).execute()
-      await request.audit(tx, { action: 'user.password_change', entity: 'users', entityId: auth.userId })
+      } // else it was changed already, and the answer got lost on its way: give it again.
+      await signOutEverywhere(tx, user.id)
+      return startSession(tx, user, device)
     })
-    await revokeAllSessions(db, auth.userId)
-    return reply.status(204).send()
   })
-}
-
-/** Signs a user out of every device (password change, account disabled, role change). */
-export async function revokeAllSessions(db: Database, userId: string): Promise<void> {
-  await db.withBypass((tx) =>
-    tx.updateTable('refreshTokens').set({ revokedAt: new Date() })
-      .where('userId', '=', userId).where('revokedAt', 'is', null).execute())
 }

@@ -71,7 +71,7 @@ describe.skipIf(!hasDatabase)('one school cannot reach another school’s data',
     expect(await a.trySave('invoice.create', { studentId: B.studentId, lines: [{ description: 'X', amountMinor: 1 }] })).toMatchObject(refused('not_found'))
     expect(await a.trySave('payment.record', { studentId: B.studentId, amountMinor: 100, method: 'cash' })).toMatchObject(refused('not_found'))
     expect(await a.trySave('ca.add', { subjectId: B.subjectId, assessmentType: 'Test', maxScore: 10, entries: [{ studentId: B.studentId, score: 5 }] })).toMatchObject(refused('not_found'))
-    expect(await a.trySave('result.save', { subjectId: B.subjectId, entries: [{ studentId: B.studentId, ca: 10, exam: 10 }] })).toMatchObject(refused('not_found'))
+    expect(await a.trySave('result.save', { subjectId: B.subjectId, entries: [{ studentId: B.studentId, exam: 10 }] })).toMatchObject(refused('not_found'))
     expect(await a.trySave('attendance.save', { classId: B.classId, date: '2026-09-08', records: [{ studentId: B.studentId, status: 'absent' }] })).toMatchObject(refused('not_found'))
     expect((await a.post('/promotions', { classId: B.classId, nextClassId: null })).status).toBe(404)
   })

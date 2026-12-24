@@ -8,7 +8,7 @@ import { daysUntil, type BillingSummary } from '@/lib/billing'
 import { formatDate } from '@/lib/format'
 
 /** Pages that can still be opened while the account is locked (the server allows what they need). */
-const OPEN_WHEN_LOCKED = ['/subscription', '/sync']
+const OPEN_WHEN_LOCKED = ['/subscription', '/sync', '/password']
 
 /** Whether the lock screen covers this page. Paths may end in "/" (trailingSlash in next.config). */
 export function coveredByLock(billing: BillingSummary | null, pathname: string): boolean {

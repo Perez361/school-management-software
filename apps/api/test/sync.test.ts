@@ -39,6 +39,7 @@ describe.skipIf(!hasDatabase)('offline changes (sync push)', () => {
       op('student.create', { id: studentId, name: 'Offline Kofi', gender: 'male', dateOfBirth: '2013-02-02', classId }),
       op('attendance.save', { classId, date: '2026-09-10', records: [{ studentId, status: 'present' }] }),
       op('ca.add', { subjectId: math, assessmentType: 'Class Test', maxScore: 20, entries: [{ id: caId, studentId, score: 15 }] }),
+      // Kept by an older desktop, which sent its own CA: the scores decide (15 / 20 × 50 = 37.5).
       op('result.save', { subjectId: math, entries: [{ studentId, ca: 30, exam: 70, base: null }] }),
     ]
     const first = await push(admin, batch)
@@ -52,27 +53,27 @@ describe.skipIf(!hasDatabase)('offline changes (sync push)', () => {
     expect(again.body.results.every((r: { replayed?: boolean }) => r.replayed)).toBe(true)
     expect((await admin.get(`/ca-entries?studentId=${studentId}`)).body).toHaveLength(1)
     expect((await admin.get(`/attendance/summary?studentId=${studentId}`)).body.totalDays).toBe(1)
-    expect((await admin.get(`/results?studentId=${studentId}`)).body).toEqual([expect.objectContaining({ total: 65, grade: 'C' })])
+    expect((await admin.get(`/results?studentId=${studentId}`)).body).toEqual([expect.objectContaining({ ca: 37.5, total: 72.5, grade: 'B' })])
   })
 
   it('flags a score someone else changed meanwhile, and overwrites only when forced', async () => {
     const studentId = (await admin.save('student.create', { name: 'Ama', gender: 'female', dateOfBirth: '2013-01-01', classId })).id
     // Online, someone saves Ama's result while this desktop is offline.
-    await admin.save('result.save', { subjectId: math, entries: [{ studentId, ca: 40, exam: 80 }] })
+    await admin.save('result.save', { subjectId: math, entries: [{ studentId, exam: 80 }] })
 
     // The offline desktop never saw that result (base: null) and saved its own.
-    const offline = op('result.save', { subjectId: math, entries: [{ studentId, ca: 20, exam: 40, base: null }] })
+    const offline = op('result.save', { subjectId: math, entries: [{ studentId, exam: 40, base: null }] })
     const res = await push(teacher, [offline])
     expect(res.body.results[0]).toMatchObject({
       status: 'conflict',
-      conflicts: [{ studentId, base: null, server: { ca: 40, exam: 80 }, mine: { ca: 20, exam: 40 } }],
+      conflicts: [{ studentId, base: null, server: { exam: 80 }, mine: { exam: 40 } }],
     })
-    expect((await admin.get(`/results?studentId=${studentId}`)).body[0].total).toBe(80)
+    expect((await admin.get(`/results?studentId=${studentId}`)).body[0].exam).toBe(80)
 
     // After review, "use mine" resends it as a new forced change.
-    const forced = await push(teacher, [op('result.save', { subjectId: math, force: true, entries: [{ studentId, ca: 20, exam: 40, base: null }] })])
+    const forced = await push(teacher, [op('result.save', { subjectId: math, force: true, entries: [{ studentId, exam: 40, base: null }] })])
     expect(forced.body.results[0].status).toBe('applied')
-    expect((await admin.get(`/results?studentId=${studentId}`)).body[0].total).toBe(40)
+    expect((await admin.get(`/results?studentId=${studentId}`)).body[0].exam).toBe(40)
   })
 
   it('merges offline edits field by field', async () => {
@@ -151,15 +152,15 @@ describe.skipIf(!hasDatabase)('offline changes (sync push)', () => {
     const esi = (await admin.save('student.create', { name: 'Esi Owusu', gender: 'female', dateOfBirth: '2013-07-21', classId })).id
     const ghost = randomUUID()
     const res = await push(teacher, [
-      op('result.save', { subjectId: math, entries: [{ studentId: esi, ca: 40, exam: 80, base: null }, { studentId: ghost, ca: 30, exam: 60, base: null }] }),
+      op('result.save', { subjectId: math, entries: [{ studentId: esi, exam: 80, base: null }, { studentId: ghost, exam: 60, base: null }] }),
       op('ca.add', { subjectId: math, assessmentType: 'Quiz', maxScore: 10, entries: [{ id: randomUUID(), studentId: esi, score: 9 }, { id: randomUUID(), studentId: ghost, score: 7 }] }),
     ])
     expect(res.body.results[0]).toMatchObject({ status: 'applied', leftOut: [{ studentId: ghost, reason: 'not_found' }] })
     expect(res.body.results[1]).toMatchObject({ status: 'applied', leftOut: [{ studentId: ghost, reason: 'not_found' }] })
-    expect((await admin.get(`/results?studentId=${esi}`)).body).toEqual([expect.objectContaining({ total: 80 })])
+    expect((await admin.get(`/results?studentId=${esi}`)).body).toEqual([expect.objectContaining({ ca: 45, total: 85 })])
     expect((await admin.get(`/ca-entries?studentId=${esi}`)).body).toHaveLength(1)
     // A change that saved everyone says nothing about who was left out.
-    const all = await push(teacher, [op('result.save', { subjectId: math, entries: [{ studentId: esi, ca: 41, exam: 80 }] })])
+    const all = await push(teacher, [op('result.save', { subjectId: math, entries: [{ studentId: esi, exam: 81 }] })])
     expect(all.body.results[0].leftOut).toBeUndefined()
   })
 

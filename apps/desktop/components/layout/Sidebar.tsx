@@ -7,7 +7,7 @@ import { useAuth } from '@/lib/auth-context'
 import {
   LayoutDashboard, Users, UserCheck, UserSquare2, BookOpen,
   FileText, BarChart3, Settings, GraduationCap, LogOut,
-  ChevronRight, Menu, X, ClipboardList, ShieldCheck, PenLine, CalendarCheck, Bell, CreditCard, Megaphone, Search,
+  ChevronRight, Menu, X, ClipboardList, ShieldCheck, PenLine, CalendarCheck, Bell, CreditCard, Megaphone, Search, KeyRound,
 } from 'lucide-react'
 import { CediReceipt } from '@/components/CediIcons'
 import { OPEN_PALETTE } from '@/components/CommandPalette.prototype'
@@ -209,6 +209,9 @@ export default function Sidebar() {
             <div className="sidebar-user-name">{user?.name ?? 'Administrator'}</div>
             <div className="sidebar-user-role">{ROLE_LABELS[user?.role ?? ''] ?? user?.role}</div>
           </div>
+          <Link href="/password" className="sidebar-password" title="Change your password" aria-label="Change your password">
+            <KeyRound size={13} />
+          </Link>
           <button className="sidebar-logout" onClick={handleLogout} title="Sign out">
             <LogOut size={13} />
           </button>

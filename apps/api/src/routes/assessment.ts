@@ -1,25 +1,13 @@
-// Continuous assessment (CA) and exam results.
-//
-// Grading, unchanged from the desktop app:
-//   CA total   = sum(scores) / sum(max scores) × 50     (out of 50)
-//   Exam       entered out of 100, counts half          (out of 50)
-//   Total      = CA + exam / 2                          (out of 100)
-//   Grade      A ≥ 80, B ≥ 70, C ≥ 60, D ≥ 50, E ≥ 40, else F
+// Continuous assessment (CA) and exam results. People enter CA scores and exam
+// marks; everything else is worked out from them by lib/gradebook.ts, whenever
+// either changes.
 import type { Tx } from '@sms/db'
-import { getGrade, getRemark } from '@sms/shared/grades'
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod'
-import { sql } from 'kysely'
 import { z } from 'zod'
 import { writeAudit, type Actor } from '../lib/actor.js'
-import { badRequest } from '../lib/errors.js'
+import { badRequest, notFound } from '../lib/errors.js'
+import { caChanged, lockSheet, sheetFor, writeResults } from '../lib/gradebook.js'
 import { idParams, mustExist, resolveTermId, softDelete, whyLeftOut } from '../lib/queries.js'
-
-const round2 = (n: number) => Math.round(n * 100) / 100
-
-export function computeResult(ca: number, exam: number) {
-  const total = round2(ca + exam / 2)
-  return { ca: round2(ca), exam: round2(exam), total, grade: getGrade(total), remark: getRemark(total) }
-}
 
 const assessmentFilter = z.object({
   classId: z.uuid().optional(),
@@ -68,6 +56,7 @@ export async function addCAEntries(tx: Tx, actor: Actor, input: z.infer<typeof c
   const entries = input.entries.filter((e) => classOf.has(e.studentId))
   const over = entries.find((e) => e.score > maxScore)
   if (over) throw badRequest(`A score of ${over.score} is more than the maximum of ${maxScore}`)
+  await lockSheet(tx, { subjectId, termId })
   const rows = await tx.insertInto('caScoreEntries')
     .values(entries.map((e) => ({
       ...(e.id ? { id: e.id } : {}),
@@ -75,83 +64,79 @@ export async function addCAEntries(tx: Tx, actor: Actor, input: z.infer<typeof c
     })))
     .onConflict((oc) => oc.column('id').doNothing())
     .returning(['id', 'studentId', 'subjectId', 'termId', 'assessmentType', 'score', 'maxScore']).execute()
+  const results = await caChanged(tx, actor.schoolId, { subjectId, termId }, [...new Set(entries.map((e) => e.studentId))])
   await writeAudit(tx, actor, {
     action: 'ca.create', entity: 'ca_score_entries',
-    data: { subjectId, termId, assessmentType, maxScore, count: rows.length },
+    data: { subjectId, termId, assessmentType, maxScore, count: rows.length, ...(results.length > 0 ? { results } : {}) },
   })
   return { rows, leftOut }
 }
 
+/** Exam marks. (Desktops from before December 2026 also send a `ca`: it is ignored, the scores decide.) */
 export const resultsInput = z.object({
   subjectId: z.uuid(),
   termId: z.uuid().optional(),
   entries: z.array(z.object({
     studentId: z.uuid(),
-    ca: z.number().min(0).max(50),
     exam: z.number().min(0).max(100),
     /**
-     * The result as the desktop last saw it (null: none yet). If it has
+     * The mark as the desktop last saw it (null: none yet). If it has
      * changed on the server since, the entry is a conflict and is not saved.
      */
-    base: z.object({ ca: z.number(), exam: z.number() }).nullable().optional(),
+    base: z.object({ exam: z.number() }).nullable().optional(),
   })).min(1).max(500),
 })
 
 export interface ResultConflict {
   studentId: string
-  base: { ca: number; exam: number } | null
-  server: { ca: number; exam: number } | null
-  mine: { ca: number; exam: number }
+  base: { exam: number } | null
+  server: { exam: number } | null
+  mine: { exam: number }
 }
 
 /**
- * Saves results for one subject (creates or updates). Entries that conflict are
- * skipped and reported; with `saveWhatFits`, so are pupils not on the records.
+ * Saves exam marks for one subject (creates or updates each result, with the CA
+ * from the pupil's scores). Entries that conflict are skipped and reported;
+ * with `saveWhatFits`, so are pupils not on the records.
  */
 export async function saveResults(tx: Tx, actor: Actor, input: z.infer<typeof resultsInput>, { saveWhatFits }: { saveWhatFits: boolean }) {
   const { subjectId } = input
   const termId = await resolveTermId(tx, input.termId)
   await mustExist(tx, 'subjects', subjectId, 'Subject')
   const { classOf, leftOut } = await studentsById(tx, input.entries.map((e) => e.studentId), saveWhatFits)
-  const entries = input.entries.filter((e) => classOf.has(e.studentId))
+  // One mark per pupil: the last one given.
+  const entries = [...new Map(input.entries.map((e) => [e.studentId, e])).values()].filter((e) => classOf.has(e.studentId))
 
+  // Two people saving at the same moment: the second waits, then sees the first one's marks.
+  await lockSheet(tx, { subjectId, termId })
+  const sheet = await sheetFor(tx, { subjectId, termId }, entries.map((e) => e.studentId))
   const conflicts: ResultConflict[] = []
   const toSave = []
-  const withBase = entries.filter((e) => e.base !== undefined)
-  const current = withBase.length === 0 ? [] : await tx.selectFrom('results').select(['studentId', 'ca', 'exam'])
-    .where('subjectId', '=', subjectId).where('termId', '=', termId).where('deletedAt', 'is', null)
-    .where('studentId', 'in', withBase.map((e) => e.studentId))
-    // Two people saving at the same moment: the second waits, then sees the first one's scores.
-    .orderBy('id').forUpdate().execute()
-  for (const e of entries) {
-    if (e.base !== undefined) {
-      const now = current.find((c) => c.studentId === e.studentId) ?? null
-      const same = now === null ? e.base === null
-        : e.base !== null && now.ca === e.base.ca && now.exam === e.base.exam
-      const alreadyMine = now !== null && now.ca === e.ca && now.exam === e.exam
-      if (!same && !alreadyMine) {
-        conflicts.push({ studentId: e.studentId, base: e.base, server: now && { ca: now.ca, exam: now.exam }, mine: { ca: e.ca, exam: e.exam } })
-        continue
-      }
+  for (const { studentId, exam, base } of entries) {
+    const now = sheet.saved.get(studentId)
+    if (base !== undefined && now?.exam !== base?.exam && now?.exam !== exam) {
+      conflicts.push({ studentId, base, server: now ? { exam: now.exam } : null, mine: { exam } })
+      continue
     }
-    toSave.push(e)
+    toSave.push({ studentId, classId: classOf.get(studentId)!, ca: sheet.ca(studentId), exam })
   }
 
-  for (const e of toSave) {
-    const values = computeResult(e.ca, e.exam)
-    await tx.insertInto('results')
-      .values({ schoolId: actor.schoolId, studentId: e.studentId, subjectId, termId, classId: classOf.get(e.studentId)!, ...values })
-      .onConflict((oc) => oc.columns(['studentId', 'subjectId', 'termId']).where('deletedAt', 'is', null)
-        .doUpdateSet({ ...values, classId: classOf.get(e.studentId)! }))
-      .execute()
-  }
+  await writeResults(tx, actor.schoolId, { subjectId, termId }, toSave)
   if (toSave.length > 0) {
     await writeAudit(tx, actor, {
       action: 'result.save', entity: 'results',
-      data: { subjectId, termId, entries: toSave.map((e) => ({ studentId: e.studentId, ca: e.ca, exam: e.exam })) },
+      data: { subjectId, termId, entries: toSave.map(({ studentId, ca, exam }) => ({ studentId, ca, exam })) },
     })
   }
   return { saved: toSave.length, conflicts, leftOut }
+}
+
+/** The sheet and pupil a CA score belongs to (they never change). */
+async function sheetOfScore(tx: Tx, id: string) {
+  const row = await tx.selectFrom('caScoreEntries').select(['subjectId', 'termId', 'studentId'])
+    .where('id', '=', id).where('deletedAt', 'is', null).executeTakeFirst()
+  if (!row) throw notFound('Score entry')
+  return row
 }
 
 // New scores are saved through routes/sync.ts.
@@ -180,44 +165,31 @@ export const assessmentRoutes: FastifyPluginAsyncZod = async (app) => {
     schema: { params: idParams, body: z.object({ score: z.number().min(0), maxScore: z.number().positive().max(1000).optional() }) },
   }, async (request) =>
     request.withSchool(async (tx) => {
+      const sheet = await sheetOfScore(tx, request.params.id)
+      await lockSheet(tx, sheet)
       const current = await tx.selectFrom('caScoreEntries').select(['score', 'maxScore'])
         .where('id', '=', request.params.id).where('deletedAt', 'is', null).executeTakeFirst()
-      if (!current) throw badRequest('Score entry not found')
+      if (!current) throw notFound('Score entry')
       const maxScore = request.body.maxScore ?? current.maxScore
       if (request.body.score > maxScore) throw badRequest(`A score of ${request.body.score} is more than the maximum of ${maxScore}`)
       const row = await tx.updateTable('caScoreEntries').set({ score: request.body.score, maxScore })
         .where('id', '=', request.params.id)
         .returning(['id', 'studentId', 'subjectId', 'termId', 'assessmentType', 'score', 'maxScore']).executeTakeFirstOrThrow()
-      await request.audit(tx, { action: 'ca.update', entity: 'ca_score_entries', entityId: row.id, data: { before: current, after: request.body } })
+      const results = await caChanged(tx, request.staff().schoolId, sheet, [sheet.studentId])
+      await request.audit(tx, { action: 'ca.update', entity: 'ca_score_entries', entityId: row.id, data: { before: current, after: request.body, ...(results.length > 0 ? { results } : {}) } })
       return row
     }))
 
   app.delete('/ca-entries/:id', { config: { access: 'ca-scores' }, schema: { params: idParams } }, async (request, reply) => {
     await request.withSchool(async (tx) => {
+      const sheet = await sheetOfScore(tx, request.params.id)
+      await lockSheet(tx, sheet)
       await softDelete(tx, 'caScoreEntries', request.params.id, 'Score entry')
-      await request.audit(tx, { action: 'ca.delete', entity: 'ca_score_entries', entityId: request.params.id })
+      const results = await caChanged(tx, request.staff().schoolId, sheet, [sheet.studentId])
+      await request.audit(tx, { action: 'ca.delete', entity: 'ca_score_entries', entityId: request.params.id, ...(results.length > 0 ? { data: { results } } : {}) })
     })
     return reply.status(204).send()
   })
-
-  // CA total (out of 50) per student and subject, calculated from the entries.
-  app.get('/ca-scores', { config: { access: 'ca-scores' }, schema: { querystring: assessmentFilter } }, async (request) =>
-    request.withSchool(async (tx) => {
-      const { classId, subjectId, studentId } = request.query
-      const termId = await resolveTermId(tx, request.query.termId)
-      let query = tx.selectFrom('caScoreEntries as e')
-        .innerJoin('students as s', 's.id', 'e.studentId')
-        .select(['e.studentId', 's.name as studentName', 's.studentNo', 's.classId', 'e.subjectId', 'e.termId'])
-        .select(sql<number>`round(sum(e.score) * 50.0 / nullif(sum(e.max_score), 0), 2)::float8`.as('caTotal'))
-        .select(sql<number>`count(*)::int`.as('entryCount'))
-        .where('e.deletedAt', 'is', null).where('s.deletedAt', 'is', null)
-        .where('e.termId', '=', termId)
-        .groupBy(['e.studentId', 's.name', 's.studentNo', 's.classId', 'e.subjectId', 'e.termId'])
-      if (classId) query = query.where('s.classId', '=', classId)
-      if (subjectId) query = query.where('e.subjectId', '=', subjectId)
-      if (studentId) query = query.where('e.studentId', '=', studentId)
-      return query.orderBy('s.name').execute()
-    }))
 
   // ── Results ──────────────────────────────────────────────────────────────
 
@@ -238,7 +210,7 @@ export const assessmentRoutes: FastifyPluginAsyncZod = async (app) => {
         .select(['r.id', 'r.studentId', 's.name as studentName', 's.studentNo',
           'r.subjectId', 'sub.name as subjectName', 'sub.code as subjectCode',
           'r.classId', 'c.name as className', 'r.termId', 't.name as termName', 't.sequence as termSequence',
-          'y.name as academicYearName', 'r.ca', 'r.exam', 'r.total', 'r.grade', 'r.remark', 'r.updatedAt'])
+          'y.name as academicYearName', 'r.ca', 'r.exam', 'r.total', 'r.grade', 'r.remark'])
         .where('r.deletedAt', 'is', null).where('s.deletedAt', 'is', null)
       if (!allTerms) query = query.where('r.termId', '=', await resolveTermId(tx, request.query.termId))
       if (classId) query = query.where('r.classId', '=', classId)

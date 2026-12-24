@@ -40,6 +40,13 @@ const KIND_META: Record<string, {
     bg:    'rgba(185,28,28,0.08)',
     href:  '/billing',
   },
+  duplicate_payment: {
+    label: 'Possible Duplicate Payments',
+    icon:  <AlertTriangle size={14} />,
+    color: '#b45309',
+    bg:    'rgba(180,83,9,0.08)',
+    href:  '/billing',
+  },
   credit: {
     label: 'Credit to Sort Out',
     icon:  <CediSign size={14} />,
@@ -78,7 +85,7 @@ const KIND_META: Record<string, {
 }
 
 // Display order — critical first, informational last
-const KIND_ORDER = ['payment_check', 'credit', 'fee_paid_online', 'absent', 'fee_owed', 'poor_performance', 'unassigned_staff', 'empty_class', 'no_parent'] as const
+const KIND_ORDER = ['payment_check', 'duplicate_payment', 'credit', 'fee_paid_online', 'absent', 'fee_owed', 'poor_performance', 'unassigned_staff', 'empty_class', 'no_parent'] as const
 
 function SeverityIcon({ severity }: { severity: string }) {
   if (severity === 'error')   return <AlertCircle   size={14} color="#b91c1c" />
@@ -88,6 +95,8 @@ function SeverityIcon({ severity }: { severity: string }) {
 
 function NotifItem({ n, onDismiss }: { n: AppNotification; onDismiss: () => void }) {
   const meta = KIND_META[n.kind] ?? KIND_META.absent
+  // The Billing page shows one term; what a pupil owes and their credit are on their own page.
+  const href = n.kind === 'fee_owed' || n.kind === 'credit' ? `/students/detail?id=${n.refId}` : meta.href
   return (
     <div style={{ display: 'flex', gap: 12, padding: '12px 0', borderBottom: '1px solid var(--border-soft)', alignItems: 'flex-start' }}>
       <div style={{ width: 34, height: 34, borderRadius: 10, background: meta.bg, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, color: meta.color }}>
@@ -99,7 +108,7 @@ function NotifItem({ n, onDismiss }: { n: AppNotification; onDismiss: () => void
           <span style={{ fontFamily: 'var(--font-body)', fontSize: 12, fontWeight: 700, color: 'var(--navy)' }}>{n.title}</span>
         </div>
         <p style={{ fontFamily: 'var(--font-body)', fontSize: 12, color: 'var(--text-secondary)', margin: 0, lineHeight: 1.45, wordBreak: 'break-word' }}>{n.body}</p>
-        <Link href={meta.href} style={{ display: 'inline-flex', alignItems: 'center', gap: 3, marginTop: 5, fontFamily: 'var(--font-body)', fontSize: 11, color: meta.color, fontWeight: 600, textDecoration: 'none' }}>
+        <Link href={href} style={{ display: 'inline-flex', alignItems: 'center', gap: 3, marginTop: 5, fontFamily: 'var(--font-body)', fontSize: 11, color: meta.color, fontWeight: 600, textDecoration: 'none' }}>
           View <ChevronRight size={12} />
         </Link>
       </div>

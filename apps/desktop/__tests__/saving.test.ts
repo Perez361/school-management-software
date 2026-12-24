@@ -5,7 +5,7 @@
 import 'fake-indexeddb/auto'
 import { IDBFactory } from 'fake-indexeddb'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { Parent, Student } from '../lib/api'
+import type { Parent, Staff, Student } from '../lib/api'
 import type { Review, Saved } from '../lib/offline/outbox'
 
 const SESSION = {
@@ -15,7 +15,7 @@ const SESSION = {
 }
 const KOFI: Student = {
   id: 'st1', studentNo: 'ACS-2026-0001', name: 'Kofi', gender: 'male', dateOfBirth: '2013-01-01', classId: 'c1', className: 'Basic 7', status: 'active',
-  phone: '020', address: null, photoUrl: null, admittedOn: '2026-09-01', createdAt: '2026-09-01T08:00:00.000Z', parentId: null, parentName: null, parentPhone: null, parentEmail: null,
+  phone: '020', address: null, photoUrl: null, admittedOn: '2026-09-01', leftOn: null, leavingNote: null, createdAt: '2026-09-01T08:00:00.000Z', parentId: null, parentName: null, parentPhone: null, parentEmail: null,
 }
 const YAA: Parent = { id: 'p1', name: 'Yaa', phone: '024', email: 'yaa@home.test', address: null, photoUrl: null, studentCount: 1 }
 const CASH = { studentId: 'st1', invoiceId: 'i1', amountMinor: 20_000, method: 'cash' as const }
@@ -31,6 +31,8 @@ const json = (status: number, body?: unknown, headers?: Record<string, string>) 
 /** The server: `requests` holds the changes of every /sync/push, in order. */
 let requests: Op[][]
 let direct: string[]
+/** What each of those carried. */
+let bodies: unknown[]
 let online: boolean
 /** The answer to one change. */
 let answer: (o: Op) => Answer | Promise<Answer>
@@ -50,7 +52,7 @@ beforeEach(() => {
   vi.doUnmock('../lib/config')
   globalThis.indexedDB = new IDBFactory()
   localStorage.clear()
-  requests = []; direct = []; online = true; headers = {}
+  requests = []; direct = []; bodies = []; online = true; headers = {}
   answer = saved
   intercept = () => undefined
   reads = () => []
@@ -60,7 +62,7 @@ beforeEach(() => {
     const method = init.method ?? 'GET'
     if (path.startsWith('/auth/')) return json(200, SESSION, headers)
     if (path !== '/sync/push') {
-      if (method !== 'GET') direct.push(`${method} ${path}`)
+      if (method !== 'GET') { direct.push(`${method} ${path}`); bodies.push(JSON.parse(String(init.body ?? 'null'))) }
       return json(200, reads(path))
     }
     const { operations } = JSON.parse(String(init.body)) as { operations: Op[] }
@@ -113,7 +115,7 @@ describe('saving while online', () => {
     await api.createStudent({ name: 'Esi', gender: 'female', dateOfBirth: '2014-01-01', classId: 'c1' })
     await api.updateStudent(KOFI, { name: 'Kofi A.' })
     await api.addCAEntries({ subjectId: 'm', assessmentType: 'Quiz', maxScore: 10, entries: [{ studentId: 'st1', score: 8 }] })
-    await api.saveResults({ subjectId: 'm', termId: 't1', entries: [{ studentId: 'st1', ca: 40, exam: 80, base: null }] })
+    await api.saveResults({ subjectId: 'm', termId: 't1', entries: [{ studentId: 'st1', exam: 80, base: null }] })
     await api.saveAttendance(REGISTER)
     await api.recordPayment(CASH)
     expect(sent().map((o) => o.type)).toEqual([
@@ -219,6 +221,16 @@ describe('saving while online', () => {
     expect(sent()[0].payload).toEqual({ id: 'st1', changes: { photoUrl: 'data:image/jpeg;base64,BB' }, before: {} })
   })
 
+  it('keeps the photo when the answer comes back a second time, without it', async () => {
+    const { api } = await signedIn()
+    const photoUrl = 'data:image/png;base64,AA'
+    const stored: Partial<Student> = { ...KOFI, name: 'Kofi A' }
+    delete stored.photoUrl
+    answer = () => ({ status: 'applied', replayed: true, result: stored })
+    expect(await api.updateStudent({ ...KOFI, photoUrl }, { name: 'Kofi A' })).toMatchObject({ name: 'Kofi A', photoUrl })
+    expect(await api.updateStudent(KOFI, { name: 'Kofi A', photoUrl })).toMatchObject({ photoUrl })
+  })
+
   it('names the pupils a register was refused for', async () => {
     const { api } = await signedIn()
     const leftOut = [{ studentId: 'st1', name: 'Kofi', reason: 'moved', className: 'Basic 8' }, { studentId: 'st9', name: null, reason: 'not_found', className: null }]
@@ -248,6 +260,24 @@ describe('saving while online', () => {
     online = false // cut off during the save: nobody knows whether it arrived
     await expect(api.recordPayment(CASH)).rejects.toThrow(/did not answer.*check whether it was saved/i)
     await expect(api.recordPayment(CASH)).rejects.toThrow(/could not keep.*nothing was saved/i)
+  })
+})
+
+describe('editing a staff member', () => {
+  const YAW: Staff = { id: 'sf1', staffNo: 'STF-0001', name: 'Yaw', jobTitle: 'Teacher', phone: '024', email: null, subject: 'French', classId: 'c1', className: 'JHS 1', userId: null, loginRole: null, loginStatus: null }
+
+  it('sends only what changed, so that what someone else changed meanwhile stays', async () => {
+    const { api } = await signedIn()
+    reads = () => ({ id: 'sf1', phone: null })
+    const now = await api.updateStaff(YAW, { name: 'Yaw', jobTitle: 'Teacher', phone: null, email: null, subject: 'French', classId: 'c1' })
+    expect([direct, bodies]).toEqual([['PATCH /staff/sf1'], [{ phone: null }]])
+    expect(now).toMatchObject({ name: 'Yaw', phone: null, subject: 'French' })
+  })
+
+  it('sends nothing when nothing changed', async () => {
+    const { api } = await signedIn()
+    expect(await api.updateStaff(YAW, { name: 'Yaw', phone: '024', email: null })).toBe(YAW)
+    expect(direct).toEqual([])
   })
 })
 
@@ -433,7 +463,7 @@ describe('when someone else changed the same thing', () => {
 
 describe('exam scores', () => {
   const sheet = (exam: number, was: number | null, esi = 60) => ({ subjectId: 'm', termId: 't1', entries: [
-    { studentId: 'st1', ca: 40, exam, base: was === null ? null : { ca: 40, exam: was } }, { studentId: 'st2', ca: 30, exam: esi, base: { ca: 30, exam: 60 } },
+    { studentId: 'st1', exam, base: was === null ? null : { exam: was } }, { studentId: 'st2', exam: esi, base: { exam: 60 } },
   ] })
 
   it('sends only what changed, with what the sheet showed', async () => {
@@ -442,8 +472,8 @@ describe('exam scores', () => {
     await api.saveResults(sheet(0, null))
     await api.saveResults(sheet(85, 85)) // nothing changed
     expect(sent().map((o) => o.payload.entries)).toEqual([
-      [{ studentId: 'st1', ca: 40, exam: 80, base: { ca: 40, exam: 70 } }],
-      [{ studentId: 'st1', ca: 40, exam: 0, base: null }],
+      [{ studentId: 'st1', exam: 80, base: { exam: 70 } }],
+      [{ studentId: 'st1', exam: 0, base: null }],
     ])
   })
 
@@ -451,12 +481,12 @@ describe('exam scores', () => {
     const { api, outbox } = await signedIn()
     outbox.onConflict((review) => outbox.decide(review, new Set(['st1'])))
     const conflicts = [
-      { studentId: 'st1', base: { ca: 40, exam: 70 }, server: { ca: 40, exam: 75 }, mine: { ca: 40, exam: 80 } },
-      { studentId: 'st2', base: { ca: 30, exam: 60 }, server: null, mine: { ca: 30, exam: 66 } },
+      { studentId: 'st1', base: { exam: 70 }, server: { exam: 75 }, mine: { exam: 80 } },
+      { studentId: 'st2', base: { exam: 60 }, server: null, mine: { exam: 66 } },
     ]
     answer = (o) => (sent().indexOf(o) === 0 ? { status: 'conflict', result: { saved: 0 }, conflicts } : { status: 'applied', result: { saved: 1 } })
     expect(await api.saveResults(sheet(80, 70, 66))).toEqual([conflicts[1]])
-    expect(sent()[1].payload).toEqual({ subjectId: 'm', termId: 't1', entries: [{ studentId: 'st1', ca: 40, exam: 80, base: { ca: 40, exam: 75 } }] })
+    expect(sent()[1].payload).toEqual({ subjectId: 'm', termId: 't1', entries: [{ studentId: 'st1', exam: 80, base: { exam: 75 } }] })
   })
 
   it('compares a correction with the scores still waiting to be sent', async () => {
@@ -469,7 +499,7 @@ describe('exam scores', () => {
     await api.saveResults(sheet(85, exam))
     const { pendingChanges } = await import('../lib/offline/outbox')
     expect(pendingChanges('result.save').map((c) => (c.payload.entries as object[])[0])).toEqual([
-      expect.objectContaining({ exam: 80, base: { ca: 40, exam: 70 } }), expect.objectContaining({ exam: 85, base: { ca: 40, exam: 80 } }),
+      expect.objectContaining({ exam: 80, base: { exam: 70 } }), expect.objectContaining({ exam: 85, base: { exam: 80 } }),
     ])
   })
 })

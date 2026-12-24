@@ -1,9 +1,10 @@
 'use client'
 import { useState, useEffect } from 'react'
 import { CheckCircle, ClipboardList, Users, Plus, Trash2, ChevronDown, ChevronUp } from 'lucide-react'
+import { caFromScores } from '@sms/shared/gradebook'
 import { api, Student, Subject, Class, CAEntry as CAScoreEntry } from '@/lib/api'
 import { refusedPupils, withoutPupils } from '@/lib/offline/describe'
-import { toTitleCase } from '@/lib/utils'
+import { tidyName } from '@/lib/utils'
 import { useLoad } from '@/lib/use-load'
 import { useLiveData } from '@/lib/live-data'
 import { TermSelect, useSelectedTerm } from '@/lib/terms'
@@ -29,15 +30,6 @@ const ASSESSMENT_TYPES = [
   { value: 'classTest',     label: 'Class Test'     },
   { value: 'midTermExam',   label: 'Mid-Term Exam'  },
 ]
-
-/** CA = (Σscore / ΣmaxScore) × 50, max 50 */
-function computeCAFromEntries(entries: CAScoreEntry[]): number | null {
-  if (entries.length === 0) return null
-  const totalScore = entries.reduce((s, e) => s + e.score, 0)
-  const totalMax   = entries.reduce((s, e) => s + e.maxScore, 0)
-  if (totalMax === 0) return null
-  return Math.min(50, Math.round((totalScore / totalMax) * 50 * 100) / 100)
-}
 
 function caColor(ca: number | null) {
   if (ca === null) return 'var(--text-muted)'
@@ -286,7 +278,7 @@ export default function CAScoresPage() {
                   {students.map((s, i) => (
                     <div key={s.id} style={{ display: 'grid', gridTemplateColumns: '36px 1fr 120px 120px', gap: 8, padding: '9px 20px', alignItems: 'center', borderBottom: i < students.length - 1 ? '1px solid var(--border-soft)' : 'none', background: i % 2 === 0 ? 'transparent' : 'rgba(201,168,76,0.015)' }}>
                       <div style={{ fontFamily: 'var(--font-body)', fontSize: 12, color: 'var(--text-muted)' }}>{i + 1}</div>
-                      <div style={{ fontFamily: 'var(--font-body)', fontSize: 13, fontWeight: 600, color: 'var(--navy)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{toTitleCase(s.name)}</div>
+                      <div style={{ fontFamily: 'var(--font-body)', fontSize: 13, fontWeight: 600, color: 'var(--navy)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{tidyName(s.name)}</div>
                       <div style={{ fontFamily: 'monospace', fontSize: 11, color: 'var(--text-muted)', background: 'var(--surface-2)', padding: '2px 8px', borderRadius: 5 }}>{s.studentNo}</div>
                       {(() => {
                         const val = batchScores[s.id] ?? ''
@@ -346,7 +338,7 @@ export default function CAScoresPage() {
 
                   {students.map((s, i) => {
                     const studentEntries = byStudent[s.id] ?? []
-                    const ca = computeCAFromEntries(studentEntries)
+                    const ca = caFromScores(studentEntries)
                     const isExpanded = expanded[s.id] ?? false
 
                     // Group entries by type
@@ -361,7 +353,7 @@ export default function CAScoresPage() {
                         {/* Row */}
                         <div style={{ display: 'grid', gridTemplateColumns: '36px 1fr 120px 80px 80px 28px', gap: 8, padding: '10px 20px', alignItems: 'center', background: i % 2 === 0 ? 'transparent' : 'rgba(201,168,76,0.015)' }}>
                           <div style={{ fontFamily: 'var(--font-body)', fontSize: 12, color: 'var(--text-muted)' }}>{i + 1}</div>
-                          <div style={{ fontFamily: 'var(--font-body)', fontSize: 13, fontWeight: 600, color: 'var(--navy)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{toTitleCase(s.name)}</div>
+                          <div style={{ fontFamily: 'var(--font-body)', fontSize: 13, fontWeight: 600, color: 'var(--navy)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{tidyName(s.name)}</div>
                           <div style={{ fontFamily: 'monospace', fontSize: 11, color: 'var(--text-muted)', background: 'var(--surface-2)', padding: '2px 8px', borderRadius: 5 }}>{s.studentNo}</div>
                           <div style={{ fontFamily: 'var(--font-body)', fontSize: 12, color: 'var(--text-secondary)' }}>
                             {studentEntries.length > 0 ? `${studentEntries.length} entries` : <span style={{ color: 'var(--border)' }}>—</span>}

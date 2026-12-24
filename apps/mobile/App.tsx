@@ -39,7 +39,7 @@ function Main() {
     setSignedOutHandler(() => { void forgetPayment(); setStack([{ name: 'home' }]); setState('signedOut') })
     void (async () => {
       if (!(await hasSavedSession())) { setState('signedOut'); return }
-      const ok = await resumeSession().catch(() => true) // offline: carry on with what is saved
+      const ok = await resumeSession().catch(() => true) // the phone's storage failed: try again later
       setState(ok ? 'signedIn' : 'signedOut')
     })()
   }, [])

@@ -6,8 +6,12 @@ import { useRouter, useSearchParams } from 'next/navigation'
 import { useState, useEffect } from 'react'
 import Link from 'next/link'
 import { ArrowLeft, Save } from 'lucide-react'
+import { leftMark } from '@sms/shared/people'
 import { CediReceipt } from '@/components/CediIcons'
-import { api, Class, Invoice, PaymentMethod, Student } from '@/lib/api'
+import { api, Class, Invoice, PaymentMethod, RecordedPayment, Student } from '@/lib/api'
+import { describePayment, onlyDuplicate } from '@/lib/duplicates'
+import { ApiError } from '@/lib/http'
+import { possibleDuplicateIn } from '@/lib/offline/describe'
 import { TermSelect, useSelectedTerm } from '@/lib/terms'
 import { formatAmount, toMinor } from '@/lib/format'
 
@@ -45,10 +49,14 @@ export default function NewPaymentPage() {
   const [notes, setNotes] = useState('')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  // A payment already recorded that this one may repeat: the person is asked. `different` are those they said are other money.
+  const [asking, setAsking] = useState<{ about: RecordedPayment; studentId: string; different: string[]; newBill: boolean } | null>(null)
 
   useEffect(() => { api.getClasses().then(setClasses).catch(() => {}) }, [])
   useEffect(() => {
-    api.getStudents(classId ? { classId } : {}).then(setStudents).catch(() => {})
+    // Those who left can still pay what they owe; they come last.
+    api.getStudents({ status: 'all', ...(classId ? { classId } : {}) })
+      .then((all) => setStudents([...all.filter((s) => !leftMark(s.status)), ...all.filter((s) => leftMark(s.status))])).catch(() => {})
   }, [classId])
 
   // The student's invoices for the term, newest balance first.
@@ -83,15 +91,19 @@ export default function NewPaymentPage() {
   const balanceAfter = Math.max(0, owedMinor - (paidMinor ?? 0))
   const isFullyPaid = owedMinor > 0 && balanceAfter === 0
 
-  async function onSubmit(e: React.FormEvent) {
-    e.preventDefault()
+  // The question is about that pupil and amount only.
+  const question = asking && asking.studentId === studentId && asking.about.amountMinor === paidMinor ? asking : null
+
+  async function save(different: string[] = []) {
     setError('')
+    setAsking(null)
     if (!studentId) { setError('Choose a student.'); return }
     if (paidMinor === null) { setError('Enter the amount paid, e.g. 500.00'); return }
     if (newCharge && (chargeMinor === null || chargeMinor === 0)) { setError('Enter the amount being charged, e.g. 1500.00'); return }
     if (!newCharge && !invoice) { setError('Choose the invoice this payment is for, or add a new charge.'); return }
     if (paidMinor > owedMinor) { setError(`That is more than the GH₵ ${formatAmount(owedMinor)} owed.`); return }
     setLoading(true)
+    let newBill = question?.newBill ?? false
     try {
       let targetInvoiceId = invoice?.id
       if (newCharge) {
@@ -100,17 +112,23 @@ export default function NewPaymentPage() {
           lines: [{ description: feeType, amountMinor: chargeMinor! }],
         })
         targetInvoiceId = created.id
+        newBill = true
         // It is an existing bill now: if the payment is refused, trying again must not bill twice.
         setInvoices((rows) => [...rows, created])
         setInvoiceId(created.id)
         setNewCharge(false)
       }
       if (paidMinor > 0) {
-        await api.recordPayment({ studentId, invoiceId: targetInvoiceId, amountMinor: paidMinor, method, notes: notes.trim() || null })
+        await api.recordPayment({ studentId, invoiceId: targetInvoiceId, amountMinor: paidMinor, method, notes: notes.trim() || null, ...(different.length ? { notDuplicateOf: different } : {}) })
       }
       router.push(`/billing/invoice?id=${targetInvoiceId}`)
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : String(err))
+      const other = err instanceof ApiError ? possibleDuplicateIn(err) : null
+      if (other && onlyDuplicate(err as ApiError)) setAsking({ about: other, studentId, different, newBill })
+      else {
+        setError((err instanceof Error ? err.message : String(err))
+          + (other ? `. It may be the same money as a payment already recorded: ${describePayment(other)}.` : ''))
+      }
     } finally { setLoading(false) }
   }
 
@@ -134,7 +152,7 @@ export default function NewPaymentPage() {
       </div>
 
       <div style={{ padding: 'clamp(12px,3vw,28px) clamp(16px,4vw,32px)', maxWidth: 680 }}>
-        <form onSubmit={onSubmit}>
+        <form onSubmit={e => { e.preventDefault(); void save() }}>
           {error && <div style={{ marginBottom: 16, padding: '12px 16px', borderRadius: 10, background: '#fef2f2', border: '1px solid #fecaca', fontFamily: 'var(--font-body)', fontSize: 13, color: '#b91c1c' }}>{error}</div>}
 
           <div style={card}>
@@ -151,7 +169,7 @@ export default function NewPaymentPage() {
                 {lbl('Student', true)}
                 <select style={{ ...inp, cursor: 'pointer' }} value={studentId} onChange={e => setStudentId(e.target.value)}>
                   <option value="">Select student</option>
-                  {students.map(s => <option key={s.id} value={s.id}>{s.name} ({s.studentNo})</option>)}
+                  {students.map(s => <option key={s.id} value={s.id}>{s.name} ({s.studentNo}){leftMark(s.status) ? ` · ${leftMark(s.status)!.toLowerCase()}` : ''}</option>)}
                 </select>
               </div>
               <div>
@@ -230,6 +248,20 @@ export default function NewPaymentPage() {
             </div>
             <div style={{ fontFamily: 'var(--font-heading)', fontSize: 24, fontWeight: 700, color: isFullyPaid ? '#15803d' : '#b45309' }}>GH₵ {formatAmount(balanceAfter)}</div>
           </div>
+
+          {question && (
+            <div role="alertdialog" aria-labelledby="same-money" aria-describedby="same-money-why" style={{ borderRadius: 12, padding: '16px 20px', marginBottom: 20, background: '#fffbeb', border: '1px solid #fcd34d', fontFamily: 'var(--font-body)', fontSize: 13, color: 'var(--text-primary)', lineHeight: 1.6 }}>
+              <div id="same-money" style={{ fontFamily: 'var(--font-heading)', fontSize: 15, fontWeight: 700, color: 'var(--navy)' }}>Is this the same money?</div>
+              <div id="same-money-why">
+                This pupil already has a payment of {describePayment(question.about)}{question.about.invoiceNo ? `, on bill ${question.about.invoiceNo}` : ''}. Nothing more has been recorded yet.
+                {question.newBill && ' The new bill was created: if it isn’t needed either, cancel it on the next screen.'}
+              </div>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
+                <button type="button" autoFocus disabled={loading} onClick={() => router.push(!question.newBill && question.about.invoiceId ? `/billing/invoice?id=${question.about.invoiceId}` : invoice ? `/billing/invoice?id=${invoice.id}` : '/billing')} style={{ padding: '9px 16px', borderRadius: 9, border: 'none', background: 'var(--navy)', color: 'var(--gold-pale)', fontFamily: 'var(--font-body)', fontSize: 13, fontWeight: 600, cursor: 'pointer' }}>Yes, don’t record it again</button>
+                <button type="button" disabled={loading} onClick={() => void save([...question.different, question.about.id])} style={{ padding: '9px 16px', borderRadius: 9, border: '1px solid var(--border)', background: 'var(--surface)', color: 'var(--navy)', fontFamily: 'var(--font-body)', fontSize: 13, fontWeight: 600, cursor: 'pointer' }}>No, it is another payment: record it</button>
+              </div>
+            </div>
+          )}
 
           <div style={{ display: 'flex', gap: 10 }}>
             <button type="submit" disabled={loading} style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '10px 22px', background: loading ? 'var(--surface-2)' : 'var(--navy)', color: loading ? 'var(--text-muted)' : 'var(--gold-pale)', border: loading ? '1px solid var(--border)' : 'none', borderRadius: 10, fontFamily: 'var(--font-body)', fontSize: 13, fontWeight: 600, cursor: loading ? 'not-allowed' : 'pointer' }}>

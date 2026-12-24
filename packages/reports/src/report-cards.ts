@@ -2,11 +2,13 @@
 // a whole school. Used by the desktop (printing a class, works offline from
 // saved data) and by the API's background jobs (bulk and published cards),
 // so both print exactly the same card.
-import { jsPDF } from 'jspdf'
+import type { jsPDF } from 'jspdf'
 import { autoTable } from 'jspdf-autotable'
-import { getGrade, getRemark } from '@sms/shared/grades'
+import { gradeOf } from '@sms/shared/gradebook'
 import { headRemark, teacherRemark } from '@sms/reports/remarks'
-import { capitalise, formatAmount, printedOn, toTitleCase } from '@sms/reports/text'
+import { newPdf } from '@sms/reports/pdf'
+import { capitalise, formatAmount, printedOn } from '@sms/reports/text'
+import { tidyName } from '@sms/shared/people'
 
 /** Everything one card shows: the shape of GET /students/:id/report-card. */
 export interface ReportCardData {
@@ -15,9 +17,12 @@ export interface ReportCardData {
   student: { id: string; studentNo: string; name: string; gender: string; className: string }
   /** CA out of 50, exam out of 100 (counts half), total out of 100. */
   results: { subject: string; ca: number; exam: number; total: number; grade: string | null; remark: string | null }[]
+  /** Of the totals, as printed (one decimal); null with no results. */
+  average: number | null
   position: number | null
   classSize: number
-  billing: { totalMinor: number; paidMinor: number; balanceMinor: number }
+  /** The term's bills, and what is still owed from the terms before it. */
+  billing: { totalMinor: number; paidMinor: number; owedMinor: number; overpaidMinor: number; earlierOwedMinor: number }
   attendance: { totalDays: number; present: number; absent: number; late: number; excused: number }
 }
 
@@ -84,7 +89,7 @@ export function drawReportCards(doc: jsPDF, cards: ReportCardData[], generated =
     doc.setDrawColor(...GOLD); doc.setLineWidth(0.2)
     doc.rect(MARGIN, infoTop, pw - MARGIN * 2, INFO_H, 'S')
     const infoLeft: [string, string][] = [
-      ['Name:', toTitleCase(data.student.name)],
+      ['Name:', tidyName(data.student.name)],
       ['ID:', data.student.studentNo],
       ['Class:', data.student.className],
     ]
@@ -111,7 +116,7 @@ export function drawReportCards(doc: jsPDF, cards: ReportCardData[], generated =
         head: [['Subject', 'CA /50', 'Exam /50', 'Total /100', 'Grd', 'Remark']],
         body: data.results.map((r) => [
           r.subject, Number(r.ca).toFixed(1), (Number(r.exam) / 2).toFixed(1), Number(r.total).toFixed(1),
-          r.grade ?? getGrade(Number(r.total)), r.remark ?? getRemark(Number(r.total)),
+          r.grade ?? gradeOf(r.total).grade, r.remark ?? gradeOf(r.total).remark,
         ]),
         theme: 'grid',
         headStyles: { fillColor: CRIMSON, textColor: GOLD, fontSize: 7, fontStyle: 'bold', cellPadding: 1.2 },
@@ -131,7 +136,7 @@ export function drawReportCards(doc: jsPDF, cards: ReportCardData[], generated =
     }
 
     const tableEndY = (doc as unknown as { lastAutoTable?: { finalY?: number } }).lastAutoTable?.finalY ?? tblStart + 20
-    const avg = data.results.length > 0 ? data.results.reduce((sum, r) => sum + Number(r.total), 0) / data.results.length : 0
+    const avg = data.average ?? 0
 
     // ── Summary strip
     let cy = tableEndY + SUM_GAP
@@ -139,7 +144,7 @@ export function drawReportCards(doc: jsPDF, cards: ReportCardData[], generated =
     doc.rect(MARGIN, cy, pw - MARGIN * 2, SUM_H, 'F')
     doc.setTextColor(...GOLD); doc.setFontSize(7); doc.setFont('helvetica', 'bold')
     doc.text(`Avg: ${avg.toFixed(1)}%`, MARGIN + 3, cy + 4.8)
-    doc.text(`Grade: ${data.results.length ? getGrade(avg) : '—'}`, 65, cy + 4.8)
+    doc.text(`Grade: ${data.average === null ? '—' : gradeOf(avg).grade}`, 65, cy + 4.8)
     doc.setTextColor(255, 255, 255); doc.setFont('helvetica', 'normal')
     doc.text(`Subjects: ${data.results.length}`, 120, cy + 4.8)
     cy += SUM_H + ROW_GAP
@@ -159,9 +164,9 @@ export function drawReportCards(doc: jsPDF, cards: ReportCardData[], generated =
       cy += ROW_H + ROW_GAP
     }
 
-    // ── Billing
+    // ── Billing (one row, so the card still fits when there is an older debt too)
     const b = data.billing
-    if (Number(b.totalMinor) > 0) {
+    if (b.totalMinor > 0 || b.earlierOwedMinor > 0) {
       doc.setFillColor(255, 248, 230)
       doc.rect(MARGIN, cy, pw - MARGIN * 2, ROW_H, 'F')
       doc.setDrawColor(...GOLD); doc.setLineWidth(0.2)
@@ -169,10 +174,16 @@ export function drawReportCards(doc: jsPDF, cards: ReportCardData[], generated =
       doc.setFontSize(7); doc.setFont('helvetica', 'bold'); doc.setTextColor(...CRIMSON_MID)
       doc.text('Term Bill:', MARGIN + 3, cy + 4.4)
       doc.setFont('helvetica', 'normal'); doc.setTextColor(...TEXT)
-      doc.text(`Billed: GHS ${formatAmount(Number(b.totalMinor))}  Paid: GHS ${formatAmount(Number(b.paidMinor))}`, 33, cy + 4.4)
-      const owes = Number(b.balanceMinor) > 0
-      doc.setTextColor(...(owes ? [185, 28, 28] as RGB : GREEN)); doc.setFont('helvetica', 'bold')
-      doc.text(`Bal: GHS ${formatAmount(Number(b.balanceMinor))}`, 158, cy + 4.4)
+      const paidOver = b.overpaidMinor > 0 ? ` (${formatAmount(b.overpaidMinor)} over)` : ''
+      doc.text(`Billed: GHS ${formatAmount(b.totalMinor)}  Paid: GHS ${formatAmount(b.paidMinor)}${paidOver}`, 26, cy + 4.4)
+      doc.setFont('helvetica', 'bold')
+      const owes = (minor: number) => doc.setTextColor(...(minor > 0 ? [185, 28, 28] as RGB : GREEN))
+      owes(b.owedMinor)
+      doc.text(`Owed: GHS ${formatAmount(b.owedMinor)}`, 108, cy + 4.4)
+      if (b.earlierOwedMinor > 0) {
+        owes(b.earlierOwedMinor)
+        doc.text(`Owed from earlier terms: GHS ${formatAmount(b.earlierOwedMinor)}`, pw - MARGIN - 3, cy + 4.4, { align: 'right' })
+      }
       cy += ROW_H + ROW_GAP
     }
 
@@ -222,7 +233,7 @@ export function drawReportCards(doc: jsPDF, cards: ReportCardData[], generated =
 
 /** A PDF of the cards (A4, two per page) as bytes. */
 export function reportCardsPdf(cards: ReportCardData[], generated = new Date()): Uint8Array {
-  const doc = new jsPDF()
+  const doc = newPdf()
   drawReportCards(doc, cards, generated)
   return new Uint8Array(doc.output('arraybuffer'))
 }

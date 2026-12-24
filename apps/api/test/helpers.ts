@@ -6,6 +6,7 @@ import path from 'node:path'
 import { createDb, type Database } from '@sms/db'
 import { purgeSchool } from '@sms/db/admin'
 import { loadEnv } from '@sms/db/env'
+import type { InjectOptions, LightMyRequestResponse } from 'fastify'
 import { buildApp, type App } from '../src/app.js'
 import { loadConfig } from '../src/config.js'
 import type { ErrorCode } from '../src/lib/errors.js'
@@ -13,6 +14,7 @@ import type { Push, PushMessage } from '../src/lib/push.js'
 import type { Sms } from '../src/lib/sms.js'
 import { diskStorage, type FileStorage } from '../src/lib/storage.js'
 import type { CheckoutInput, Paystack, PaystackTransaction, SubaccountInput } from '../src/lib/paystack.js'
+import { checkAnswer } from './answers.js'
 
 loadEnv()
 export const databaseUrl = process.env.DATABASE_URL_UNPOOLED
@@ -24,7 +26,7 @@ export interface TestContext {
   app: App
   db: Database
   schools: TestSchool[]
-  close(): Promise<void>
+  close(last?: () => Promise<unknown>): Promise<void>
 }
 
 export interface TestSchool {
@@ -35,6 +37,9 @@ export interface TestSchool {
   token: string
   refreshToken: string
 }
+
+/** Every route of the server under test, as "GET /students/:id". Filled by setUp(). */
+export const allRoutes = new Set<string>()
 
 export async function setUp(options: { authRateLimit?: number; paystack?: Paystack; accessCacheMs?: number; storage?: FileStorage; push?: Push; sms?: Sms | null; wrapDb?: (db: Database) => Database } = {}): Promise<TestContext> {
   const config = loadConfig({
@@ -57,16 +62,35 @@ export async function setUp(options: { authRateLimit?: number; paystack?: Paysta
     // Never the real Expo push service or Arkesel from tests.
     push: options.push ?? fakePush().push,
     sms: options.sms !== undefined ? options.sms : fakeSms().sms,
+    onRoute: (method, path) => { if (method !== 'HEAD' && method !== 'OPTIONS') allRoutes.add(`${method} ${path.replace(/^\/v1/, '')}`) },
   })
+  checkEveryAnswer(app)
   const schools: TestSchool[] = []
   return {
     app, db, schools,
-    async close() {
+    /** `last` runs once the schools are gone: for what outlives them, such as a parent's login. */
+    async close(last?: () => Promise<unknown>) {
       await app.close()
-      await db.destroy()
       for (const s of schools) await purgeSchool(databaseUrl!, s.id)
+      await last?.()
+      await db.destroy()
     },
   }
+}
+
+/** From here on, a test fails when an answer it gets is not as packages/shared/src/answers.ts describes it. */
+function checkEveryAnswer(app: Awaited<ReturnType<typeof buildApp>>) {
+  const inject = app.inject.bind(app) as (request: InjectOptions) => Promise<LightMyRequestResponse>
+  const checked = async (request: InjectOptions) => {
+    const res = await inject(request)
+    const operations = (request.payload as { operations?: { type: string }[] } | undefined)?.operations
+    checkAnswer({
+      method: request.method ?? 'GET', url: String(request.url), status: res.statusCode, contentType: String(res.headers['content-type'] ?? ''),
+      body: res.body, sent: Array.isArray(operations) ? operations.map((o) => o.type) : [],
+    })
+    return res
+  }
+  Object.assign(app, { inject: checked })
 }
 
 /** Signs up a new school through the API and returns its admin session. */
@@ -139,14 +163,13 @@ export async function addStaffLogin(ctx: TestContext, school: TestSchool, role: 
 }
 
 /**
- * Stands in for Paystack: records checkouts, subaccounts and refunds, and the
+ * Stands in for Paystack: records checkouts and subaccounts, and the
  * test plays the payer with pay().
  */
 export function fakePaystack() {
   const started: CheckoutInput[] = []
   const transactions = new Map<string, PaystackTransaction>()
   const subaccounts: (SubaccountInput & { code: string })[] = []
-  const refunds: { reference: string; note: string; refundReference: string }[] = []
   const banks = {
     bank: [{ name: 'GCB Bank', code: '040100', type: 'ghipss' }, { name: 'Ecobank Ghana', code: '130100', type: 'ghipss' }],
     mobile_money: [{ name: 'MTN Mobile Money', code: 'MTN', type: 'mobile_money' }, { name: 'Telecel Cash', code: 'VOD', type: 'mobile_money' }],
@@ -177,16 +200,11 @@ export function fakePaystack() {
       subaccounts[i] = { ...input, code }
       return { subaccountCode: code, settlementBank: input.bankCode, accountName: 'DEMO SCHOOL ACCOUNT', active: true }
     },
-    async refund(reference, note, refundReference) {
-      refunds.push({ reference, note, refundReference })
-      return { id: String(refunds.length), status: 'pending', amount: transactions.get(reference)?.amount ?? 0 }
-    },
   }
   return {
     client,
     started,
     subaccounts,
-    refunds,
     transactions,
     /** The payer completes the Paystack page. */
     pay(reference: string, overrides: Partial<PaystackTransaction> = {}): PaystackTransaction {

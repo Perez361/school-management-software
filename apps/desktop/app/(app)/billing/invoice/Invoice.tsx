@@ -1,28 +1,30 @@
 'use client'
-// One invoice: what was charged, every payment against it, and the balance.
-// Cash payments are corrected by reversing them; online payments are refunded
-// through Paystack (administrators). An unpaid invoice can be voided.
+// One invoice: what was charged, every payment and credit used on it, and the
+// balance. A payment entered by mistake is reversed; money the school gave back
+// is recorded on its payment (administrators); credit is taken off again. An
+// unpaid invoice can be voided.
 import { useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import Link from 'next/link'
 import { AlertTriangle, ArrowLeft, CheckCircle2, Download, Globe, Plus } from 'lucide-react'
+import { feeAccount, owedOn, paidOver } from '@sms/shared/fees'
 import { CediReceipt } from '@/components/CediIcons'
+import { PayWithCredit, TakeOffCredit } from '@/components/Credit'
+import { GiveBack, WhereItWent } from '@/components/GiveBack'
+import ReversePayment from '@/components/ReversePayment'
 import { api, InvoiceDetail } from '@/lib/api'
 import { useAuth } from '@/lib/auth-context'
-import { formatAmount, formatDate } from '@/lib/format'
+import { formatAmount, formatDate, METHOD_LABELS } from '@/lib/format'
 import { useLoad } from '@/lib/use-load'
 import { errorMessage } from '@/lib/utils'
 import { OnlinePaymentPanel, paymentInProgress } from './OnlinePayment'
 
-const METHOD_LABELS: Record<string, string> = {
-  cash: 'Cash', mobile_money: 'Mobile money', bank_transfer: 'Bank transfer', cheque: 'Cheque', card: 'Card', other: 'Other',
-}
 const small: React.CSSProperties = { padding: '4px 10px', borderRadius: 7, border: '1px solid var(--border)', background: 'var(--surface)', fontFamily: 'var(--font-body)', fontSize: 11, fontWeight: 600, cursor: 'pointer' }
 
 export default function InvoicePage() {
   const searchParams = useSearchParams()
   const invoiceId = searchParams.get('id') ?? ''
-  const { school, can } = useAuth()
+  const { school } = useAuth()
 
   const [invoice, setInvoice] = useState<InvoiceDetail | null>(null)
   const [busy, setBusy] = useState('')
@@ -34,24 +36,6 @@ export default function InvoicePage() {
     if (!invoiceId) return
     setInvoice(await api.getInvoice(invoiceId).catch(() => api.getInvoiceTotals(invoiceId)).catch(() => null))
   }, [invoiceId], { live: true })
-
-  async function reverse(paymentId: string, receiptNo: string | null) {
-    const reason = prompt(`Why is payment ${receiptNo ?? ''} being reversed? (e.g. entered twice)`)
-    if (!reason || reason.trim().length < 3) return
-    setBusy(paymentId); setError('')
-    try { await api.reversePayment(paymentId, reason.trim()); await load() }
-    catch (e: unknown) { setError(errorMessage(e)) }
-    finally { setBusy('') }
-  }
-
-  async function refund(paymentId: string, receiptNo: string | null, amountMinor: number) {
-    const reason = prompt(`Refund GH₵ ${formatAmount(amountMinor)} (${receiptNo ?? 'online payment'}) to the parent through Paystack?\n\nWhy is it being refunded? (e.g. paid twice)`)
-    if (!reason || reason.trim().length < 3) return
-    setBusy(paymentId); setError('')
-    try { await api.refundPayment(paymentId, reason.trim()); await load() }
-    catch (e: unknown) { setError(errorMessage(e)) }
-    finally { setBusy('') }
-  }
 
   async function voidInvoice() {
     if (!invoice) return
@@ -65,9 +49,9 @@ export default function InvoicePage() {
 
   async function handleDownload() {
     if (!invoice) return
-    const { jsPDF } = await import('jspdf')
+    const { newPdf } = await import('@sms/reports/pdf')
     const autoTable = (await import('jspdf-autotable')).default
-    const doc = new jsPDF()
+    const doc = newPdf()
     const pw = doc.internal.pageSize.getWidth()
 
     doc.setFillColor(22, 163, 74)
@@ -107,14 +91,23 @@ export default function InvoicePage() {
     })
 
     // A payment still waiting for the server counts towards the total paid, so it is listed too.
+    // Rows of their own, so the table adds up: credit used on this bill, and what went from a payment here to another bill or back to the parent.
     const paidRows = invoice.payments.filter(p => p.status === 'success' || (p.status === 'pending' && p.isProvisional))
-    if (paidRows.length > 0) {
+    const creditRows = (invoice.credits ?? []).map(c => [c.receiptNo ?? '', formatDate(c.usedAt), 'From credit', formatAmount(c.amountMinor)])
+    if (paidRows.length + creditRows.length > 0) {
       // @ts-expect-error lastAutoTable is added by jspdf-autotable
       const afterLines = doc.lastAutoTable.finalY as number
       autoTable(doc, {
         startY: afterLines + 8,
         head: [['Receipt', 'Date', 'Method', 'Paid (GHS)']],
-        body: paidRows.map(p => [p.status === 'pending' ? 'Provisional' : p.receiptNo ?? '', formatDate(p.paidAt), METHOD_LABELS[p.method] ?? p.method, formatAmount(p.amountMinor)]),
+        body: [
+          ...paidRows.flatMap(p => [
+            [p.status === 'pending' ? 'Provisional' : p.receiptNo ?? '', formatDate(p.paidAt), METHOD_LABELS[p.method] ?? p.method, formatAmount(p.amountMinor)],
+            ...(p.usedOn ?? []).map(u => [p.receiptNo ?? '', '', `Credit used on ${u.invoiceNo}`, `- ${formatAmount(u.amountMinor)}`]),
+            ...(p.givenBack ?? []).map(g => [p.receiptNo ?? '', formatDate(g.givenOn), `Given back (${(METHOD_LABELS[g.method] ?? g.method).toLowerCase()})`, `- ${formatAmount(g.amountMinor)}`]),
+          ]),
+          ...creditRows,
+        ],
         theme: 'grid',
         headStyles: { fillColor: [22, 163, 74], textColor: 255, fontSize: 9 },
         bodyStyles: { fontSize: 9 },
@@ -125,7 +118,7 @@ export default function InvoicePage() {
     // @ts-expect-error lastAutoTable is added by jspdf-autotable
     const end = (doc.lastAutoTable.finalY as number) + 10
     doc.setFont('helvetica', 'bold')
-    doc.text(`Paid: GHS ${formatAmount(invoice.paidMinor)}     Balance: GHS ${formatAmount(invoice.balanceMinor)}`, 14, end)
+    doc.text(`Paid: GHS ${formatAmount(invoice.paidMinor)}     Balance: GHS ${formatAmount(owedOn(invoice))}${paidOver(invoice) > 0 ? `     Paid over: GHS ${formatAmount(paidOver(invoice))}` : ''}`, 14, end)
 
     doc.save(`${invoice.invoiceNo}.pdf`)
   }
@@ -143,6 +136,10 @@ export default function InvoicePage() {
   }
 
   const voided = invoice.status === 'void'
+  const credits = invoice.credits ?? []
+  /** How much of a payment here is credit. */
+  const creditFrom = new Map(feeAccount([invoice], invoice.payments).credits.map(({ payment, amountMinor }) => [payment?.id, amountMinor]))
+  const canUseCredit = !voided && owedOn(invoice) > 0 && (invoice.pupilCreditMinor ?? 0) > 0
 
   return (
     <div style={{ minHeight: '100vh', background: 'var(--cream)' }}>
@@ -229,12 +226,12 @@ export default function InvoicePage() {
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', padding: '14px 16px', background: 'var(--surface-2)' }}>
                 <div style={{ fontFamily: 'var(--font-heading)', fontSize: 20, fontWeight: 700, color: 'var(--navy)' }}>{formatAmount(invoice.totalMinor)}</div>
                 <div style={{ fontFamily: 'var(--font-heading)', fontSize: 20, fontWeight: 700, color: '#15803d' }}>{formatAmount(invoice.paidMinor)}</div>
-                <div style={{ fontFamily: 'var(--font-heading)', fontSize: 20, fontWeight: 700, color: invoice.balanceMinor > 0 ? '#b91c1c' : '#15803d' }}>{formatAmount(invoice.balanceMinor)}</div>
+                <div style={{ fontFamily: 'var(--font-heading)', fontSize: 20, fontWeight: 700, color: owedOn(invoice) > 0 ? '#b91c1c' : '#15803d' }}>{formatAmount(owedOn(invoice))}</div>
               </div>
             </div>
             {!voided && invoice.balanceMinor <= 0 && (
               <div style={{ marginTop: 16, padding: '10px 16px', borderRadius: 8, background: 'rgba(22,163,74,0.07)', border: '1px solid rgba(22,163,74,0.2)', fontFamily: 'var(--font-body)', fontSize: 13, fontWeight: 600, color: '#15803d', display: 'flex', alignItems: 'center', gap: 8 }}>
-                <CheckCircle2 size={16} /> Fully paid: nothing is owed
+                <CheckCircle2 size={16} /> Fully paid: nothing is owed{paidOver(invoice) > 0 && `. GH₵ ${formatAmount(paidOver(invoice))} was paid over and is kept as credit.`}
               </div>
             )}
             {!voided && invoice.balanceMinor > 0 && (
@@ -245,28 +242,49 @@ export default function InvoicePage() {
           </div>
         </div>
 
+        {canUseCredit && (
+          <section aria-label="Credit" style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderLeft: '3px solid #b45309', borderRadius: 14, padding: '14px 22px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
+            <span style={{ fontFamily: 'var(--font-body)', fontSize: 13, color: 'var(--navy)' }}>
+              <Link href={`/students/detail?id=${invoice.studentId}`} className="action-link">{invoice.studentName}</Link> has <strong>GH₵ {formatAmount(invoice.pupilCreditMinor!)}</strong> of credit.
+            </span>
+            <PayWithCredit title="Use on this bill" creditMinor={invoice.pupilCreditMinor!} bills={[invoice]} onDone={load} />
+          </section>
+        )}
+
         <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 14, overflow: 'hidden' }}>
           <div style={{ padding: '14px 22px', borderBottom: '1px solid var(--border-soft)', background: 'var(--gold-pale)', fontFamily: 'var(--font-heading)', fontSize: 14, fontWeight: 700, color: 'var(--navy)' }}>Payments</div>
-          {invoice.payments.length === 0
+          {invoice.payments.length + credits.length === 0
             ? <div style={{ padding: '24px 22px', fontFamily: 'var(--font-body)', fontSize: 13, color: 'var(--text-muted)' }}>{invoice.totalsOnly && invoice.paidMinor > 0 ? 'Earlier payments show when the connection returns.' : 'No payments yet.'}</div>
             : invoice.payments.map((p, i) => (
-              <div key={p.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, padding: '12px 22px', borderBottom: i < invoice.payments.length - 1 ? '1px solid var(--border-soft)' : 'none', fontFamily: 'var(--font-body)', fontSize: 13 }}>
-                <div>
+              <div key={p.id} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10, padding: '12px 22px', borderBottom: i < invoice.payments.length + credits.length - 1 ? '1px solid var(--border-soft)' : 'none', fontFamily: 'var(--font-body)', fontSize: 13 }}>
+                <div style={{ flex: 1, minWidth: 180 }}>
                   <div style={{ fontWeight: 600, color: 'var(--navy)' }}>
                     {p.receiptNo} · {p.paystackReference ? 'Online · ' : ''}{METHOD_LABELS[p.method] ?? p.method}
                   </div>
                   <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{formatDate(p.paidAt)}{p.notes ? ` · ${p.notes}` : ''}</div>
+                  <WhereItWent payment={p} onDone={load} onError={setError} />
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                   <span style={{ fontFamily: 'var(--font-heading)', fontWeight: 700, color: p.status === 'reversed' ? 'var(--text-muted)' : '#15803d', textDecoration: p.status === 'reversed' ? 'line-through' : 'none' }}>GH₵ {formatAmount(p.amountMinor)}</span>
                   {p.status === 'reversed'
                     ? <span style={{ fontSize: 11, fontWeight: 600, color: '#b91c1c' }}>{p.paystackReference ? 'Refunded' : 'Reversed'}</span>
-                    : p.paystackReference
-                      ? (can('settings') && <button type="button" onClick={() => refund(p.id, p.receiptNo, p.amountMinor)} disabled={busy !== ''} style={{ ...small, color: '#b91c1c' }}>{busy === p.id ? '…' : 'Refund'}</button>)
-                      : p.status !== 'pending' && <button type="button" onClick={() => reverse(p.id, p.receiptNo)} disabled={busy !== ''} style={{ ...small, color: '#b91c1c' }}>{busy === p.id ? '…' : 'Reverse'}</button>}
+                    : <ReversePayment payment={p} onDone={load} onError={setError} />}
                 </div>
+                <GiveBack payment={p} creditMinor={creditFrom.get(p.id) ?? 0} invoiceNo={invoice.invoiceNo} onDone={load} />
               </div>
             ))}
+          {credits.map((c, i) => (
+            <div key={c.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, padding: '12px 22px', borderBottom: i < credits.length - 1 ? '1px solid var(--border-soft)' : 'none', fontFamily: 'var(--font-body)', fontSize: 13 }}>
+              <div>
+                <div style={{ fontWeight: 600, color: 'var(--navy)' }}>From credit{c.receiptNo && ` · receipt ${c.receiptNo}`}</div>
+                <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{formatDate(c.usedAt)}</div>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <span style={{ fontFamily: 'var(--font-heading)', fontWeight: 700, color: '#15803d' }}>GH₵ {formatAmount(c.amountMinor)}</span>
+                <TakeOffCredit credit={c} onDone={load} onError={setError} />
+              </div>
+            </div>
+          ))}
         </div>
 
         {!voided && invoice.paidMinor === 0 && (

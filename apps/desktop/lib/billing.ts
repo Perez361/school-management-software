@@ -6,58 +6,18 @@
  * minutes, and whenever the server says the subscription has lapsed.
  */
 import { useEffect, useSyncExternalStore } from 'react'
+import type { BillingSummary, Plan, SubscriptionCheck, SubscriptionCheckout, SubscriptionPayment } from '@sms/shared/answers'
 import { currentSession, onSessionChange, onSubscriptionProblem, request } from './http'
 
-export type Access = 'full' | 'read_only' | 'locked' | 'suspended'
-export type BillingInterval = 'monthly' | 'quarterly' | 'termly' | 'biannually' | 'annually'
-
-export interface Plan {
-  id: string
-  code: string
-  name: string
-  priceMinor: number
-  currency: string
-  billingInterval: BillingInterval
-  seatLimit: number
-  deviceLimit: number
-  studentLimit: number | null
-}
-
-export interface BillingSummary {
-  access: Access
-  /** When the trial or the paid period ends (or ended). */
-  endsAt: string | null
-  /** When the account locks if not renewed by then. */
-  lockedFrom: string | null
-  plan: Plan & { isTrial: boolean }
-  usage: { seats: number; devices: number; students: number }
-  /** False until the platform has Paystack set up. */
-  paymentsEnabled: boolean
-}
-
-export type PaymentStatus = 'pending' | 'success' | 'failed' | 'abandoned'
-
-export interface SubscriptionPayment {
-  id: string
-  reference: string
-  amountMinor: number
-  currency: string
-  status: PaymentStatus
-  channel: string | null
-  paidAt: string | null
-  periodStart: string | null
-  periodEnd: string | null
-  createdAt: string
-  planName: string
-}
+export type { BillingSummary, Plan, SubscriptionPayment } from '@sms/shared/answers'
 
 export const billingApi = {
   summary: () => request<BillingSummary>('GET', '/billing'),
   plans: () => request<Plan[]>('GET', '/billing/plans'),
   payments: () => request<SubscriptionPayment[]>('GET', '/billing/payments'),
-  checkout: (planId: string) => request<{ reference: string; authorizationUrl: string }>('POST', '/billing/checkout', { planId }),
+  checkout: (planId: string) => request<SubscriptionCheckout>('POST', '/billing/checkout', { planId }),
   check: (reference: string) =>
-    request<{ status: PaymentStatus; billing: BillingSummary }>('POST', `/billing/payments/${encodeURIComponent(reference)}/check`),
+    request<SubscriptionCheck>('POST', `/billing/payments/${encodeURIComponent(reference)}/check`),
 }
 
 // ── Shared state ─────────────────────────────────────────────────────────────
@@ -106,7 +66,7 @@ export function useBilling(): BillingSummary | null {
 
 // ── Wording ──────────────────────────────────────────────────────────────────
 
-export const INTERVAL_LABEL: Record<BillingInterval, string> = {
+export const INTERVAL_LABEL: Record<Plan['billingInterval'], string> = {
   monthly: 'month',
   quarterly: '3 months',
   termly: 'term (4 months)',
